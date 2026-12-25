@@ -1,0 +1,55 @@
+{
+  "version": 3,
+  "source": "Least-privilege accounts for migration, test and development.",
+  "migrationTables": {
+    "000": ["schema_migrations"],
+    "001": ["users", "credentials", "user_security_tokens", "auth_sessions", "platform_role_grants", "account_status_history", "organizations", "org_memberships", "membership_roles", "audit_logs", "ai_invocation_logs"],
+    "002": ["data_sources", "canonical_roles", "canonical_skills", "skill_aliases", "role_skill_requirements", "taxonomy_proposals", "import_batches", "import_rows", "job_postings", "job_posting_skills", "market_reports", "market_report_sources"],
+    "003": ["skill_checks", "skill_check_questions", "onboarding_programs", "onboarding_steps"],
+    "004": ["watchlists", "watchlist_items", "learner_profiles", "career_goals", "user_skills", "skill_evidence", "skill_evidence_reviews", "membership_scoped_shares", "roadmaps", "roadmap_items", "learning_journals", "consent_records", "user_contextual_dismissals"],
+    "005": ["education_units", "programs", "cohorts", "cohort_memberships", "instructor_assignments", "study_groups", "group_memberships"],
+    "006": ["learning_pulses", "feedback_submissions", "feedback_restricted_linkages", "support_cases", "case_status_history", "case_responses"],
+    "008": ["community_posts", "post_comments", "content_reactions", "content_reports", "moderation_actions"],
+    "010": ["skill_check_attempts", "user_onboarding_progress", "user_onboarding_step_progress", "aggregate_snapshots", "improvement_proposals", "proposal_updates", "you_said_we_did_items"]
+  },
+  "migrationAlterTables": {
+    "009": ["schema_migrations", "learning_pulses", "watchlist_items", "feedback_submissions", "credentials", "user_security_tokens", "learner_profiles", "content_reactions", "feedback_restricted_linkages", "auth_sessions", "cohort_memberships", "skill_aliases", "instructor_assignments", "platform_role_grants", "taxonomy_proposals", "case_status_history", "moderation_actions", "account_status_history", "case_responses", "group_memberships", "skill_evidence_reviews", "import_rows", "membership_scoped_shares", "audit_logs", "job_posting_skills", "market_reports", "ai_invocation_logs", "consent_records", "market_report_sources", "user_contextual_dismissals"],
+    "010": ["programs", "cohorts"]
+  },
+  "conditionalMigrationBatches": ["003"],
+  "tableGrantPolicy": "Phase B/C issues table-level GRANT only after information_schema confirms the target table exists, its owning migration batch has an SQL definition that is not blocked, and schema_migrations records that owning batch as applied with a matching current checksum. Missing, unapplied, or blocked tables remain PENDING; no CREATE privilege is added to make GRANT succeed.",
+  "migrator": {
+    "schemaPrivileges": ["CREATE", "REFERENCES"],
+    "profileTableGroups": {
+      "CREATE_ALTER_INSERT_SELECT_UPDATE": ["account_status_history", "ai_invocation_logs", "audit_logs", "auth_sessions", "case_responses", "case_status_history", "cohort_memberships", "consent_records", "content_reactions", "credentials", "feedback_restricted_linkages", "feedback_submissions", "group_memberships", "import_rows", "instructor_assignments", "job_posting_skills", "learner_profiles", "learning_pulses", "market_report_sources", "market_reports", "membership_scoped_shares", "moderation_actions", "platform_role_grants", "schema_migrations", "skill_aliases", "skill_evidence_reviews", "taxonomy_proposals", "user_contextual_dismissals", "user_security_tokens", "watchlist_items"],
+      "CREATE_SELECT": ["users"]
+    },
+    "profile": "g5-foundation@2",
+    "devTableGrantGate": "Grant tables to the development account only after the test database has been migrated and verified.",
+    "deferred": ["DROP, DELETE, INDEX, TRIGGER, EVENT, CREATE VIEW, CREATE ROUTINE, GRANT OPTION, global, and administrative privileges are not granted. Dev profile table grants remain held until all Test gates pass."]
+  },
+  "app": {
+    "testProfileGroups": {
+      "SELECT_INSERT_UPDATE_DELETE": ["users", "org_memberships", "membership_roles"],
+      "SELECT_INSERT_UPDATE": ["credentials", "user_security_tokens", "auth_sessions", "platform_role_grants"],
+      "INSERT": ["account_status_history"],
+      "SELECT_INSERT_DELETE": ["organizations"],
+      "SELECT_INSERT": ["audit_logs"]
+    },
+    "devProfileGroups": {
+      "SELECT_INSERT_UPDATE": ["users", "credentials", "user_security_tokens", "auth_sessions", "platform_role_grants", "org_memberships", "membership_roles"],
+      "INSERT": ["account_status_history", "audit_logs"],
+      "SELECT": ["organizations"]
+    },
+    "devProfileStatus": "SOURCE_DERIVED_PENDING_TEST_GATES_AND_DEV_RUNTIME_VERIFICATION",
+    "devProfile": "Source-derived minimum G5 runtime/bootstrap table package; plan-only until Test gates, Dev postflight, replacement-grant verification and controlled legacy-grant revoke prerequisites pass.",
+    "legacyDevGrant": {
+      "privileges": ["SELECT", "INSERT", "UPDATE", "DELETE"],
+      "scope": "learnloop_dev.*",
+      "classification": "KNOWN_LEGACY_PRESERVE_UNTIL_REPLACEMENT_VERIFIED",
+      "automaticRevoke": false
+    },
+    "neverGrant": ["schema_migrations", "CREATE", "ALTER", "DROP", "INDEX", "REFERENCES", "GRANT OPTION", "global privileges"],
+    "conditional": "The optional catalog tables are not used. Test remains the exact ten-table fixture package."
+  }
+}

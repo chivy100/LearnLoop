@@ -1,0 +1,184 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "000_schema_migrations",
+      "kind": "migration",
+      "file": "000_schema_migrations.sql",
+      "status": "ACTIVE",
+      "sha256": "667b2ff8b0ee342ee2b1560f12232dd50a0ae8a2b0362b8a44dc9c809d29a70f",
+      "dependsOn": [],
+      "reason": "Creates or changes the schema for schema migrations.",
+      "previousSha256": [
+        "413793b95219bdc2a0c40d8fc732ba13be5752e26b4ba03dd07d22e43dba74c4"
+      ]
+    },
+    {
+      "id": "001_identity_org_core",
+      "kind": "migration",
+      "file": "001_identity_org_core.sql",
+      "status": "ACTIVE",
+      "sha256": "0f3cda0e5871c7112e333f16bcbf29d8871df1f67ba7d4daa433192d99a8a741",
+      "dependsOn": [
+        "000_schema_migrations"
+      ],
+      "reason": "Creates or changes the schema for identity org core.",
+      "previousSha256": [
+        "88c6e0ae5671600a853abe3d12fa3247ef99338e25964d5c8119172f655483a7"
+      ]
+    },
+    {
+      "id": "002_market_sources_taxonomy",
+      "kind": "migration",
+      "file": "002_market_sources_taxonomy.sql",
+      "status": "ACTIVE",
+      "sha256": "467f2d3284f7e42958f5a3967fd28f06f57fc18de3320fa6c5e635a6b0a8692e",
+      "dependsOn": [
+        "001_identity_org_core"
+      ],
+      "reason": "Creates or changes the schema for market sources taxonomy.",
+      "previousSha256": [
+        "be8c09cf773fc0961cd4a0b952968618e536206bcdddf9b2c54fabe508f251bb"
+      ]
+    },
+    {
+      "id": "003_conditional_reference_catalogs",
+      "kind": "marker",
+      "file": "003_conditional_reference_catalogs.BLOCKED.txt",
+      "status": "NOT_SELECTED_FOR_V1",
+      "sha256": null,
+      "dependsOn": [
+        "002_market_sources_taxonomy"
+      ],
+      "reason": "Intentionally unused batch number; see the marker file."
+    },
+    {
+      "id": "004_personal_growth_core",
+      "kind": "migration",
+      "file": "004_personal_growth_core.sql",
+      "status": "ACTIVE",
+      "sha256": "dfdbdb1ced523f4071a554f1beb4b802999dc97621f24633e5496acf0533d89b",
+      "dependsOn": [
+        "002_market_sources_taxonomy"
+      ],
+      "reason": "Creates or changes the schema for personal growth core.",
+      "previousSha256": [
+        "fb28248fd6197502bf9b8a7789ec8e97b29a0ec47ed01cce0bfea62f57761987"
+      ]
+    },
+    {
+      "id": "004b_conditional_catalog_attempts_progress",
+      "kind": "marker",
+      "file": "004b_conditional_catalog_attempts_progress.BLOCKED.txt",
+      "status": "SELECTED_DESIGN_NOT_EXECUTABLE",
+      "sha256": null,
+      "dependsOn": [
+        "004_personal_growth_core"
+      ],
+      "reason": "Intentionally unused batch number; see the marker file."
+    },
+    {
+      "id": "005_edu_hierarchy_and_community_core",
+      "kind": "migration",
+      "file": "005_edu_hierarchy_and_community_core.sql",
+      "status": "ACTIVE",
+      "sha256": "c61786e27011df67e1298a1a1781eedfea4b982d55d89896e093ca23f37a0e35",
+      "dependsOn": [
+        "004_personal_growth_core"
+      ],
+      "reason": "Creates or changes the schema for edu hierarchy and community core.",
+      "previousSha256": [
+        "9627146af21f60a2865f1ae2d8bbadc0e1ca61ffef182da318a6df1d15df6c9a"
+      ]
+    },
+    {
+      "id": "006_learning_support_core",
+      "kind": "migration",
+      "file": "006_learning_support_core.sql",
+      "status": "ACTIVE",
+      "sha256": "52b9a6e7b44d5ae0662aeb3f18efd9066973a11c8492d51bb2ff67a7633318a0",
+      "dependsOn": [
+        "005_edu_hierarchy_and_community_core"
+      ],
+      "reason": "Creates or changes the schema for learning support core.",
+      "previousSha256": [
+        "7e942a90b7fcd70baaa3b660ad6f8b877e83a90edd08d3e9edd8a22f0d2ddcff"
+      ]
+    },
+    {
+      "id": "007_edu_snapshots_and_proposals",
+      "kind": "marker",
+      "file": "007_edu_snapshots_and_proposals.BLOCKED.txt",
+      "status": "SELECTED_DESIGN_NOT_EXECUTABLE",
+      "sha256": null,
+      "dependsOn": [
+        "006_learning_support_core"
+      ],
+      "reason": "Intentionally unused batch number; see the marker file."
+    },
+    {
+      "id": "008_community_content_moderation",
+      "kind": "migration",
+      "file": "008_community_content_moderation.sql",
+      "status": "ACTIVE",
+      "sha256": "a2f9c0a0086abbb056dd3bd3bd7804ca35e72cede30e64a30be9c9ce4d6ce713",
+      "dependsOn": [
+        "006_learning_support_core"
+      ],
+      "reason": "Creates or changes the schema for community content moderation.",
+      "previousSha256": [
+        "ab59f4d4b313ba881502903385cfd414d65d6c1fce9cf2d93c5836d38bad2c83"
+      ]
+    },
+    {
+      "id": "009_po_db_01_forward_compliance",
+      "kind": "migration",
+      "file": "009_po_db_01_forward_compliance.sql",
+      "status": "ACTIVE",
+      "sha256": "e4b98b4574d9fd101afb220b45275b23ef1bed5f73131495ccc85ba8672b06da",
+      "dependsOn": [
+        "008_community_content_moderation"
+      ],
+      "reason": "Creates or changes the schema for po db 01 forward compliance.",
+      "previousSha256": [
+        "98901958c9da2e751e0bab3b100408addc995917b180a5a5749125ea322860d9"
+      ]
+    },
+    {
+      "id": "010_selected_v1_progress_and_proposals",
+      "kind": "migration",
+      "file": "010_selected_v1_progress_and_proposals.sql",
+      "status": "ACTIVE",
+      "sha256": "283cff760e35c555b3eae457881d19388b0e78328748d73e48a177f7ca5236da",
+      "dependsOn": [
+        "009_po_db_01_forward_compliance"
+      ],
+      "reason": "Creates or changes the schema for selected v1 progress and proposals.",
+      "previousSha256": [
+        "0adc340c89d9efbeb46aa86699197fee0170df32b978cf73d4790ad01f38e495"
+      ]
+    },
+    {
+      "id": "batch-007-scheduled-p3-snapshots",
+      "kind": "scope",
+      "file": null,
+      "status": "DEFERRED",
+      "sha256": null,
+      "dependsOn": [
+        "007_edu_snapshots_and_proposals"
+      ],
+      "reason": "Intentionally unused batch number; see the marker file."
+    },
+    {
+      "id": "batch-007-p5-ledger",
+      "kind": "scope",
+      "file": null,
+      "status": "DEFERRED",
+      "sha256": null,
+      "dependsOn": [
+        "007_edu_snapshots_and_proposals"
+      ],
+      "reason": "Intentionally unused batch number; see the marker file."
+    }
+  ]
+}

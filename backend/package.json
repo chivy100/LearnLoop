@@ -1,0 +1,35 @@
+{
+  "name": "learnloop-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node src/cli/dev.js",
+    "start": "node src/server.js",
+    "start:prod": "node src/cli/start-prod.js",
+    "db:status": "node --env-file-if-exists=.env --env-file-if-exists=../.env src/cli/db-status.js",
+    "db:migrate": "node src/cli/migrate.js",
+    "migrate": "node --env-file-if-exists=.env --env-file-if-exists=../.env src/cli/migrate.js",
+    "db:migrate:apply": "node --env-file-if-exists=.env --env-file-if-exists=../.env src/cli/migrate.js",
+    "db:migrate:apply:migrator": "node --env-file-if-exists=.env.migrator --env-file-if-exists=../.env.migrator src/cli/migrate.js",
+    "db:seed:demo": "node --env-file-if-exists=.env --env-file-if-exists=../.env ../db/seeds/demo/seed-demo.js --confirm-database learnloop_dev",
+    "seed": "node --env-file-if-exists=.env --env-file-if-exists=../.env ../db/seeds/demo/seed-demo.js",
+    "data:sync": "node --env-file-if-exists=.env --env-file-if-exists=../.env src/cli/sync-market-data.js",
+    "mail:check": "node --env-file-if-exists=.env --env-file-if-exists=../.env src/cli/mail-check.js",
+    "skills:import": "node --env-file-if-exists=.env --env-file-if-exists=../.env src/cli/import-reference-skills.js",
+    "data:status": "node --env-file-if-exists=.env --env-file-if-exists=../.env src/cli/sync-market-data.js --status",
+    "test:mysql-integration": "node --env-file-if-exists=.env.test --env-file-if-exists=../.env.test --test --test-concurrency=1 tests/integration/org-direct-assignment.mysql.test.js tests/integration/import-concurrency.mysql.test.js tests/integration/education-privacy.mysql.test.js tests/integration/governance-platform-roles.mysql.test.js tests/integration/governance-legacy-proposals.mysql.test.js tests/integration/analytics-query-ledger.mysql.test.js tests/integration/community-report-handling.mysql.test.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@fastify/busboy": "3.2.7",
+    "argon2": "0.45.3",
+    "csv-parse": "7.0.3",
+    "express": "5.3.0",
+    "express-rate-limit": "8.7.6",
+    "helmet": "9.0.0",
+    "jose": "6.3.1",
+    "mysql2": "3.26.7",
+    "zod": "4.6.7"
+  }
+}

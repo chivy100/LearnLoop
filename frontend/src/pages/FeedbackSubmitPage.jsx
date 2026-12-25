@@ -1,0 +1,125 @@
+import { useRef, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { ShieldCheck } from 'lucide-react';
+import { feedbackApi } from '../api/feedback.js';
+import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
+import Button from '../components/ui/button.jsx';
+import { Card } from '../components/ui/card.jsx';
+import Input from '../components/ui/input.jsx';
+import RecipientPicker, { useRecipients } from '../components/RecipientPicker.jsx';
+import PageHeader from '../components/ui/page-header.jsx';
+import { t } from '../i18n/locale.js';
+import { CASE_STATUS_LABELS } from '../features/support/case-status.js';
+
+export default function FeedbackSubmitPage() {
+  const { orgId } = useParams();
+  const [form, setForm] = useState({ targetRecipientId: '', topic: '', body: '', disclosureConfirmed: false });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [result, setResult] = useState(null);
+  const lock = useRef(false);
+  const recipients = useRecipients(orgId);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (lock.current) return;
+    if (!form.targetRecipientId.trim() || !form.topic.trim() || !form.body.trim() || !form.disclosureConfirmed) {
+      setError(t('Vui lòng điền đầy đủ các trường bắt buộc và xác nhận thông báo quyền riêng tư.'));
+      return;
+    }
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(await feedbackApi.submit(orgId, {
+        audienceScope: 'anonymous_mode',
+        targetRecipientId: form.targetRecipientId.trim(),
+        topic: form.topic.trim(),
+        body: form.body,
+        disclosureConfirmed: true,
+        cohortId: null,
+      }));
+    } catch (requestError) {
+      setError(requestError);
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-5 ll-page-reading ll-enter">
+      <PageHeader
+        eyebrow={t('Hỗ trợ học tập')}
+        title={t('Gửi phản hồi an toàn')}
+        description={t('Phản hồi được ẩn danh với người nhận; hệ thống chỉ giữ liên kết hạn chế để bạn theo dõi tiến độ xử lý.')}
+        titleId="feedback-title"
+        helpTo="/help"
+      />
+
+      <div className="rounded-2xl border border-teal-700/25 bg-info-soft/60 p-4 flex items-start gap-3 text-sm text-ink">
+        <ShieldCheck size={18} className="mt-0.5 shrink-0 text-teal-800" aria-hidden="true" />
+        <p className="leading-relaxed">
+          {t('Người nhận và người xử lý không thấy danh tính của bạn. Đây không phải ẩn danh tuyệt đối: hệ thống giữ một liên kết hạn chế, và chỉ trong trường hợp lạm dụng nghiêm trọng, đe dọa an toàn hoặc yêu cầu pháp lý đã xác minh, quản trị viên nền tảng mới được truy xuất khi có phê duyệt độc lập; mỗi lần đều được ghi nhật ký. Cách hành văn cũng có thể vô tình tiết lộ danh tính.')}
+        </p>
+      </div>
+
+      <Card className="content-card">
+        <CanonicalErrorAlert error={error} />
+        {result ? (
+          <div className="notice" role="status">
+            <p className="font-semibold">{t('Đã tiếp nhận phản hồi an toàn.')}</p>
+            <p className="mt-1 text-sm">{t('Mã hồ sơ:')}{' '}<strong>{result.caseRef}</strong>{' '}{t('· Trạng thái: {status}.', { status: CASE_STATUS_LABELS[result.status] || result.status })}</p>
+          </div>
+        ) : (
+          <form className="grid gap-4" onSubmit={submit} aria-busy={busy}>
+            <RecipientPicker
+              id="feedback-recipient-id"
+              recipients={recipients}
+              valueKey="publicUserRef"
+              value={form.targetRecipientId}
+              onChange={(targetRecipientId) => setForm((current) => ({ ...current, targetRecipientId }))}
+            />
+            <label className="field" htmlFor="feedback-topic">
+              <span>{t('Chủ đề')}</span>
+              <Input
+                id="feedback-topic"
+                name="topic"
+                maxLength={160}
+                required
+                value={form.topic}
+                onChange={(event) => setForm({ ...form, topic: event.target.value })}
+              />
+            </label>
+            <label className="field" htmlFor="feedback-body">
+              <span>{t('Nội dung phản hồi')}</span>
+              <textarea
+                id="feedback-body"
+                name="body"
+                className="min-h-32"
+                required
+                value={form.body}
+                onChange={(event) => setForm({ ...form, body: event.target.value })}
+              />
+            </label>
+            <label className="flex items-start gap-3 rounded-xl bg-subtle p-3 text-sm text-ink" htmlFor="feedback-disclosure">
+              <input
+                id="feedback-disclosure"
+                name="disclosureConfirmed"
+                className="mt-1 size-4 accent-teal-700"
+                type="checkbox"
+                required
+                checked={form.disclosureConfirmed}
+                onChange={(event) => setForm({ ...form, disclosureConfirmed: event.target.checked })}
+              />
+              <span>{t('Tôi hiểu về cơ chế liên kết hạn chế và rủi ro tự tiết lộ danh tính qua nội dung văn bản.')}</span>
+            </label>
+            <div>
+              <Button type="submit" disabled={busy}>{busy ? t('Đang gửi…') : t('Gửi phản hồi')}</Button>
+            </div>
+          </form>
+        )}
+      </Card>
+    </div>
+  );
+}

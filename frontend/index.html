@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#faf9f6" />
+    <meta name="description" content="LearnLoop — HỌC TẬP THÔNG MINH · VỮNG BƯỚC HÀNH TRÌNH. Nền tảng học tập nghề nghiệp IT, theo dõi kỹ năng và cộng đồng học tập." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>LearnLoop — HỌC TẬP THÔNG MINH · VỮNG BƯỚC HÀNH TRÌNH</title>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('learnloop.theme');
+          var dark = pref === 'dark' || ((!pref || pref === 'system') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var theme = dark ? 'dark' : 'light';
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.style.colorScheme = theme;
+        } catch (e) {}
+      })();
+    </script>
+    <!-- Boot notice styles live here so it paints before the app CSS. Padding, not margin:
+         a collapsing top margin would shift the whole page when the app replaces it. -->
+    <style>
+      body { margin: 0; }
+      .boot { box-sizing: border-box; min-height: 100vh; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 1rem 1rem; font: 16px/1.6 system-ui, sans-serif; background: #faf9f6; color: #57534e; }
+      .boot > div { max-width: 36rem; padding: 1.75rem; border: 1px solid #e5e0d5; border-radius: 1rem; background: #fff; }
+      .boot h1 { margin: 0 0 .5rem; font-size: 1.375rem; line-height: 1.25; color: #0b3e42; }
+      .boot p { margin: 0; }
+      :root[data-theme="dark"] .boot { background: #141716; color: #c4beb5; }
+      :root[data-theme="dark"] .boot > div { background: #1d2120; border-color: #353a38; }
+      :root[data-theme="dark"] .boot h1 { color: #99dadc; }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <main class="boot" role="status" aria-live="polite">
+        <div>
+        <h1>Đang mở LearnLoop…</h1>
+        <p>Nếu thông báo này vẫn hiển thị, giao diện chưa thể khởi động. Vui lòng tải lại trang.</p>
+        </div>
+      </main>
+    </div>
+    <script>
+      try {
+        if (localStorage.getItem('learnloop.locale') === 'en') {
+          document.documentElement.lang = 'en';
+          document.querySelector('.boot h1').textContent = 'Opening LearnLoop…';
+          document.querySelector('.boot p').textContent = 'If this message stays on screen, the app could not start. Reload the page.';
+        }
+      } catch (e) {}
+    </script>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

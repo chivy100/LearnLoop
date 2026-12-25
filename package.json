@@ -1,0 +1,26 @@
+{
+  "name": "learnloop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "LearnLoop root commands: install, migrate, seed and dev for backend and frontend.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "postinstall": "npm ci --prefix backend && npm ci --prefix frontend",
+    "setup:local": "node scripts/local-mysql.mjs setup",
+    "db:backup": "node scripts/local-mysql.mjs backup",
+    "db:restore": "node scripts/local-mysql.mjs restore",
+    "db:test-setup": "node scripts/local-mysql.mjs test-db",
+    "test:mysql": "npm run test:mysql-integration --prefix backend",
+    "db:start": "node scripts/local-mysql.mjs start",
+    "db:stop": "node scripts/local-mysql.mjs stop",
+    "db:status": "node scripts/local-mysql.mjs status",
+    "migrate": "node scripts/migrate.mjs",
+    "seed": "node scripts/seed.mjs",
+    "dev": "node scripts/dev.mjs",
+    "test": "npm test --prefix backend && npm test --prefix frontend",
+    "build": "npm run build --prefix frontend"
+  }
+}

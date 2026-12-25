@@ -1,0 +1,7 @@
+STATUS: BLOCKED
+
+Snapshot and proposal tables are created by migration 010.
+
+Execution boundary:
+- This file is a marker, not SQL. The migration tool never runs it.
+- Keep it here: it records that this batch number is intentionally unused.

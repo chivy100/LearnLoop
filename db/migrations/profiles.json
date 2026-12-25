@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "profiles": [
+    {
+      "schemaVersion": 1,
+      "id": "g5-foundation",
+      "version": 2,
+      "sourceManifest": "manifest.json",
+      "sourceManifestSha256": "0f83a2ebc9f6093a607314c8ffd95d607a3d079ded92b938e9b401a9eb40594c",
+      "status": "PO_APPROVED",
+      "migrationIds": [
+        "000_schema_migrations",
+        "001_identity_org_core",
+        "002_market_sources_taxonomy",
+        "004_personal_growth_core",
+        "005_edu_hierarchy_and_community_core",
+        "006_learning_support_core",
+        "008_community_content_moderation",
+        "009_po_db_01_forward_compliance"
+      ],
+      "migrationChecksums": {
+        "000_schema_migrations": "667b2ff8b0ee342ee2b1560f12232dd50a0ae8a2b0362b8a44dc9c809d29a70f",
+        "001_identity_org_core": "0f3cda0e5871c7112e333f16bcbf29d8871df1f67ba7d4daa433192d99a8a741",
+        "002_market_sources_taxonomy": "467f2d3284f7e42958f5a3967fd28f06f57fc18de3320fa6c5e635a6b0a8692e",
+        "004_personal_growth_core": "dfdbdb1ced523f4071a554f1beb4b802999dc97621f24633e5496acf0533d89b",
+        "005_edu_hierarchy_and_community_core": "c61786e27011df67e1298a1a1781eedfea4b982d55d89896e093ca23f37a0e35",
+        "006_learning_support_core": "52b9a6e7b44d5ae0662aeb3f18efd9066973a11c8492d51bb2ff67a7633318a0",
+        "008_community_content_moderation": "a2f9c0a0086abbb056dd3bd3bd7804ca35e72cede30e64a30be9c9ce4d6ce713",
+        "009_po_db_01_forward_compliance": "e4b98b4574d9fd101afb220b45275b23ef1bed5f73131495ccc85ba8672b06da"
+      },
+      "profileSha256": "39bd766c19af5eb51f69ab8ced2eedfa7de950fcc99f0efc720919d8ee4d9862",
+      "approval": {
+        "authority": "PO",
+        "decisionRef": "Approved g5-foundation@2 by the project owner.",
+        "approvedAt": "2026-12-19T07:40:00Z",
+        "profileSha256": "39bd766c19af5eb51f69ab8ced2eedfa7de950fcc99f0efc720919d8ee4d9862"
+      },
+      "scopeRationale": "Base tables: accounts, organizations, market data, personal growth, education, community and support.",
+      "scopeConstraint": "Forward-only. Back up a database that holds data before applying.",
+      "requiredReferenceData": "None. Demo data is loaded separately.",
+      "excluded": {
+        "003_conditional_reference_catalogs": "Not part of this profile.",
+        "004b_conditional_catalog_attempts_progress": "Not part of this profile.",
+        "007_edu_snapshots_and_proposals": "Not part of this profile.",
+        "010_selected_v1_progress_and_proposals": "Not part of this profile."
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "g6-domain",
+      "version": 9,
+      "sourceManifest": "manifest.g6-domain.json",
+      "sourceManifestSha256": "74261af8a30f8a65880c07b85e3c603f5e76d6c61c2cfb958cef501d45bf2b83",
+      "status": "PO_APPROVED",
+      "migrationIds": [
+        "010_selected_v1_progress_and_proposals",
+        "011_import_batch_payload_fingerprint",
+        "012_market_source_governance",
+        "013_learning_pulse_optional_fields",
+        "014_community_post_type",
+        "015_support_exceptional_approvals",
+        "016_support_identity_boundary",
+        "017_support_sender_unlinkability",
+        "018_email_outbox",
+        "019_org_share_grants",
+        "020_role_governance",
+        "021_two_approvals_and_reviews",
+        "022_analytics_query_ledger",
+        "023_standard_record_columns"
+      ],
+      "migrationChecksums": {
+        "010_selected_v1_progress_and_proposals": "283cff760e35c555b3eae457881d19388b0e78328748d73e48a177f7ca5236da",
+        "011_import_batch_payload_fingerprint": "36577a296b2d3001dce25f88b62cee2f612f20433cd0bfe1714d3fe3163dd1f6",
+        "012_market_source_governance": "561a4dfc4602cb66ce1ca3888f398a83d42c69a8cc0421bd6685de0d1acc4501",
+        "013_learning_pulse_optional_fields": "70808a7d0b768babeaa29958c24ec5bea7afdda0a6a96368333939eaf6c7cae7",
+        "014_community_post_type": "084f6e3154daf8c01a307b722c4b1ec0cad540c0656698775d8fb00f8a92d259",
+        "015_support_exceptional_approvals": "d6b92d81304ced669f4249ccc2d62bc0c835410ebfce4378258abf7315b3a03b",
+        "016_support_identity_boundary": "e8ec0cf747ad4c3739214c6cac583f1d5a8f933162e13325222dd423cf9a269b",
+        "017_support_sender_unlinkability": "7372c7899e4a1d44340779a04f30b43dee4ae7a550dddfb4995d1ede3922e411",
+        "018_email_outbox": "13ae8137da40620e349bb6b312775883bd1d4a8b8a906da3cb73fb855390ecf6",
+        "019_org_share_grants": "4d083eb655656dad07a3462f08c8e5a00f8a594af21302b0c21cda779e9c1ddb",
+        "020_role_governance": "a3c494349dad7abc00f69ef7689af005f1f74e8a3d40597bbabb4211cd648f41",
+        "021_two_approvals_and_reviews": "b74960cce99088a747d4326f878fd5486fcb5e290e7376c42b9931fb12c20f37",
+        "022_analytics_query_ledger": "c7bd70a3200478cf4211e1ab243e3d38399ff7073b1eb9371872dee73b96c3a6",
+        "023_standard_record_columns": "5e95d43b0914e5a2fdaab5f49c46f54042e0aa8d40af5a3269ed2330efeed525"
+      },
+      "scopeRationale": "Everything added after the base tables: migrations 010 through 023.",
+      "scopeConstraint": "Forward-only. Back up a database that holds data before applying.",
+      "requiredReferenceData": "None. Demo data is loaded separately.",
+      "excluded": {
+        "003_conditional_reference_catalogs": "Not part of this profile.",
+        "004b_conditional_catalog_attempts_progress": "Not part of this profile.",
+        "007_edu_snapshots_and_proposals": "Not part of this profile.",
+        "batch-007-scheduled-p3-snapshots": "Not part of this profile.",
+        "batch-007-p5-ledger": "Not part of this profile."
+      },
+      "profileSha256": "e6bb3be984d0460c0b06c155520b03becb35105d450e29dbd8c860786e0e622c",
+      "approval": {
+        "authority": "PO",
+        "decisionRef": "Approved g6-domain@9 by the project owner.",
+        "approvedAt": "2026-12-25T00:00:00+07:00",
+        "profileSha256": "e6bb3be984d0460c0b06c155520b03becb35105d450e29dbd8c860786e0e622c"
+      },
+      "baseProfile": {
+        "id": "g5-foundation",
+        "version": 2,
+        "profileSha256": "39bd766c19af5eb51f69ab8ced2eedfa7de950fcc99f0efc720919d8ee4d9862"
+      }
+    }
+  ]
+}

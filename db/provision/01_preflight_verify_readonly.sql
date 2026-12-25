@@ -1,0 +1,17 @@
+-- STATUS: UNEXECUTED — READ-ONLY PREFLIGHT QUERIES BEFORE PROVISIONING
+-- TARGET EXPECTED: MySQL80_2 (127.0.0.1:3307, Ver 8.0.44) — DO NOT TOUCH demo_express OR my.ini
+
+SELECT CURRENT_USER() AS current_mysql_account;
+SHOW GRANTS FOR CURRENT_USER();
+
+SHOW VARIABLES LIKE 'version';
+SHOW VARIABLES LIKE 'port';
+SHOW VARIABLES LIKE 'innodb_page_size';
+SHOW VARIABLES LIKE 'innodb_default_row_format';
+SHOW VARIABLES LIKE 'character_set_server';
+SHOW VARIABLES LIKE 'collation_server';
+SHOW VARIABLES LIKE 'time_zone';
+SHOW VARIABLES LIKE 'system_time_zone';
+SHOW VARIABLES LIKE 'lower_case_table_names';
+SHOW VARIABLES LIKE 'local_infile';
+SHOW DATABASES;

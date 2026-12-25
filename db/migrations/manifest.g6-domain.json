@@ -1,0 +1,370 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "000_schema_migrations",
+      "kind": "migration",
+      "file": "000_schema_migrations.sql",
+      "status": "ACTIVE",
+      "sha256": "667b2ff8b0ee342ee2b1560f12232dd50a0ae8a2b0362b8a44dc9c809d29a70f",
+      "dependsOn": [],
+      "reason": "Creates or changes the schema for schema migrations.",
+      "previousSha256": [
+        "413793b95219bdc2a0c40d8fc732ba13be5752e26b4ba03dd07d22e43dba74c4"
+      ]
+    },
+    {
+      "id": "001_identity_org_core",
+      "kind": "migration",
+      "file": "001_identity_org_core.sql",
+      "status": "ACTIVE",
+      "sha256": "0f3cda0e5871c7112e333f16bcbf29d8871df1f67ba7d4daa433192d99a8a741",
+      "dependsOn": [
+        "000_schema_migrations"
+      ],
+      "reason": "Creates or changes the schema for identity org core.",
+      "previousSha256": [
+        "88c6e0ae5671600a853abe3d12fa3247ef99338e25964d5c8119172f655483a7"
+      ]
+    },
+    {
+      "id": "002_market_sources_taxonomy",
+      "kind": "migration",
+      "file": "002_market_sources_taxonomy.sql",
+      "status": "ACTIVE",
+      "sha256": "467f2d3284f7e42958f5a3967fd28f06f57fc18de3320fa6c5e635a6b0a8692e",
+      "dependsOn": [
+        "001_identity_org_core"
+      ],
+      "reason": "Creates or changes the schema for market sources taxonomy.",
+      "previousSha256": [
+        "be8c09cf773fc0961cd4a0b952968618e536206bcdddf9b2c54fabe508f251bb"
+      ]
+    },
+    {
+      "id": "003_conditional_reference_catalogs",
+      "kind": "marker",
+      "file": "003_conditional_reference_catalogs.BLOCKED.txt",
+      "status": "NOT_SELECTED_FOR_V1",
+      "sha256": null,
+      "dependsOn": [
+        "002_market_sources_taxonomy"
+      ],
+      "reason": "Intentionally unused batch number; see the marker file."
+    },
+    {
+      "id": "004_personal_growth_core",
+      "kind": "migration",
+      "file": "004_personal_growth_core.sql",
+      "status": "ACTIVE",
+      "sha256": "dfdbdb1ced523f4071a554f1beb4b802999dc97621f24633e5496acf0533d89b",
+      "dependsOn": [
+        "002_market_sources_taxonomy"
+      ],
+      "reason": "Creates or changes the schema for personal growth core.",
+      "previousSha256": [
+        "fb28248fd6197502bf9b8a7789ec8e97b29a0ec47ed01cce0bfea62f57761987"
+      ]
+    },
+    {
+      "id": "004b_conditional_catalog_attempts_progress",
+      "kind": "marker",
+      "file": "004b_conditional_catalog_attempts_progress.BLOCKED.txt",
+      "status": "SELECTED_DESIGN_NOT_EXECUTABLE",
+      "sha256": null,
+      "dependsOn": [
+        "004_personal_growth_core"
+      ],
+      "reason": "Intentionally unused batch number; see the marker file."
+    },
+    {
+      "id": "005_edu_hierarchy_and_community_core",
+      "kind": "migration",
+      "file": "005_edu_hierarchy_and_community_core.sql",
+      "status": "ACTIVE",
+      "sha256": "c61786e27011df67e1298a1a1781eedfea4b982d55d89896e093ca23f37a0e35",
+      "dependsOn": [
+        "004_personal_growth_core"
+      ],
+      "reason": "Creates or changes the schema for edu hierarchy and community core.",
+      "previousSha256": [
+        "9627146af21f60a2865f1ae2d8bbadc0e1ca61ffef182da318a6df1d15df6c9a"
+      ]
+    },
+    {
+      "id": "006_learning_support_core",
+      "kind": "migration",
+      "file": "006_learning_support_core.sql",
+      "status": "ACTIVE",
+      "sha256": "52b9a6e7b44d5ae0662aeb3f18efd9066973a11c8492d51bb2ff67a7633318a0",
+      "dependsOn": [
+        "005_edu_hierarchy_and_community_core"
+      ],
+      "reason": "Creates or changes the schema for learning support core.",
+      "previousSha256": [
+        "7e942a90b7fcd70baaa3b660ad6f8b877e83a90edd08d3e9edd8a22f0d2ddcff"
+      ]
+    },
+    {
+      "id": "007_edu_snapshots_and_proposals",
+      "kind": "marker",
+      "file": "007_edu_snapshots_and_proposals.BLOCKED.txt",
+      "status": "SELECTED_DESIGN_NOT_EXECUTABLE",
+      "sha256": null,
+      "dependsOn": [
+        "006_learning_support_core"
+      ],
+      "reason": "Intentionally unused batch number; see the marker file."
+    },
+    {
+      "id": "008_community_content_moderation",
+      "kind": "migration",
+      "file": "008_community_content_moderation.sql",
+      "status": "ACTIVE",
+      "sha256": "a2f9c0a0086abbb056dd3bd3bd7804ca35e72cede30e64a30be9c9ce4d6ce713",
+      "dependsOn": [
+        "006_learning_support_core"
+      ],
+      "reason": "Creates or changes the schema for community content moderation.",
+      "previousSha256": [
+        "ab59f4d4b313ba881502903385cfd414d65d6c1fce9cf2d93c5836d38bad2c83"
+      ]
+    },
+    {
+      "id": "009_po_db_01_forward_compliance",
+      "kind": "migration",
+      "file": "009_po_db_01_forward_compliance.sql",
+      "status": "ACTIVE",
+      "sha256": "e4b98b4574d9fd101afb220b45275b23ef1bed5f73131495ccc85ba8672b06da",
+      "dependsOn": [
+        "008_community_content_moderation"
+      ],
+      "reason": "Creates or changes the schema for po db 01 forward compliance.",
+      "previousSha256": [
+        "98901958c9da2e751e0bab3b100408addc995917b180a5a5749125ea322860d9"
+      ]
+    },
+    {
+      "id": "010_selected_v1_progress_and_proposals",
+      "kind": "migration",
+      "file": "010_selected_v1_progress_and_proposals.sql",
+      "status": "ACTIVE",
+      "sha256": "283cff760e35c555b3eae457881d19388b0e78328748d73e48a177f7ca5236da",
+      "dependsOn": [
+        "009_po_db_01_forward_compliance"
+      ],
+      "reason": "Creates or changes the schema for selected v1 progress and proposals.",
+      "previousSha256": [
+        "0adc340c89d9efbeb46aa86699197fee0170df32b978cf73d4790ad01f38e495"
+      ]
+    },
+    {
+      "id": "011_import_batch_payload_fingerprint",
+      "kind": "migration",
+      "file": "011_import_batch_payload_fingerprint.sql",
+      "status": "ACTIVE",
+      "sha256": "36577a296b2d3001dce25f88b62cee2f612f20433cd0bfe1714d3fe3163dd1f6",
+      "dependsOn": [
+        "002_market_sources_taxonomy"
+      ],
+      "reason": "Creates or changes the schema for import batch payload fingerprint.",
+      "previousSha256": [
+        "b2f609a0be731be5cb3f0ee042d526991677c8608de98aabb9e474551d677748"
+      ]
+    },
+    {
+      "id": "012_market_source_governance",
+      "kind": "migration",
+      "file": "012_market_source_governance.sql",
+      "status": "ACTIVE",
+      "sha256": "561a4dfc4602cb66ce1ca3888f398a83d42c69a8cc0421bd6685de0d1acc4501",
+      "dependsOn": [
+        "002_market_sources_taxonomy"
+      ],
+      "reason": "Creates or changes the schema for market source governance.",
+      "previousSha256": [
+        "82ea5a496b8d19751a90c2526bff2e224adc82e9063795aeb7d1d58b8caef563"
+      ]
+    },
+    {
+      "id": "013_learning_pulse_optional_fields",
+      "kind": "migration",
+      "file": "013_learning_pulse_optional_fields.sql",
+      "status": "ACTIVE",
+      "sha256": "70808a7d0b768babeaa29958c24ec5bea7afdda0a6a96368333939eaf6c7cae7",
+      "dependsOn": [
+        "006_learning_support_core"
+      ],
+      "reason": "Creates or changes the schema for learning pulse optional fields.",
+      "previousSha256": [
+        "a801bcfa321599612971272e8b88a9bb1ad4dfdfd2c8a822f3ac6fa0f8751196"
+      ]
+    },
+    {
+      "id": "014_community_post_type",
+      "kind": "migration",
+      "file": "014_community_post_type.sql",
+      "status": "ACTIVE",
+      "sha256": "084f6e3154daf8c01a307b722c4b1ec0cad540c0656698775d8fb00f8a92d259",
+      "dependsOn": [
+        "005_edu_hierarchy_and_community_core",
+        "008_community_content_moderation"
+      ],
+      "reason": "Creates or changes the schema for community post type.",
+      "previousSha256": [
+        "bb0452827690778cea0e252c569c28009c0bdb05e8a2fe0803154d881d17d862"
+      ]
+    },
+    {
+      "id": "015_support_exceptional_approvals",
+      "kind": "migration",
+      "file": "015_support_exceptional_approvals.sql",
+      "status": "ACTIVE",
+      "sha256": "d6b92d81304ced669f4249ccc2d62bc0c835410ebfce4378258abf7315b3a03b",
+      "dependsOn": [
+        "006_learning_support_core"
+      ],
+      "reason": "Creates or changes the schema for support exceptional approvals.",
+      "previousSha256": [
+        "fc7555bba21d74bb35bce5b85488fa6c40bfd5973b7e2496aa2e694620553033"
+      ]
+    },
+    {
+      "id": "016_support_identity_boundary",
+      "kind": "migration",
+      "file": "016_support_identity_boundary.sql",
+      "status": "ACTIVE",
+      "sha256": "e8ec0cf747ad4c3739214c6cac583f1d5a8f933162e13325222dd423cf9a269b",
+      "dependsOn": [
+        "015_support_exceptional_approvals"
+      ],
+      "reason": "Creates or changes the schema for support identity boundary.",
+      "previousSha256": [
+        "11fb4677de17454a6674e1a73fe058a6a9950a0ed7dd33a15f2a4de5677c4109"
+      ]
+    },
+    {
+      "id": "017_support_sender_unlinkability",
+      "kind": "migration",
+      "file": "017_support_sender_unlinkability.sql",
+      "status": "ACTIVE",
+      "sha256": "7372c7899e4a1d44340779a04f30b43dee4ae7a550dddfb4995d1ede3922e411",
+      "dependsOn": [
+        "016_support_identity_boundary"
+      ],
+      "reason": "Creates or changes the schema for support sender unlinkability.",
+      "previousSha256": [
+        "b31f1b434098572dc570cf6c98a7270e07d74ab2acd15a9df5fd563aa23e7dcb"
+      ]
+    },
+    {
+      "id": "018_email_outbox",
+      "kind": "migration",
+      "file": "018_email_outbox.sql",
+      "status": "ACTIVE",
+      "sha256": "13ae8137da40620e349bb6b312775883bd1d4a8b8a906da3cb73fb855390ecf6",
+      "dependsOn": [
+        "001_identity_org_core"
+      ],
+      "reason": "Creates or changes the schema for email outbox."
+    },
+    {
+      "id": "019_org_share_grants",
+      "kind": "migration",
+      "file": "019_org_share_grants.sql",
+      "status": "ACTIVE",
+      "sha256": "4d083eb655656dad07a3462f08c8e5a00f8a594af21302b0c21cda779e9c1ddb",
+      "dependsOn": [
+        "001_identity_org_core"
+      ],
+      "reason": "Creates or changes the schema for org share grants.",
+      "previousSha256": [
+        "84bf3db2f3f61f351cb1b3fd49e18eb914faf8ab150e5e53aedce9a2eacc7d58"
+      ]
+    },
+    {
+      "id": "020_role_governance",
+      "kind": "migration",
+      "file": "020_role_governance.sql",
+      "status": "ACTIVE",
+      "sha256": "a3c494349dad7abc00f69ef7689af005f1f74e8a3d40597bbabb4211cd648f41",
+      "dependsOn": [
+        "001_identity_org_core",
+        "010_selected_v1_progress_and_proposals"
+      ],
+      "reason": "Creates or changes the schema for role governance.",
+      "previousSha256": [
+        "da3c148071a88b80949bad5022614d68e202fed4b4bfb037d51ad88b2ca8912a"
+      ]
+    },
+    {
+      "id": "021_two_approvals_and_reviews",
+      "kind": "migration",
+      "file": "021_two_approvals_and_reviews.sql",
+      "status": "ACTIVE",
+      "sha256": "b74960cce99088a747d4326f878fd5486fcb5e290e7376c42b9931fb12c20f37",
+      "dependsOn": [
+        "010_selected_v1_progress_and_proposals",
+        "020_role_governance"
+      ],
+      "reason": "Creates or changes the schema for two approvals and reviews.",
+      "previousSha256": [
+        "c577b789fce26abcbcd1b7b93d92c6662d94bb317f8bf012e7b69241fa8d4ecd"
+      ]
+    },
+    {
+      "id": "022_analytics_query_ledger",
+      "kind": "migration",
+      "file": "022_analytics_query_ledger.sql",
+      "status": "ACTIVE",
+      "sha256": "c7bd70a3200478cf4211e1ab243e3d38399ff7073b1eb9371872dee73b96c3a6",
+      "dependsOn": [
+        "010_selected_v1_progress_and_proposals",
+        "020_role_governance"
+      ],
+      "reason": "Creates or changes the schema for analytics query ledger.",
+      "previousSha256": [
+        "b24a51e901b7ae890ab400d79e16e6d42edbb2dd186370ced6d5a483034e56f4"
+      ]
+    },
+    {
+      "id": "023_standard_record_columns",
+      "kind": "migration",
+      "file": "023_standard_record_columns.sql",
+      "status": "ACTIVE",
+      "sha256": "5e95d43b0914e5a2fdaab5f49c46f54042e0aa8d40af5a3269ed2330efeed525",
+      "dependsOn": [
+        "022_analytics_query_ledger",
+        "017_support_sender_unlinkability",
+        "019_org_share_grants",
+        "021_two_approvals_and_reviews"
+      ],
+      "reason": "Creates or changes the schema for standard record columns.",
+      "previousSha256": [
+        "dde668f32a4843789d930bc2702c47ae65444b0c548518a2d0c1531194165e1a"
+      ]
+    },
+    {
+      "id": "batch-007-scheduled-p3-snapshots",
+      "kind": "scope",
+      "file": null,
+      "status": "DEFERRED",
+      "sha256": null,
+      "dependsOn": [
+        "007_edu_snapshots_and_proposals"
+      ],
+      "reason": "Intentionally unused batch number; see the marker file."
+    },
+    {
+      "id": "batch-007-p5-ledger",
+      "kind": "scope",
+      "file": null,
+      "status": "DEFERRED",
+      "sha256": null,
+      "dependsOn": [
+        "007_edu_snapshots_and_proposals"
+      ],
+      "reason": "Intentionally unused batch number; see the marker file."
+    }
+  ]
+}

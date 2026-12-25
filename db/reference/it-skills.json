@@ -1,0 +1,286 @@
+{
+  "version": 1,
+  "note": "Reference list of common IT skills. A platform admin reviews it and imports it explicitly; nothing imports it automatically.",
+  "skills": [
+    {
+      "code": "javascript",
+      "name": "JavaScript",
+      "category": "Programming",
+      "aliases": [
+        "ECMAScript"
+      ]
+    },
+    {
+      "code": "typescript",
+      "name": "TypeScript",
+      "category": "Programming",
+      "aliases": []
+    },
+    {
+      "code": "python",
+      "name": "Python",
+      "category": "Programming",
+      "aliases": []
+    },
+    {
+      "code": "java",
+      "name": "Java",
+      "category": "Programming",
+      "aliases": []
+    },
+    {
+      "code": "csharp",
+      "name": "C#",
+      "category": "Programming",
+      "aliases": []
+    },
+    {
+      "code": "cpp",
+      "name": "C++",
+      "category": "Programming",
+      "aliases": []
+    },
+    {
+      "code": "golang",
+      "name": "Golang",
+      "category": "Programming",
+      "aliases": [
+        "Go language"
+      ]
+    },
+    {
+      "code": "rust",
+      "name": "Rust",
+      "category": "Programming",
+      "aliases": []
+    },
+    {
+      "code": "php",
+      "name": "PHP",
+      "category": "Programming",
+      "aliases": []
+    },
+    {
+      "code": "ruby",
+      "name": "Ruby",
+      "category": "Programming",
+      "aliases": [
+        "Ruby on Rails"
+      ]
+    },
+    {
+      "code": "react",
+      "name": "React",
+      "category": "Frontend",
+      "aliases": [
+        "ReactJS",
+        "React.js"
+      ]
+    },
+    {
+      "code": "angular",
+      "name": "Angular",
+      "category": "Frontend",
+      "aliases": []
+    },
+    {
+      "code": "vue",
+      "name": "Vue.js",
+      "category": "Frontend",
+      "aliases": [
+        "VueJS"
+      ]
+    },
+    {
+      "code": "html-css",
+      "name": "HTML",
+      "category": "Frontend",
+      "aliases": [
+        "CSS",
+        "HTML5"
+      ]
+    },
+    {
+      "code": "nodejs-backend",
+      "name": "Node.js Backend",
+      "category": "Programming",
+      "aliases": [
+        "Node.js",
+        "NodeJS"
+      ]
+    },
+    {
+      "code": "spring-boot",
+      "name": "Spring Boot",
+      "category": "Backend",
+      "aliases": []
+    },
+    {
+      "code": "dotnet",
+      "name": ".NET",
+      "category": "Backend",
+      "aliases": [
+        "ASP.NET",
+        "dotnet"
+      ]
+    },
+    {
+      "code": "rest-api",
+      "name": "REST API",
+      "category": "Backend",
+      "aliases": [
+        "RESTful",
+        "REST APIs"
+      ]
+    },
+    {
+      "code": "sql",
+      "name": "SQL",
+      "category": "Databases",
+      "aliases": [
+        "MySQL",
+        "PostgreSQL"
+      ]
+    },
+    {
+      "code": "nosql",
+      "name": "NoSQL",
+      "category": "Databases",
+      "aliases": [
+        "MongoDB",
+        "Redis"
+      ]
+    },
+    {
+      "code": "sql-data-modeling",
+      "name": "SQL Data Modeling",
+      "category": "Databases",
+      "aliases": [
+        "data modeling",
+        "data modelling"
+      ]
+    },
+    {
+      "code": "cloud-fundamentals",
+      "name": "Cloud Fundamentals",
+      "category": "Infrastructure",
+      "aliases": [
+        "cloud infrastructure",
+        "cloud computing"
+      ]
+    },
+    {
+      "code": "aws",
+      "name": "AWS",
+      "category": "Infrastructure",
+      "aliases": [
+        "Amazon Web Services"
+      ]
+    },
+    {
+      "code": "azure",
+      "name": "Azure",
+      "category": "Infrastructure",
+      "aliases": []
+    },
+    {
+      "code": "gcp",
+      "name": "Google Cloud",
+      "category": "Infrastructure",
+      "aliases": [
+        "GCP"
+      ]
+    },
+    {
+      "code": "docker",
+      "name": "Docker",
+      "category": "Infrastructure",
+      "aliases": []
+    },
+    {
+      "code": "kubernetes",
+      "name": "Kubernetes",
+      "category": "Infrastructure",
+      "aliases": [
+        "K8s"
+      ]
+    },
+    {
+      "code": "terraform",
+      "name": "Terraform",
+      "category": "Infrastructure",
+      "aliases": []
+    },
+    {
+      "code": "linux",
+      "name": "Linux",
+      "category": "Infrastructure",
+      "aliases": []
+    },
+    {
+      "code": "ci-cd",
+      "name": "CI/CD",
+      "category": "Infrastructure",
+      "aliases": [
+        "continuous integration",
+        "continuous delivery"
+      ]
+    },
+    {
+      "code": "git",
+      "name": "Git",
+      "category": "Engineering",
+      "aliases": [
+        "GitHub",
+        "GitLab"
+      ]
+    },
+    {
+      "code": "testing",
+      "name": "Automated Testing",
+      "category": "Engineering",
+      "aliases": [
+        "test automation",
+        "automated tests",
+        "unit testing"
+      ]
+    },
+    {
+      "code": "machine-learning",
+      "name": "Machine Learning",
+      "category": "Data / AI",
+      "aliases": [
+        "deep learning"
+      ]
+    },
+    {
+      "code": "llm",
+      "name": "Large Language Models",
+      "category": "Data / AI",
+      "aliases": [
+        "LLM",
+        "LLMs",
+        "generative AI"
+      ]
+    },
+    {
+      "code": "data-engineering",
+      "name": "Data Pipelines",
+      "category": "Data / AI",
+      "aliases": [
+        "ETL",
+        "data pipeline"
+      ]
+    },
+    {
+      "code": "security",
+      "name": "Information Security",
+      "category": "Security",
+      "aliases": [
+        "cybersecurity",
+        "cyber security",
+        "infosec"
+      ]
+    }
+  ]
+}

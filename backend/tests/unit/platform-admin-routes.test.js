@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+import express from 'express';
+import test from 'node:test';
+import { createPlatformAdminIpPreParserMiddleware, createPlatformAdminRouter } from '../../src/http/routes/platform-admin.routes.js';
+import { createGlobalErrorHandler, notFoundHandler } from '../../src/http/error-envelope.js';
+
+const ORG = '33333333-3333-4333-8333-333333333333';
+const USER = '22222222-2222-4222-8222-222222222222';
+
+async function withServer(run) {
+  const calls = [];
+  const app = express();
+  const ipLimiter = (_req, _res, next) => next();
+  const actorLimiter = (_req, _res, next) => next();
+  const auth = (req, _res, next) => { req.auth = { userId: 1, tokenVersion: '3', platformRoles: ['platform_admin'] }; next(); };
+  const reads = {
+    async listOrganizations() { return { items: [{ organizationPublicId: ORG, name: 'Example', status: 'approved', createdAt: '2026-12-01T00:00:00.000Z', activeOrgAdminCount: 1 }], pagination: { limit: 20, offset: 0, total: 1 } }; },
+    async listUsers() { return { items: [{ userPublicId: USER, displayName: 'Example User', email: 'user@example.test', emailVerified: true, status: 'active', platformRoles: ['platform_admin'], createdAt: '2026-12-01T00:00:00.000Z' }], pagination: { limit: 20, offset: 0, total: 1 } }; },
+  };
+  const org = {
+    createDraft: async (input) => { calls.push(['createDraft', input]); return { statusCode: 201, data: { organizationId: ORG, status: 'draft' } }; },
+    setStatus: async (input) => { calls.push(['setStatus', input]); return { statusCode: 200, data: { organizationId: ORG, status: input.status } }; },
+    assignOrgAdmin: async (input) => { calls.push(['assignOrgAdmin', input]); return { statusCode: 200, data: { roleCode: 'ORG_ADMIN' } }; },
+  };
+  const moderator = {
+    grantModerator: async (input) => { calls.push(['grantModerator', input]); return { statusCode: 200, data: { roleCode: 'PLATFORM_MODERATOR', status: 'active' } }; },
+    revokeModerator: async (input) => { calls.push(['revokeModerator', input]); return { statusCode: 200, data: { roleCode: 'PLATFORM_MODERATOR', status: 'revoked' } }; },
+  };
+  const accountLifecycle = {
+    changeStatus: async (input) => { calls.push(['changeStatus', input]); return { statusCode: 200, data: { userId: USER, status: input.status } }; },
+  };
+  app.use('/api/v1/admin', createPlatformAdminIpPreParserMiddleware({ platformAdminIpLimiter: ipLimiter }));
+  app.use('/api/v1/admin', createPlatformAdminRouter({ platformModeratorService: moderator, platformOrganizationService: org, platformAdminReadService: reads, accountLifecycleService: accountLifecycle, authenticateMiddleware: auth, platformAdminIpLimiter: ipLimiter, platformAdminActorLimiter: actorLimiter, jsonBodyLimit: '32kb' }));
+  app.use(notFoundHandler);
+  app.use(createGlobalErrorHandler({ logger: null }));
+  const server = await new Promise((resolve) => {
+    const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+  });
+  try { await run(`http://127.0.0.1:${server.address().port}`, calls); }
+  finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
+}
+
+test('route integration maps org draft and transition requests to standard envelopes', async () => {
+  await withServer(async (base, calls) => {
+    const create = await fetch(`${base}/api/v1/admin/orgs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Example', stepUpPassword: 'safe-test-value' }) });
+    assert.equal(create.status, 201);
+    assert.deepEqual((await create.json()).data, { organizationId: ORG, status: 'draft' });
+    const update = await fetch(`${base}/api/v1/admin/orgs/${ORG}/status`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'approved', reason: 'Verified org admin', stepUpPassword: 'safe-test-value' }) });
+    assert.equal(update.status, 200);
+    assert.equal((await update.json()).data.status, 'approved');
+    assert.equal(calls[0][1].authContext.userId, 1);
+    assert.equal(calls[1][1].organizationPublicId, ORG);
+  });
+});
+
+test('route integration maps org-admin assignment and moderator grant/revoke', async () => {
+  await withServer(async (base, calls) => {
+    const assign = await fetch(`${base}/api/v1/admin/orgs/${ORG}/org-admins`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId: USER, stepUpPassword: 'safe-test-value' }) });
+    assert.equal(assign.status, 200);
+    const grant = await fetch(`${base}/api/v1/admin/users/${USER}/platform-roles`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'grant', roleCode: 'PLATFORM_MODERATOR', reason: 'Assigned platform queue', stepUpPassword: 'safe-test-value' }) });
+    assert.equal(grant.status, 200);
+    const revoke = await fetch(`${base}/api/v1/admin/users/${USER}/platform-roles`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'revoke', roleCode: 'PLATFORM_MODERATOR', reason: 'Role no longer needed', stepUpPassword: 'safe-test-value' }) });
+    assert.equal(revoke.status, 200);
+    assert.deepEqual(calls.map(([name]) => name), ['assignOrgAdmin', 'grantModerator', 'revokeModerator']);
+    assert.equal(calls[0][1].targetUserPublicId, USER);
+  });
+});
+
+test('route integration maps Platform Admin account status changes', async () => {
+  await withServer(async (base, calls) => {
+    const response = await fetch(`${base}/api/v1/admin/users/${USER}/status`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'suspended', reason: 'Security review', stepUpPassword: 'safe-test-value' }) });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).data.status, 'suspended');
+    assert.deepEqual(calls.map(([name]) => name), ['changeStatus']);
+    assert.equal(calls[0][1].authContext.userId, 1);
+  });
+});
+
+test('routes reject extra fields and malformed identifiers before service invocation', async () => {
+  await withServer(async (base, calls) => {
+    const response = await fetch(`${base}/api/v1/admin/users/not-a-uuid/platform-roles`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'grant', roleCode: 'PLATFORM_MODERATOR', reason: 'ok', stepUpPassword: 'x', targetUserId: USER }) });
+    assert.equal(response.status, 404);
+    assert.equal(calls.length, 0);
+  });
+});
+
+test('Platform Admin router fails closed without a limiter', () => {
+  assert.throws(() => createPlatformAdminRouter({
+    platformModeratorService: { grantModerator() {}, revokeModerator() {} },
+    platformOrganizationService: { createDraft() {}, setStatus() {}, assignOrgAdmin() {} },
+    accountLifecycleService: { changeStatus() {} },
+    authenticateMiddleware: (_req, _res, next) => next(),
+    platformAdminReadService: { listOrganizations() {}, listUsers() {} },
+  }), /approved IP and actor limiters/u);
+});
+
+test('GET list routes call only the approved read service and return pagination', async () => {
+  await withServer(async (base) => {
+    const orgs = await fetch(`${base}/api/v1/admin/orgs?search=example&sort=name&limit=20`);
+    assert.equal(orgs.status, 200);
+    const orgBody = await orgs.json();
+    assert.equal(orgBody.data[0].activeOrgAdminCount, 1);
+    assert.deepEqual(orgBody.pagination, { limit: 20, offset: 0, total: 1 });
+    const users = await fetch(`${base}/api/v1/admin/users?platformRole=platform_admin&emailVerified=true`);
+    assert.equal(users.status, 200);
+    assert.deepEqual((await users.json()).data[0].platformRoles, ['platform_admin']);
+  });
+});
+
+test('list routes reject unapproved query fields and invalid sort values', async () => {
+  await withServer(async (base, calls) => {
+    const response = await fetch(`${base}/api/v1/admin/users?sort=passwordHash&private=true`);
+    assert.equal(response.status, 422);
+    assert.equal(calls.length, 0);
+  });
+});
+
+test('Platform Admin pre-parser counts only the five approved mutation paths, not GET or unrelated admin POST', async () => {
+  let count = 0;
+  const app = express();
+  app.use('/api/v1/admin', createPlatformAdminIpPreParserMiddleware({ platformAdminIpLimiter: (_req, _res, next) => { count += 1; next(); } }));
+  app.use((_req, res) => res.sendStatus(204));
+  const server = await new Promise((resolve) => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/api/v1/admin`;
+    await fetch(`${base}/orgs`, { method: 'POST' });
+    await fetch(`${base}/orgs/33333333-3333-4333-8333-333333333333/org-admins`, { method: 'POST' });
+    await fetch(`${base}/orgs/33333333-3333-4333-8333-333333333333/status`, { method: 'PATCH' });
+    await fetch(`${base}/users/22222222-2222-4222-8222-222222222222/platform-roles`, { method: 'PATCH' });
+    await fetch(`${base}/users/22222222-2222-4222-8222-222222222222/status`, { method: 'PATCH' });
+    await fetch(`${base}/orgs`);
+    await fetch(`${base}/ORGS`);
+    await fetch(`${base}/other`, { method: 'POST' });
+    assert.equal(count, 5);
+    await fetch(`${base}/ORGS?x=1`, { method: 'POST' });
+    await fetch(`${base}/orgs/33333333-3333-4333-8333-333333333333/ORG-ADMINS`, { method: 'POST' });
+    await fetch(`${base}/orgs/33333333-3333-4333-8333-333333333333/STATUS`, { method: 'PATCH' });
+    await fetch(`${base}/users/22222222-2222-4222-8222-222222222222/PLATFORM-ROLES`, { method: 'PATCH' });
+    await fetch(`${base}/users/22222222-2222-4222-8222-222222222222/STATUS`, { method: 'PATCH' });
+    assert.equal(count, 10);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test('account status route accepts communityOwnerSuccessors on disabled_pseudonymized and forwards them', async () => {
+  const groupId = '44444444-4444-4444-8444-444444444444';
+  const successorId = '55555555-5555-4555-8555-555555555555';
+  await withServer(async (base, calls) => {
+    const response = await fetch(`${base}/api/v1/admin/users/${USER}/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        status: 'disabled_pseudonymized',
+        reason: 'Closure with owner transfer',
+        stepUpPassword: 'safe-test-value',
+        communityOwnerSuccessors: [{ groupPublicId: groupId, successorUserPublicId: successorId }],
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], 'changeStatus');
+    assert.deepEqual(calls[0][1].communityOwnerSuccessors, [{ groupPublicId: groupId, successorUserPublicId: successorId }]);
+  });
+});
+
+test('account status route rejects invalid communityOwnerSuccessors with 422 before service invocation', async () => {
+  const groupId = '44444444-4444-4444-8444-444444444444';
+  const successorId = '55555555-5555-4555-8555-555555555555';
+  const invalidBodies = [
+    {
+      status: 'suspended',
+      reason: 'Not closing',
+      stepUpPassword: 'safe-test-value',
+      communityOwnerSuccessors: [{ groupPublicId: groupId, successorUserPublicId: successorId }],
+    },
+    {
+      status: 'active',
+      reason: 'Reactivating',
+      stepUpPassword: 'safe-test-value',
+      communityOwnerSuccessors: [],
+    },
+    {
+      status: 'disabled_pseudonymized',
+      reason: 'Duplicate group',
+      stepUpPassword: 'safe-test-value',
+      communityOwnerSuccessors: [
+        { groupPublicId: groupId, successorUserPublicId: successorId },
+        { groupPublicId: groupId.toUpperCase(), successorUserPublicId: USER },
+      ],
+    },
+    {
+      status: 'disabled_pseudonymized',
+      reason: 'Bad uuid',
+      stepUpPassword: 'safe-test-value',
+      communityOwnerSuccessors: [{ groupPublicId: 'not-a-uuid', successorUserPublicId: successorId }],
+    },
+    {
+      status: 'disabled_pseudonymized',
+      reason: 'Unknown field',
+      stepUpPassword: 'safe-test-value',
+      communityOwnerSuccessors: [{ groupPublicId: groupId, successorUserPublicId: successorId, extra: 'nope' }],
+    },
+  ];
+  await withServer(async (base, calls) => {
+    for (const payload of invalidBodies) {
+      const response = await fetch(`${base}/api/v1/admin/users/${USER}/status`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      assert.equal(response.status, 422);
+      const body = await response.json();
+      assert.equal(body.error.code, 'VALIDATION_ERROR');
+    }
+    assert.equal(calls.length, 0);
+  });
+});

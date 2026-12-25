@@ -1,0 +1,637 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../auth/AuthProvider.jsx';
+import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
+import Button from '../components/ui/button.jsx';
+import Input from '../components/ui/input.jsx';
+import { Card } from '../components/ui/card.jsx';
+import { marketSourcesApi } from '../api/market-sources.js';
+import {
+  buildInitialColumnMapping,
+  collectImportRowIssues,
+  extractImportErrorDetails,
+  formatFreshnessState,
+  generateImportIdempotencyKey,
+  hasNonEmptyTaxonomyData,
+  isConfirmableBatch,
+  MARKET_IMPORT_FIELDS,
+  MARKET_IMPORT_LIMITS,
+  MARKET_IMPORT_STEPS,
+  importFieldLabel,
+  marketImportBatchesApi,
+  validateColumnMappingClient,
+  validateImportFileClient,
+} from '../api/market-import-batches.js';
+import { intlLocale, t } from '../i18n/locale.js';
+import PageHeader from '../components/ui/page-header.jsx';
+
+const BATCH_STATUS_LABELS = Object.freeze({
+  created: t('Đã tạo (chờ ánh xạ cột)'),
+  validated: t('Đã kiểm tra (đã nạp tạm)'),
+  committed: t('Đã ghi nhận'),
+  cancelled: t('Đã hủy'),
+});
+
+const ROW_STATUS_LABELS = Object.freeze({
+  new_eligible: t('Hợp lệ mới'),
+  duplicate_existing: t('Trùng dữ liệu hiện có'),
+  duplicate_in_file: t('Trùng trong tệp'),
+  duplicate_conflict: t('Trùng xung đột'),
+  invalid: t('Không hợp lệ'),
+});
+
+function computeActiveStep({ batch, inspected, staged }) {
+  if (!batch || !inspected) return 1;
+  if (!staged) return 2;
+  if (batch.status === 'committed' || batch.status === 'cancelled') return 5;
+  return 5;
+}
+
+export default function MarketImportsAdminPage() {
+  const { platformRoles } = useAuth();
+  const isPlatformAdmin = platformRoles.includes('platform_admin');
+
+  const [sources, setSources] = useState([]);
+  const [sourcesLoading, setSourcesLoading] = useState(false);
+  const [sourceId, setSourceId] = useState('');
+  const [file, setFile] = useState(null);
+  const [fileError, setFileError] = useState('');
+  const [fileInputKey, setFileInputKey] = useState(0);
+
+  const [idempotencyKey, setIdempotencyKey] = useState(() => generateImportIdempotencyKey());
+  const [batch, setBatch] = useState(null);
+  const [inspected, setInspected] = useState(null);
+  const [mapping, setMapping] = useState({});
+  const [mappingError, setMappingError] = useState('');
+  const [staged, setStaged] = useState(null);
+
+  const [busyAction, setBusyAction] = useState('');
+  const [error, setError] = useState(null);
+  const [sourcesFailed, setSourcesFailed] = useState(false);
+  const [errorDetails, setErrorDetails] = useState([]);
+  const [notice, setNotice] = useState('');
+
+  const loadVerifiedSources = useCallback(async ({ signal } = {}) => {
+    setSourcesLoading(true);
+    setSourcesFailed(false);
+    setError(null);
+    try {
+      const result = await marketSourcesApi.list({ status: 'verified_active', limit: 100, signal });
+      setSources(result.items || []);
+      setSourceId((current) => {
+        if (current && (result.items || []).some((item) => item.id === current)) return current;
+        return result.items?.[0]?.id || '';
+      });
+    } catch (requestError) {
+      if (requestError?.code !== 'ERR_CANCELED') {
+        setError(requestError);
+        setSourcesFailed(true);
+      }
+    } finally {
+      setSourcesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isPlatformAdmin) return undefined;
+    const controller = new AbortController();
+    void loadVerifiedSources({ signal: controller.signal });
+    return () => controller.abort();
+  }, [isPlatformAdmin, loadVerifiedSources]);
+
+  function resetBatchFlow() {
+    setIdempotencyKey(generateImportIdempotencyKey());
+    setBatch(null);
+    setInspected(null);
+    setMapping({});
+    setMappingError('');
+    setStaged(null);
+    setFile(null);
+    setFileError('');
+    setFileInputKey((current) => current + 1);
+    setError(null);
+    setErrorDetails([]);
+    setNotice('');
+  }
+
+  function handleFileChange(event) {
+    const selected = event.target.files?.[0] || null;
+    setFile(selected);
+    setFileError(selected ? (validateImportFileClient(selected) || '') : '');
+    setError(null);
+    setErrorDetails([]);
+    if (batch?.status === 'created' && !staged && selected && selected.name !== batch.originalFilename) {
+      setBatch(null);
+      setIdempotencyKey(generateImportIdempotencyKey());
+      setInspected(null);
+      setMapping({});
+      setMappingError('');
+    } else if (inspected && !staged) {
+      setInspected(null);
+      setMapping({});
+      setMappingError('');
+    }
+  }
+
+  async function handleInspect(event) {
+    event.preventDefault();
+    if (busyAction) return;
+    if (!sourceId) {
+      setFileError(t('Vui lòng chọn một nguồn dữ liệu thị trường đã xác minh và đang hoạt động.'));
+      return;
+    }
+    const validationMessage = validateImportFileClient(file);
+    if (validationMessage) {
+      setFileError(validationMessage);
+      return;
+    }
+    setFileError('');
+    setError(null);
+    setErrorDetails([]);
+    setNotice('');
+    setBusyAction('inspect');
+    try {
+      let currentBatch = batch;
+      if (!currentBatch) {
+        const created = await marketImportBatchesApi.createBatch({
+          sourceId,
+          originalFilename: file.name,
+          idempotencyKey,
+        });
+        currentBatch = {
+          id: created.id,
+          status: created.status,
+          sourceId,
+          originalFilename: file.name,
+          idempotencyKey,
+        };
+        setBatch(currentBatch);
+      }
+      const preview = await marketImportBatchesApi.previewBatch({
+        batchId: currentBatch.id,
+        file,
+        mapping: null,
+        idempotencyKey: currentBatch.idempotencyKey,
+      });
+      setInspected(preview);
+      setMapping(buildInitialColumnMapping(preview.headers));
+      setMappingError('');
+      setStaged(null);
+      setNotice(t('Đã tạo lô nhập #{id}. Phát hiện {totalRows} dòng dữ liệu; hãy ánh xạ toàn bộ tiêu đề cột trước khi nạp tạm.', { id: currentBatch.id, totalRows: preview.totalRows }));
+    } catch (requestError) {
+      setError(requestError);
+      setErrorDetails(extractImportErrorDetails(requestError));
+    } finally {
+      setBusyAction('');
+    }
+  }
+
+  async function handleStagePreview(event) {
+    event.preventDefault();
+    if (busyAction || !batch || !inspected || !file) return;
+    const check = validateColumnMappingClient(inspected.headers, mapping);
+    if (!check.valid) {
+      setMappingError(check.error);
+      return;
+    }
+    setMappingError('');
+    setError(null);
+    setErrorDetails([]);
+    setNotice('');
+    setBusyAction('stage');
+    try {
+      const result = await marketImportBatchesApi.previewBatch({
+        batchId: batch.id,
+        file,
+        mapping,
+        idempotencyKey: batch.idempotencyKey,
+      });
+      setStaged(result);
+      setBatch((current) => (current ? { ...current, status: result.status } : current));
+      setNotice(
+        result.replayed
+          ? t('Đã tải lại bản xem trước nạp tạm của lô #{id}. Tin tuyển dụng thực tế chưa thay đổi.', { id: batch.id })
+          : t('Đã nạp tạm lô #{id} để rà soát. Chưa có dữ liệu tuyển dụng thực tế nào bị thay đổi.', { id: batch.id }),
+      );
+    } catch (requestError) {
+      setError(requestError);
+      setErrorDetails(extractImportErrorDetails(requestError));
+    } finally {
+      setBusyAction('');
+    }
+  }
+
+  async function handleConfirm() {
+    if (busyAction || !batch || !staged) return;
+    setError(null);
+    setErrorDetails([]);
+    setNotice('');
+    setBusyAction('confirm');
+    try {
+      const result = await marketImportBatchesApi.confirmBatch({
+        batchId: batch.id,
+        idempotencyKey: batch.idempotencyKey,
+      });
+      setBatch((current) => (current ? { ...current, status: result.status } : current));
+      setStaged((current) => (current ? { ...current, status: result.status } : current));
+      setNotice(
+        result.replayed
+          ? t('Lô #{id} đã được xác nhận trước đó (phát lại idempotent).', { id: batch.id })
+          : t('Đã xác nhận lô #{id}. Tất cả tin tuyển dụng hợp lệ đã được đưa vào hệ thống.', { id: batch.id }),
+      );
+    } catch (requestError) {
+      setError(requestError);
+      setErrorDetails(extractImportErrorDetails(requestError));
+    } finally {
+      setBusyAction('');
+    }
+  }
+
+  async function handleCancel() {
+    if (busyAction || !batch) return;
+    setError(null);
+    setErrorDetails([]);
+    setNotice('');
+    setBusyAction('cancel');
+    try {
+      const result = await marketImportBatchesApi.cancelBatch({
+        batchId: batch.id,
+        idempotencyKey: batch.idempotencyKey,
+      });
+      setBatch((current) => (current ? { ...current, status: result.status } : current));
+      setStaged((current) => (current ? { ...current, status: result.status } : current));
+      setNotice(
+        result.replayed
+          ? t('Lô #{id} đã được hủy trước đó (phát lại idempotent).', { id: batch.id })
+          : t('Đã hủy lô #{id}. Không có tin tuyển dụng nào được ghi vào hệ thống.', { id: batch.id }),
+      );
+    } catch (requestError) {
+      setError(requestError);
+      setErrorDetails(extractImportErrorDetails(requestError));
+    } finally {
+      setBusyAction('');
+    }
+  }
+
+  if (!isPlatformAdmin) {
+    return (
+      <div className="center-state">
+        <Card className="state-card">
+          <h1>{t('Yêu cầu quyền Quản trị viên nền tảng')}</h1>
+          <p>{t('Chức năng nhập dữ liệu CSV thị trường chỉ dành cho Quản trị viên nền tảng. Máy chủ kiểm tra quyền ở mọi yêu cầu.')}</p>
+        </Card>
+      </div>
+    );
+  }
+
+  const activeStep = computeActiveStep({ batch, inspected, staged });
+  const rowIssues = staged ? collectImportRowIssues(staged.previewRows) : [];
+  const taxonomyBlocked = staged ? hasNonEmptyTaxonomyData(staged.previewRows) : false;
+  const confirmable = isConfirmableBatch(staged);
+  const isTerminal = batch?.status === 'committed' || batch?.status === 'cancelled';
+
+  return (
+    <div className="market-source-page market-import-page">
+      <PageHeader
+        eyebrow={t('Vận hành nền tảng')}
+        title={t('Nhập CSV thị trường IT')}
+        description={t('Nạp tạm, ánh xạ cột, kiểm tra lỗi và xác nhận tường minh việc nhập tin tuyển dụng IT. Không dữ liệu nào được ghi trước khi bấm Xác nhận.')}
+        actions={(batch || error) && (
+          <Button variant="secondary" type="button" onClick={resetBatchFlow} disabled={Boolean(busyAction)}>
+            {t('Bắt đầu lô nhập mới')}
+          </Button>
+        )}
+      />
+
+      <nav aria-label={t('Các bước nhập dữ liệu')}>
+        <ol className="import-stepper">
+          {MARKET_IMPORT_STEPS.map((step) => {
+            const done = step.number < activeStep || isTerminal;
+            const current = step.number === activeStep && !isTerminal;
+            return (
+              <li
+                key={step.key}
+                className={`import-step${current ? ' is-current' : ''}${done ? ' is-done' : ''}`}
+                aria-current={current ? 'step' : undefined}
+              >
+                <span className="import-step-index" aria-hidden="true">{step.number}</span>
+                <span>{step.label}</span>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+
+      <CanonicalErrorAlert error={error} onRetry={sourcesFailed ? () => { void loadVerifiedSources(); } : null} />
+      {errorDetails.length > 0 && (
+        <Card className="market-source-editor market-source-list" aria-labelledby="server-error-details-title">
+          <h2 id="server-error-details-title">{t('Chi tiết kiểm tra phía máy chủ')}</h2>
+          <div className="table-scroll" tabIndex={0} role="region" aria-label={t('Bảng, cuộn ngang được')}>
+            <table>
+              <caption className="sr-only">{t('Chi tiết lỗi kiểm tra trả về từ máy chủ')}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{t('Dòng')}</th>
+                  <th scope="col">{t('Trường')}</th>
+                  <th scope="col">{t('Mã lỗi')}</th>
+                  <th scope="col">{t('Thông báo')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {errorDetails.map((item) => (
+                  <tr key={item.key}>
+                    <td>{item.rowNumber ?? '—'}</td>
+                    <td>{importFieldLabel(item.field)}</td>
+                    <td><code>{item.issue}</code></td>
+                    <td>{item.message}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+      {notice && <p className="notice" role="status">{notice}</p>}
+
+      {batch && (
+        <Card className="market-source-editor import-meta-card" aria-label={t('Tóm tắt lô nhập hiện tại')}>
+          <dl className="profile-list">
+            <div><dt>{t('Mã lô')}</dt><dd>#{batch.id}</dd></div>
+            <div><dt>{t('Trạng thái')}</dt><dd><span className={`status-pill status-${batch.status}`}>{BATCH_STATUS_LABELS[batch.status] || batch.status}</span></dd></div>
+            <div><dt>{t('Tên tệp')}</dt><dd>{batch.originalFilename}</dd></div>
+            <div><dt>{t('Khóa chống gửi trùng')}</dt><dd><code>{batch.idempotencyKey}</code></dd></div>
+          </dl>
+        </Card>
+      )}
+
+      {/* Step 1: Select source & file */}
+      <Card className="market-source-editor" aria-labelledby="import-step1-title">
+        <h2 id="import-step1-title">{t('1. Chọn nguồn đã xác minh và tệp CSV')}</h2>
+        <p className="fine-print">
+          {t('Giới hạn tệp CSV: tối đa {csvBytes} byte, {dataRows} dòng dữ liệu logic, mã hóa UTF-8.', { csvBytes: MARKET_IMPORT_LIMITS.csvBytes.toLocaleString(intlLocale()), dataRows: MARKET_IMPORT_LIMITS.dataRows.toLocaleString(intlLocale()) })}
+        </p>
+        {sourcesLoading ? (
+          <p role="status">{t('Đang tải danh sách nguồn hoạt động…')}</p>
+        ) : sources.length === 0 ? (
+          <div className="empty-state" role="status">
+            <p>{t('Chưa có nguồn dữ liệu thị trường nào được xác minh và kích hoạt. Hãy thẩm định nguồn trước.')}</p>
+            <p><Link to="/platform-admin/market/sources">{t('Mở quản lý Nguồn dữ liệu IT')}</Link></p>
+          </div>
+        ) : (
+          <form className="market-source-form" onSubmit={handleInspect} noValidate>
+            <div className="market-source-form-grid">
+              <label className="field">
+                <span>{t('Nguồn đã xác minh *')}</span>
+                <select
+                  name="sourceId"
+                  value={sourceId}
+                  onChange={(event) => setSourceId(event.target.value)}
+                  disabled={Boolean(batch) || Boolean(busyAction)}
+                >
+                  {sources.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} ({item.sourceKind === 'synthetic' ? t('dữ liệu minh họa') : t('dữ liệu thực tế')})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>{t('Tệp CSV (.csv, UTF-8) *')}</span>
+                <Input
+                  key={fileInputKey}
+                  name="csvFile"
+                  type="file"
+                  accept=".csv,text/csv"
+                  aria-invalid={Boolean(fileError)}
+                  aria-describedby={fileError ? 'csv-file-error' : undefined}
+                  onChange={handleFileChange}
+                  disabled={Boolean(staged) || isTerminal || Boolean(busyAction)}
+                />
+                {file && (
+                  <small>
+                    {t('Đã chọn: {name} ({size} byte)', { name: file.name, size: file.size.toLocaleString(intlLocale()) })}
+                  </small>
+                )}
+                {fileError && <small className="field-error" id="csv-file-error" role="alert">{fileError}</small>}
+              </label>
+            </div>
+            <div className="button-row">
+              <Button type="submit" disabled={Boolean(staged) || isTerminal || Boolean(busyAction) || !sources.length}>
+                {busyAction === 'inspect' ? t('Đang kiểm tra tiêu đề…') : t('Tạo lô & kiểm tra tiêu đề')}
+              </Button>
+              {batch && !staged && !isTerminal && (
+                <Button variant="danger" type="button" onClick={handleCancel} disabled={Boolean(busyAction)}>
+                  {busyAction === 'cancel' ? t('Đang hủy…') : t('Hủy lô')}
+                </Button>
+              )}
+            </div>
+          </form>
+        )}
+      </Card>
+
+      {/* Step 2: Map columns */}
+      {inspected && (
+        <Card className="market-source-editor market-source-list" aria-labelledby="import-step2-title">
+          <h2 id="import-step2-title">{t('2. Ánh xạ cột CSV')}</h2>
+          <p className="muted-copy">
+            {t('Ánh xạ từng tiêu đề cột sang đúng một trường chuẩn. Các tên gọi quen thuộc (')}<code>ingested_at</code>, <code>posted_at</code>, <code>provenance_url</code>{t(') được chọn sẵn tự động.')}
+          </p>
+          <p className="import-warning" role="note">
+            <strong>{t('Ánh xạ danh mục đang chờ quy tắc tự động:')}</strong>{' '}{t('Các ô')}{' '}<code>role</code>{' '}{t('hoặc')}{' '}<code>skills_raw</code>{' '}{t('có giá trị sẽ được tạm giữ tại bước Xác nhận cho tới khi quy tắc ánh xạ chuẩn được bật.')}
+          </p>
+          {mappingError && <p className="alert alert-error" role="alert">{mappingError}</p>}
+          <form className="market-source-form" onSubmit={handleStagePreview} noValidate>
+            <div className="table-scroll" tabIndex={0} role="region" aria-label={t('Bảng, cuộn ngang được')}>
+              <table className="import-mapping-table">
+                <caption className="sr-only">{t('Ánh xạ mỗi tiêu đề cột CSV sang trường chuẩn')}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('Tiêu đề CSV')}</th>
+                    <th scope="col">{t('Giá trị mẫu (dòng 1)')}</th>
+                    <th scope="col">{t('Trường đích chuẩn *')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {inspected.headers.map((header, index) => (
+                    <tr key={header}>
+                      <th scope="row"><code>{header}</code></th>
+                      <td>{inspected.sampleRows?.[0]?.[index] ?? '—'}</td>
+                      <td>
+                        <label className="sr-only" htmlFor={`map-col-${index}`}>{t('Trường đích cho {header}', { header })}</label>
+                        <select
+                          id={`map-col-${index}`}
+                          name={`map-col-${index}`}
+                          value={mapping[header] ?? ''}
+                          disabled={Boolean(staged) || isTerminal || Boolean(busyAction)}
+                          onChange={(event) => {
+                            const nextValue = event.target.value;
+                            setMapping((current) => ({ ...current, [header]: nextValue }));
+                            setMappingError('');
+                          }}
+                        >
+                          <option value="">{t('Chọn trường đích…')}</option>
+                          {MARKET_IMPORT_FIELDS.map((field) => (
+                            <option key={field.value} value={field.value}>
+                              {field.label} ({field.value})
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="button-row">
+              <Button type="submit" disabled={Boolean(staged) || isTerminal || Boolean(busyAction)}>
+                {busyAction === 'stage' ? t('Đang kiểm tra & nạp tạm…') : t('Kiểm tra & nạp tạm xem trước')}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      {/* Step 3: Preview & Timestamps */}
+      {staged && (
+        <Card className="market-source-list" aria-labelledby="import-step3-title">
+          <div className="market-source-list-heading">
+            <h2 id="import-step3-title">{t('3. Tóm tắt kiểm tra & mốc thời gian')}</h2>
+            <span className={`status-pill status-${staged.status}`}>
+              {BATCH_STATUS_LABELS[staged.status] || staged.status}
+            </span>
+          </div>
+          <p className="muted-copy">
+            {t('Ba trường thời gian được tách bạch: thời gian thu thập nội bộ (')}<code>collected_at</code>{t('), thời gian nguồn công bố (')}<code>source_published_at</code>{t('), và trạng thái độ mới (đã rõ hoặc chưa rõ). Không tự suy diễn ngày đăng nếu bị thiếu.')}
+          </p>
+          <dl className="import-counts">
+            <div><dt>{t('Hợp lệ mới')}</dt><dd>{staged.counts?.newEligible ?? 0}</dd></div>
+            <div><dt>{t('Trùng dữ liệu hiện có')}</dt><dd>{staged.counts?.duplicateExisting ?? 0}</dd></div>
+            <div><dt>{t('Trùng trong tệp')}</dt><dd>{staged.counts?.duplicateInFile ?? 0}</dd></div>
+            <div><dt>{t('Trùng xung đột')}</dt><dd>{staged.counts?.duplicateConflict ?? 0}</dd></div>
+            <div><dt>{t('Không hợp lệ')}</dt><dd>{staged.counts?.invalid ?? 0}</dd></div>
+          </dl>
+          <div className="table-scroll" tabIndex={0} role="region" aria-label={t('Bảng, cuộn ngang được')}>
+            <table>
+              <caption className="sr-only">{t('Các dòng dữ liệu xem trước đã nạp tạm')}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{t('Dòng')}</th>
+                  <th scope="col">{t('Trạng thái')}</th>
+                  <th scope="col">{t('Tiêu đề')}</th>
+                  <th scope="col">{t('URL nguồn')}</th>
+                  <th scope="col">{t('Thu thập lúc')}</th>
+                  <th scope="col">{t('Nguồn đăng lúc')}</th>
+                  <th scope="col">{t('Độ mới')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(staged.previewRows || []).slice(0, 50).map((row, index) => {
+                  const rowStatus = row.status ?? row.previewStatus ?? 'unknown';
+                  const mapped = row.mapped || {};
+                  const publishedInvalid = Array.isArray(row.errors)
+                    && row.errors.some((err) => err?.field === 'source_published_at');
+                  const freshness = publishedInvalid
+                    ? { status: 'unknown', label: t('Chưa rõ') }
+                    : formatFreshnessState(mapped.source_published_at);
+                  return (
+                    <tr key={row.rowNumber ?? index}>
+                      <td>{row.rowNumber ?? index + 1}</td>
+                      <td><span className={`status-pill status-${rowStatus}`}>{ROW_STATUS_LABELS[rowStatus] || rowStatus}</span></td>
+                      <td>{mapped.title || '—'}</td>
+                      <td className="import-url-cell">{row.canonicalUrl || mapped.external_ref || '—'}</td>
+                      <td>{mapped.collected_at || t('Mặc định UTC khi xác nhận')}</td>
+                      <td>{freshness.status === 'known' ? freshness.label : '—'}</td>
+                      <td><span className={`status-pill status-freshness-${freshness.status}`}>{freshness.status === 'known' ? t('Đã rõ') : t('Chưa rõ')}</span></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {(staged.previewRows || []).length > 50 && (
+            <p className="fine-print">{t('Hiển thị 50 dòng đầu tiên trên tổng số {length} dòng đã nạp tạm.', { length: staged.previewRows.length })}</p>
+          )}
+        </Card>
+      )}
+
+      {/* Step 4: Row-level errors UI/JSON only */}
+      {staged && (
+        <Card className="market-source-list" aria-labelledby="import-step4-title">
+          <h2 id="import-step4-title">{t('4. Báo cáo lỗi & trùng lặp theo dòng')}</h2>
+          <p className="fine-print">
+            {t('Hiển thị chi tiết lỗi và trùng lặp trực tiếp trên giao diện để rà soát trước khi xác nhận.')}
+          </p>
+          {taxonomyBlocked && (
+            <p className="import-warning" role="alert">
+              <strong>{t('Bước Xác nhận sẽ bị máy chủ chặn:')}</strong>{' '}{t('Một hoặc nhiều dòng hợp lệ chứa giá trị')}{' '}<code>role</code>{' '}{t('hoặc')}{' '}<code>skills_raw</code>{' '}{t('trong khi quy tắc ánh xạ danh mục chưa được phê duyệt.')}
+            </p>
+          )}
+          {rowIssues.length === 0 ? (
+            <p className="empty-state" role="status">{t('Không có lỗi hoặc cảnh báo trùng lặp nào cho lô này.')}</p>
+          ) : (
+            <div className="table-scroll" tabIndex={0} role="region" aria-label={t('Bảng, cuộn ngang được')}>
+              <table>
+                <caption className="sr-only">{t('Chi tiết lỗi và cảnh báo trùng lặp theo từng dòng')}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('Dòng')}</th>
+                    <th scope="col">{t('Trạng thái')}</th>
+                    <th scope="col">{t('Trường')}</th>
+                    <th scope="col">{t('Mã')}</th>
+                    <th scope="col">{t('Thông báo')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rowIssues.map((issue, index) => (
+                    <tr key={`${issue.rowNumber}-${issue.field}-${issue.code}-${index}`}>
+                      <td>{issue.rowNumber}</td>
+                      <td><span className={`status-pill status-${issue.status}`}>{ROW_STATUS_LABELS[issue.status] || issue.status}</span></td>
+                      <td>{importFieldLabel(issue.field)}</td>
+                      <td><code>{issue.code}</code></td>
+                      <td>{issue.message}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* Step 5: Confirm or Cancel */}
+      {staged && (
+        <Card className="market-source-actions" aria-labelledby="import-step5-title">
+          <h2 id="import-step5-title">{t('5. Xác nhận nhập')}</h2>
+          <p className="muted-copy">
+            {t('Xác nhận sẽ ghi toàn bộ dòng hợp lệ trong một lần; nếu có lỗi thì không dòng nào được ghi. Chỉ tạo mới. URL đã tồn tại từ cùng nguồn không bao giờ bị ghi đè. Hủy sẽ đóng lô nhập mà không ghi dữ liệu nào.')}
+          </p>
+          {!isTerminal && !confirmable && (
+            <p className="import-warning" role="status">
+              {t('Lô này không có dòng nào có thể xác nhận (toàn bộ dòng không hợp lệ). Vui lòng hủy lô và tải lên tệp CSV đã sửa.')}
+            </p>
+          )}
+          <div className="button-row">
+            <Button
+              type="button"
+              disabled={isTerminal || !confirmable || Boolean(busyAction)}
+              onClick={handleConfirm}
+            >
+              {busyAction === 'confirm' ? t('Đang xác nhận…') : t('Xác nhận nhập')}
+            </Button>
+            <Button
+              variant="danger"
+              type="button"
+              disabled={isTerminal || Boolean(busyAction)}
+              onClick={handleCancel}
+            >
+              {busyAction === 'cancel' ? t('Đang hủy…') : t('Hủy lô')}
+            </Button>
+            {batch?.status === 'committed' && (
+              <Link className="button button-secondary" to="/market/jobs">{t('Xem việc làm IT')}</Link>
+            )}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
