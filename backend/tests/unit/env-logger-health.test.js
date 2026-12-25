@@ -42,7 +42,7 @@ function validDevEnv(overrides = {}) {
   };
 }
 
-test('PURE UNIT] parseEnv validates valid development config and keeps AI_UC_03_ENABLED false by default', () => {
+test('[PURE UNIT] parseEnv validates valid development config and keeps AI_UC_03_ENABLED false by default', () => {
   const cfg = parseEnv(validDevEnv());
   assert.equal(cfg.MYSQL_PORT, 3307);
   assert.equal(cfg.TRUST_PROXY, false);
@@ -50,12 +50,12 @@ test('PURE UNIT] parseEnv validates valid development config and keeps AI_UC_03_
   assert.deepEqual(cfg.CORS_ALLOWED_ORIGINS, ['http://localhost:5173']);
 });
 
-test('PURE UNIT] TLS server identity must be configured as a DNS SAN name', () => {
+test('[PURE UNIT] TLS server identity must be configured as a DNS SAN name', () => {
   assert.throws(() => parseEnv(validDevEnv({ MYSQL_TLS_SERVER_NAME: '127.0.0.1' })), /must be a DNS SAN name/);
   assert.equal(parseEnv(validDevEnv()).MYSQL_TLS_SERVER_NAME, 'mysql80-2.local');
 });
 
-test('PURE UNIT] parseEnv fails fast on missing vars, wildcard CORS, origin path, demo_express, and staging placeholders', () => {
+test('[PURE UNIT] parseEnv fails fast on missing vars, wildcard CORS, origin path, demo_express, and staging placeholders', () => {
   assert.throws(() => parseEnv({}), (err) => err.code === 'ENV_VALIDATION_FAILED');
   assert.throws(() => parseEnv(validDevEnv({ CORS_ALLOWED_ORIGINS: '*' })), /wildcards/i);
   assert.throws(() => parseEnv(validDevEnv({ CORS_ALLOWED_ORIGINS: 'http://localhost:5173/' })), /trailing slash/i);
@@ -112,7 +112,7 @@ test('PURE UNIT] parseEnv fails fast on missing vars, wildcard CORS, origin path
   assert.equal(stgCfg.JSON_BODY_LIMIT_PROVISIONAL, false);
   assert.equal(stgCfg.COOKIE_SECURE, true);
 
-  // : Restored Wave 2A Staging/Production fail-fast guards
+  // Staging/Production fail-fast guards
   assert.throws(
     () =>
       parseEnv(
@@ -189,7 +189,7 @@ test('PURE UNIT] parseEnv fails fast on missing vars, wildcard CORS, origin path
   );
 });
 
-test('IN-MEMORY MOCK HTTP] server runtime entrypoint fails fast on invalid env and serves /healthz without DB', async (t) => {
+test('[IN-MEMORY MOCK HTTP] server runtime entrypoint fails fast on invalid env and serves /healthz without DB', async (t) => {
   assert.equal(TOTAL_SHUTDOWN_DEADLINE_MS, 30_000);
   assert.throws(() => createServerRuntime({ rawEnv: {} }), (err) => err.code === 'ENV_VALIDATION_FAILED');
 
@@ -258,7 +258,7 @@ test('IN-MEMORY MOCK HTTP] server runtime entrypoint fails fast on invalid env a
   );
 });
 
-test('PURE UNIT & IN-MEMORY MOCK HTTP] dual local Origin allowlist accepts exact localhost/127.0.0.1 and rejects near-matches, wrong scheme/port, and prod local origins', async (t) => {
+test('[PURE UNIT & IN-MEMORY MOCK HTTP] dual local Origin allowlist accepts exact localhost/127.0.0.1 and rejects near-matches, wrong scheme/port, and prod local origins', async (t) => {
   const dualOriginEnv = validDevEnv({
     CORS_ALLOWED_ORIGINS: ' http://localhost:5173 , http://127.0.0.1:5173 , http://localhost:5173 ',
   });
@@ -314,7 +314,7 @@ test('PURE UNIT & IN-MEMORY MOCK HTTP] dual local Origin allowlist accepts exact
   }
 });
 
-test('IN-MEMORY MOCK HTTP] readiness endpoint fails closed while liveness stays healthy during shutdown state', async (t) => {
+test('[IN-MEMORY MOCK HTTP] readiness endpoint fails closed while liveness stays healthy during shutdown state', async (t) => {
   const app = createFoundationApp({
     config: parseEnv(validDevEnv()),
     getReadiness: () => false,
@@ -332,7 +332,7 @@ test('IN-MEMORY MOCK HTTP] readiness endpoint fails closed while liveness stays 
   assert.deepEqual((await liveness.json()).data, { status: 'ok' });
 });
 
-test('IN-MEMORY MOCK HTTP] graceful shutdown drains active HTTP requests before closing runtime resources', async (t) => {
+test('[IN-MEMORY MOCK HTTP] graceful shutdown drains active HTTP requests before closing runtime resources', async (t) => {
   let releaseRequest;
   let markRequestStarted;
   const requestStarted = new Promise((resolve) => { markRequestStarted = resolve; });
@@ -381,7 +381,7 @@ test('IN-MEMORY MOCK HTTP] graceful shutdown drains active HTTP requests before 
   assert.deepEqual(events, ['request-finished', 'pool-closed', 'limiters-closed']);
 });
 
-test('IN-MEMORY MOCK HTTP] shutdown enforces the single total deadline and force-closes resources', async (t) => {
+test('[IN-MEMORY MOCK HTTP] shutdown enforces the single total deadline and force-closes resources', async (t) => {
   let markRequestStarted;
   const requestStarted = new Promise((resolve) => { markRequestStarted = resolve; });
   const forceClosed = [];
@@ -420,7 +420,7 @@ test('IN-MEMORY MOCK HTTP] shutdown enforces the single total deadline and force
   assert.ok(fetchError instanceof Error, 'deadline force-close terminates the active request');
 });
 
-test('IN-MEMORY MOCK HTTP] deadline is shared by drain and cleanup phases', async (t) => {
+test('[IN-MEMORY MOCK HTTP] deadline is shared by drain and cleanup phases', async (t) => {
   let releaseRequest;
   let markRequestStarted;
   let markCleanupStarted;
@@ -461,7 +461,7 @@ test('IN-MEMORY MOCK HTTP] deadline is shared by drain and cleanup phases', asyn
   assert.equal((await requestPromise).status, 200);
 });
 
-test('PURE UNIT] cleanup rejection runs remaining hooks, force-closes and fails shutdown', async () => {
+test('[PURE UNIT] cleanup rejection runs remaining hooks, force-closes and fails shutdown', async () => {
   const hooksRun = [];
   const runtime = createServerRuntime({
     rawEnv: validDevEnv(),
@@ -476,7 +476,7 @@ test('PURE UNIT] cleanup rejection runs remaining hooks, force-closes and fails 
   assert.deepEqual(hooksRun, ['first', 'second', 'force']);
 });
 
-test('PURE UNIT] graceful shutdown signal handler is idempotent and sets failure exit status safely', async () => {
+test('[PURE UNIT] graceful shutdown signal handler is idempotent and sets failure exit status safely', async () => {
   const listeners = new Map();
   const processLike = {
     exitCode: 0,
@@ -505,7 +505,7 @@ test('PURE UNIT] graceful shutdown signal handler is idempotent and sets failure
   ]);
 });
 
-test('PURE UNIT] logger redactValue strips secrets, bearer headers, private journals, senderUserId, and circular refs', () => {
+test('[PURE UNIT] logger redactValue strips secrets, bearer headers, private journals, senderUserId, and circular refs', () => {
   const circular = { token: 'secret-tok', nested: { journalBody: 'private note', safeCount: 3 } };
   circular.self = circular;
   const redacted = redactValue({
@@ -562,7 +562,7 @@ test('PURE UNIT] logger redactValue strips secrets, bearer headers, private jour
   assert.match(urlLogs[0].context.error.message, /\?token=\[REDACTED\]&next=home/);
 });
 
-test('IN-MEMORY MOCK HTTP] Express foundation /healthz returns JSON envelope without DB and 404 returns JSON error envelope', async (t) => {
+test('[IN-MEMORY MOCK HTTP] Express foundation /healthz returns JSON envelope without DB and 404 returns JSON error envelope', async (t) => {
   const cfg = parseEnv(validDevEnv());
   const lines = [];
   const logger = createLogger({ level: 'error', sink: (l) => lines.push(l) });
@@ -591,7 +591,7 @@ test('IN-MEMORY MOCK HTTP] Express foundation /healthz returns JSON envelope wit
   assert.equal(lines.length, 0);
 });
 
-test('IN-MEMORY MOCK HTTP] requestIdMiddleware generates CHAR(36) UUID with TRUST_PROXY=false regardless of inbound X-Request-Id', async (t) => {
+test('[IN-MEMORY MOCK HTTP] requestIdMiddleware generates CHAR(36) UUID with TRUST_PROXY=false regardless of inbound X-Request-Id', async (t) => {
   const seenCorrelationIds = [];
   const cfg = parseEnv(validDevEnv({ TRUST_PROXY: 'false' }));
   const logger = createLogger({ level: 'error', sink: () => {} });

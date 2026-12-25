@@ -4,7 +4,7 @@ import { cleanupTsk008Fixtures, createTsk008Fixtures } from '../helpers/mysql-fi
 
 const RUN_ID = 'd104dc5b-c234-4e4b-bb96-00ee9f6f08dd';
 
-test('PURE UNIT MOCK] fixture setup is synthetic and cleanup is bounded to owned IDs', async () => {
+test('[PURE UNIT MOCK] fixture setup is synthetic and cleanup is bounded to owned IDs', async () => {
   const setupQueries = [];
   const cleanupQueries = [];
   const insertIds = [101, 102, 201, 301, 302, 401, 402];
@@ -73,7 +73,7 @@ test('PURE UNIT MOCK] fixture setup is synthetic and cleanup is bounded to owned
   assert.equal(cleanupQueries.some(({ sql }) => /\b(TRUNCATE|DROP)\b/i.test(sql)), false);
 });
 
-test('PURE UNIT MOCK] fixture setup fails before gateway use outside learnloop_test', async () => {
+test('[PURE UNIT MOCK] fixture setup fails before gateway use outside learnloop_test', async () => {
   let calls = 0;
   const dbGateway = {
     async withTransaction() {
@@ -95,7 +95,7 @@ test('PURE UNIT MOCK] fixture setup fails before gateway use outside learnloop_t
   assert.equal(calls, 0);
 });
 
-test('PURE UNIT MOCK] cleanup rejects fixture IDs not created by this helper', async () => {
+test('[PURE UNIT MOCK] cleanup rejects fixture IDs not created by this helper', async () => {
   let calls = 0;
   const dbGateway = {
     async withTransaction() {

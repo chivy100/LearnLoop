@@ -24,7 +24,7 @@ import { createAuthzTransactionCoordinator } from '../../src/modules/trust-gover
 import * as permissionPolicy from '../../src/modules/trust-governance/permission-policy.js';
 import { assertOrgAdminAssignableRoles, evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
 
-test('PURE UNIT] Origin validator and non-Prod bootstrap guard enforce exact boundaries', () => {
+test('[PURE UNIT] Origin validator and non-Prod bootstrap guard enforce exact boundaries', () => {
   const allowed = ['http://localhost:5173'];
   assert.equal(validateOrigin({ originHeader: 'http://localhost:5173', allowedOrigins: allowed }), 'http://localhost:5173');
 
@@ -179,7 +179,7 @@ test('PURE UNIT] Origin validator and non-Prod bootstrap guard enforce exact bou
   assert.equal(okCli.dbExecutionStatus, 'BLOCKED_DB_PROVISIONING');
 });
 
-test('PURE UNIT] register, reset, and change schemas enforce 15..128 NFC policy while loginBodySchema remains 1..128', async () => {
+test('[PURE UNIT] register, reset, and change schemas enforce 15..128 NFC policy while loginBodySchema remains 1..128', async () => {
   // Creation, reset confirm, and reusable internal change helper enforce 15..128 NFC -> WEAK_OR_BLOCKED_PASSWORD vs structural VALIDATION_ERROR
   assert.throws(
     () => parseStrictDto(registerBodySchema, {
@@ -262,7 +262,7 @@ test('PURE UNIT] register, reset, and change schemas enforce 15..128 NFC policy 
   assert.equal(logLines.some((line) => line.includes('learner@example.com')), false);
 });
 
-test('IN-MEMORY MOCK HTTP] Cookie CSRF guard isolates cookie routes from Bearer APIs and enforces Login JSON CSRF', async (t) => {
+test('[IN-MEMORY MOCK HTTP] Cookie CSRF guard isolates cookie routes from Bearer APIs and enforces Login JSON CSRF', async (t) => {
   const allowedOrigins = ['http://localhost:5173'];
   const app = createFoundationApp({
     config: { TRUST_PROXY: false, JSON_BODY_LIMIT_BYTES: 65536 },
@@ -377,7 +377,7 @@ test('IN-MEMORY MOCK HTTP] Cookie CSRF guard isolates cookie routes from Bearer 
   assert.equal((await formLoginRes.json()).error.code, 'INVALID_CONTENT_TYPE');
 });
 
-test('IN-MEMORY MOCK HTTP] app.js & direct auth lifecycle router guard enforce CSRF even without app-level path middleware', async (t) => {
+test('[IN-MEMORY MOCK HTTP] app.js & direct auth lifecycle router guard enforce CSRF even without app-level path middleware', async (t) => {
   const allowedOrigins = ['http://localhost:5173'];
   const app = createFoundationApp({
     config: { TRUST_PROXY: false, JSON_BODY_LIMIT_BYTES: 65536, CORS_ALLOWED_ORIGINS: allowedOrigins },
@@ -445,7 +445,7 @@ test('IN-MEMORY MOCK HTTP] app.js & direct auth lifecycle router guard enforce C
   assert.equal(bearerOkRes.status, 201);
 });
 
-test('PURE UNIT & IN-MEMORY MOCK TX] policy evaluator, fail-closed AuditWriter, and coordinator boundaries', async () => {
+test('[PURE UNIT & IN-MEMORY MOCK TX] policy evaluator, fail-closed AuditWriter, and coordinator boundaries', async () => {
   const activeUser = { id: 11, status: 'active', tokenVersion: 2, platformRoles: ['learner'] };
   const approvedOrg = { id: 5, status: 'approved' };
   const activeMembership = { id: 88, userId: 11, organizationId: 5, status: 'active', permissionVersion: 4, roles: ['instructor'] };

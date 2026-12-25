@@ -17,7 +17,7 @@ const tlsFixtureCaPath = path.join(tlsFixtureDirectory, 'test-ca.pem');
 fs.writeFileSync(tlsFixtureCaPath, tls.rootCertificates[1], 'utf8');
 after(() => fs.rmSync(tlsFixtureDirectory, { recursive: true, force: true }));
 
-test('PURE UNIT] MySQL TLS config routes TCP separately and requires strict DNS identity verification', () => {
+test('[PURE UNIT] MySQL TLS config routes TCP separately and requires strict DNS identity verification', () => {
   let routed;
   const options = createMysqlTlsConnectionOptions({
     networkHost: '127.0.0.1',
@@ -43,13 +43,13 @@ test('PURE UNIT] MySQL TLS config routes TCP separately and requires strict DNS 
   assert.deepEqual(routed, { host: '127.0.0.1', port: 3307 });
 });
 
-test('PURE UNIT] Node TLS hostname verifier accepts matching DNS SAN and rejects mismatch', () => {
+test('[PURE UNIT] Node TLS hostname verifier accepts matching DNS SAN and rejects mismatch', () => {
   assert.equal(tls.checkServerIdentity('ChivasV', { subjectaltname: 'DNS:ChivasV' }), undefined);
   const mismatch = tls.checkServerIdentity('ChivasV', { subjectaltname: 'DNS:other-host' });
   assert.equal(mismatch.code, 'ERR_TLS_CERT_ALTNAME_INVALID');
 });
 
-test('STATIC UNIT] provisioning connection sites share strict TLS and do not enable public key retrieval', () => {
+test('[STATIC UNIT] provisioning connection sites share strict TLS and do not enable public key retrieval', () => {
   const helper = fs.readFileSync(new URL('../../../scripts/provisioning/provision-learnloop-local.mjs', import.meta.url), 'utf8');
   const gateway = fs.readFileSync(new URL('../../src/db/gateway.js', import.meta.url), 'utf8');
   assert.equal((helper.match(/mysql\.createConnection\(/g) ?? []).length, 3);
@@ -72,7 +72,7 @@ import {
   toMysqlUtcDatetime3,
 } from '../../src/shared/date-helpers.js';
 
-test('PURE UNIT] date-helpers enforces calendar DATE boundaries vs DATETIME(3) UTC without timezone shift', () => {
+test('[PURE UNIT] date-helpers enforces calendar DATE boundaries vs DATETIME(3) UTC without timezone shift', () => {
   assert.equal(isValidCalendarDateString('2024-02-29'), true);
   assert.equal(isValidCalendarDateString('2026-02-29'), false);
   assert.equal(isValidCalendarDateString('2026-02-30'), false);
@@ -117,7 +117,7 @@ test('PURE UNIT] date-helpers enforces calendar DATE boundaries vs DATETIME(3) U
   assert.throws(() => coercePositiveIntId('-1'), (e) => e.statusCode === 422);
 });
 
-test('IN-MEMORY MOCK HTTP] error-envelope maps 400 JSON/Content-Type, 413, 422 Zod, 503 deadlock/timeout, and 500 safely without HTML', async (t) => {
+test('[IN-MEMORY MOCK HTTP] error-envelope maps 400 JSON/Content-Type, 413, 422 Zod, 503 deadlock/timeout, and 500 safely without HTML', async (t) => {
   const logs = [];
   const logger = createLogger({ level: 'error', sink: (line) => logs.push(JSON.parse(line)) });
 
@@ -246,7 +246,7 @@ test('IN-MEMORY MOCK HTTP] error-envelope maps 400 JSON/Content-Type, 413, 422 Z
   assert.equal(logs.length, 1);
 });
 
-test('IN-MEMORY MOCK HTTP] enforces 262144 UTF-8 bytes at cap-1, cap, and cap+1', async (t) => {
+test('[IN-MEMORY MOCK HTTP] enforces 262144 UTF-8 bytes at cap-1, cap, and cap+1', async (t) => {
   const app = createFoundationApp({
     config: { TRUST_PROXY: false, JSON_BODY_LIMIT_BYTES: 262144 },
     logger: createLogger({ level: 'error', sink: () => {} }),
@@ -291,7 +291,7 @@ test('IN-MEMORY MOCK HTTP] enforces 262144 UTF-8 bytes at cap-1, cap, and cap+1'
   assert.equal((await overCap.json()).error.code, 'PAYLOAD_TOO_LARGE');
 });
 
-test('IN-MEMORY MOCK] DbGateway Option P-A executes SET SESSION time_zone = +00:00 and fail-closes via destroy()', async () => {
+test('[IN-MEMORY MOCK] DbGateway Option P-A executes SET SESSION time_zone = +00:00 and fail-closes via destroy()', async () => {
   let capturedPoolOpts = null;
   const events = [];
 
@@ -440,7 +440,7 @@ test('IN-MEMORY MOCK] DbGateway Option P-A executes SET SESSION time_zone = +00:
   assert.deepEqual(rollbackFailEvents, ['destroy']);
 });
 
-test('PURE UNIT] DbGateway.close() is terminal, idempotent, and prevents lazy pool reopen', async () => {
+test('[PURE UNIT] DbGateway.close() is terminal, idempotent, and prevents lazy pool reopen', async () => {
   let poolCreatedCount = 0;
   let poolEndCount = 0;
   let resolveEnd;

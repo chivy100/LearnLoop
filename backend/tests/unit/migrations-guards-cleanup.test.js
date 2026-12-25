@@ -63,7 +63,7 @@ function markerEntry(id, { status = 'NOT_SELECTED_FOR_V1', dependsOn = [] } = {}
   return { id, kind: 'marker', file: `${id}.BLOCKED.txt`, status, sha256: null, dependsOn };
 }
 
-test('PURE UNIT] repository manifest selects only the reconciled V1 SQL sequence and preserves conditional markers', async () => {
+test('[PURE UNIT] repository manifest selects only the reconciled V1 SQL sequence and preserves conditional markers', async () => {
   const { migrations, blockedFiles, entries } = await loadMigrationPlan(MIGRATIONS_DIR);
   const expectedMigrationIds = [
     '000_schema_migrations',
@@ -98,7 +98,7 @@ test('PURE UNIT] repository manifest selects only the reconciled V1 SQL sequence
   for (const entry of entries.filter((item) => item.kind === 'migration')) assert.match(entry.sha256, /^[a-f0-9]{64}$/);
 });
 
-test('STATIC DDL] migration covers exactly the 30 inventoried gaps and selected conditional schema stays in V1 scope', async () => {
+test('[STATIC DDL] migration covers exactly the 30 inventoried gaps and selected conditional schema stays in V1 scope', async () => {
   const poDb01Sql = await fs.readFile(path.join(MIGRATIONS_DIR, '009_po_db_01_forward_compliance.sql'), 'utf8');
   const alteredTables = [...poDb01Sql.matchAll(/^ALTER TABLE\s+([a-z0-9_]+)/gim)].map((match) => match[1]);
   const expectedAlteredTables = [
@@ -130,14 +130,14 @@ test('STATIC DDL] migration covers exactly the 30 inventoried gaps and selected 
   assert.match(selectedSql, /uq_uosp_prog_version_step\s*\(user_onboarding_progress_id,\s*program_version,\s*step_key\)/i);
 });
 
-test('PURE UNIT] validateMigrationSqlSafety blocks DROP, TRUNCATE, and SET FOREIGN_KEY_CHECKS=0', () => {
+test('[PURE UNIT] validateMigrationSqlSafety blocks DROP, TRUNCATE, and SET FOREIGN_KEY_CHECKS=0', () => {
   assert.throws(() => validateMigrationSqlSafety('SET FOREIGN_KEY_CHECKS = 0;', 'bad.sql'), (e) => e.code === 'FORBIDDEN_FK_CHECK_DISABLE');
   assert.throws(() => validateMigrationSqlSafety('DROP TABLE users;', 'bad.sql'), (e) => e.code === 'FORBIDDEN_DROP_DDL');
   assert.throws(() => validateMigrationSqlSafety('TRUNCATE TABLE users;', 'bad.sql'), (e) => e.code === 'FORBIDDEN_TRUNCATE_DDL');
   assert.equal(computeMigrationChecksum('SELECT 1;\r\n'), computeMigrationChecksum('SELECT 1;\n'));
 });
 
-test('PURE UNIT] splitSqlStatements handles strings, escapes, backticks, comments, and rejects unsupported SQL fail-closed', async (t) => {
+test('[PURE UNIT] splitSqlStatements handles strings, escapes, backticks, comments, and rejects unsupported SQL fail-closed', async (t) => {
   const sql = [
     '-- leading; comment with DROP TABLE;',
     '# hash; comment',
@@ -184,7 +184,7 @@ test('PURE UNIT] splitSqlStatements handles strings, escapes, backticks, comment
   await assert.rejects(() => loadMigrationPlan(duplicateDir), (e) => e.code === 'DUPLICATE_MIGRATION_VERSION');
 });
 
-test('PURE UNIT] assertSafeDbTarget enforces learnloop_test/learnloop_dev boundaries, case-normalization, and allowlist', () => {
+test('[PURE UNIT] assertSafeDbTarget enforces learnloop_test/learnloop_dev boundaries, case-normalization, and allowlist', () => {
   assert.throws(
     () => assertSafeDbTarget({ appEnv: 'development', nodeEnv: 'development', databaseName: 'demo_express', operation: 'migrate' }),
     (e) => e.code === 'FORBIDDEN_DATABASE_TARGET',
@@ -219,7 +219,7 @@ test('PURE UNIT] assertSafeDbTarget enforces learnloop_test/learnloop_dev bounda
   assert.equal(ok.appEnv, 'test');
 });
 
-test('PURE UNIT] migration manifest rejects missing checksum/file/dependency, cycles, non-active dependencies, and checksum drift', async (t) => {
+test('[PURE UNIT] migration manifest rejects missing checksum/file/dependency, cycles, non-active dependencies, and checksum drift', async (t) => {
   const base = [sqlEntry('000_schema_migrations')];
   const cases = [
     { name: 'missing checksum', entries: [{ ...sqlEntry('000_schema_migrations'), sha256: null }], omitFiles: [], expected: 'MIGRATION_CHECKSUM_MISSING' },
@@ -241,7 +241,7 @@ test('PURE UNIT] migration manifest rejects missing checksum/file/dependency, cy
   }
 });
 
-test('PURE UNIT] every SQL file is inventoried; bad names and unlisted files fail closed', async (t) => {
+test('[PURE UNIT] every SQL file is inventoried; bad names and unlisted files fail closed', async (t) => {
   const malformedNameDir = await writeManifestFixture(t, [sqlEntry('000_schema_migrations')]);
   await fs.writeFile(path.join(malformedNameDir, 'extra.sql'), 'CREATE TABLE ignored (id INT PRIMARY KEY);\n');
   await assert.rejects(() => loadMigrationPlan(malformedNameDir), (error) => error.code === 'MIGRATION_FILE_NAME_INVALID');
@@ -255,7 +255,7 @@ test('PURE UNIT] every SQL file is inventoried; bad names and unlisted files fai
   await assert.rejects(() => loadMigrationPlan(caseVariantDir), (error) => error.code === 'MIGRATION_FILE_NAME_INVALID');
 });
 
-test('PURE UNIT] nested SQL migration files are rejected before the plan can be used', async (t) => {
+test('[PURE UNIT] nested SQL migration files are rejected before the plan can be used', async (t) => {
   const directory = await writeManifestFixture(t, [sqlEntry('000_schema_migrations')]);
   const nestedDirectory = path.join(directory, 'nested', 'batch');
   await fs.mkdir(nestedDirectory, { recursive: true });
@@ -267,7 +267,7 @@ test('PURE UNIT] nested SQL migration files are rejected before the plan can be 
   );
 });
 
-test('PURE UNIT] manifest file paths cannot escape the migration directory', async (t) => {
+test('[PURE UNIT] manifest file paths cannot escape the migration directory', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'll-migration-path-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   await fs.writeFile(path.join(directory, 'manifest.json'), JSON.stringify({
@@ -280,7 +280,7 @@ test('PURE UNIT] manifest file paths cannot escape the migration directory', asy
   await assert.rejects(() => loadMigrationPlan(directory), (error) => error.code === 'MIGRATION_MANIFEST_INVALID');
 });
 
-test('PURE UNIT] symlinked migration files cannot resolve outside the migration directory', async (t) => {
+test('[PURE UNIT] symlinked migration files cannot resolve outside the migration directory', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'll-migration-symlink-'));
   const externalPath = path.join(os.tmpdir(), `ll-outside-migration-${process.pid}-${Date.now()}.sql`);
   t.after(async () => {
@@ -308,14 +308,14 @@ test('PURE UNIT] symlinked migration files cannot resolve outside the migration 
   await assert.rejects(() => loadMigrationPlan(directory), (error) => error.code === 'MIGRATION_FILE_TYPE_INVALID');
 });
 
-test('PURE UNIT] malformed manifest JSON fails closed', async (t) => {
+test('[PURE UNIT] malformed manifest JSON fails closed', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'll-migration-json-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   await fs.writeFile(path.join(directory, 'manifest.json'), '{"schemaVersion":');
   await assert.rejects(() => loadMigrationPlan(directory), (error) => error.code === 'MIGRATION_MANIFEST_INVALID');
 });
 
-test('IN-MEMORY MOCK] only an explicitly active, dependency-satisfied plan executes in declared order', async (t) => {
+test('[IN-MEMORY MOCK] only an explicitly active, dependency-satisfied plan executes in declared order', async (t) => {
   const migrationsDir = await writeManifestFixture(t, [
     sqlEntry('000_schema_migrations'),
     sqlEntry('001_selected', { dependsOn: ['000_schema_migrations'] }),
@@ -445,7 +445,7 @@ test('IN-MEMORY MOCK] only an explicitly active, dependency-satisfied plan execu
   assert.equal(connectionCalls, 2);
 });
 
-test('IN-MEMORY MOCK] migration advisory lock serializes runners per database and fails closed before DDL', async (t) => {
+test('[IN-MEMORY MOCK] migration advisory lock serializes runners per database and fails closed before DDL', async (t) => {
   const migrationsDir = await writeManifestFixture(t, [
     sqlEntry('000_schema_migrations'),
     sqlEntry('001_selected', { dependsOn: ['000_schema_migrations'] }),
@@ -508,7 +508,7 @@ test('IN-MEMORY MOCK] migration advisory lock serializes runners per database an
   assert.equal(lockHeld, false);
 });
 
-test('IN-MEMORY MOCK] inconsistent ledger dependency history fails before any pending migration DDL', async (t) => {
+test('[IN-MEMORY MOCK] inconsistent ledger dependency history fails before any pending migration DDL', async (t) => {
   const migrationsDir = await writeManifestFixture(t, [
     sqlEntry('000_schema_migrations'),
     sqlEntry('001_selected', { dependsOn: ['000_schema_migrations'] }),
@@ -549,7 +549,7 @@ test('IN-MEMORY MOCK] inconsistent ledger dependency history fails before any pe
   assert.equal(executedSql.some((sql) => /^INSERT INTO schema_migrations\b/i.test(sql)), false);
 });
 
-test('IN-MEMORY MOCK] failed DDL does not record the migration as applied and releases its advisory lock', async (t) => {
+test('[IN-MEMORY MOCK] failed DDL does not record the migration as applied and releases its advisory lock', async (t) => {
   const migrationsDir = await writeManifestFixture(t, [
     sqlEntry('000_schema_migrations'),
     sqlEntry('001_partial', { dependsOn: ['000_schema_migrations'] }),
@@ -601,7 +601,7 @@ test('IN-MEMORY MOCK] failed DDL does not record the migration as applied and re
   assert.equal(released, 1);
 });
 
-test('PURE UNIT] no active plan, blocked dependency, or removed partial bypass reaches the DB gateway', async (t) => {
+test('[PURE UNIT] no active plan, blocked dependency, or removed partial bypass reaches the DB gateway', async (t) => {
   let calls = 0;
   const dbGateway = { async withConnection() { calls += 1; throw new Error('unexpected connection'); } };
   const noActiveDir = await writeManifestFixture(t, [
@@ -642,7 +642,7 @@ test('PURE UNIT] no active plan, blocked dependency, or removed partial bypass r
   assert.equal(calls, 0);
 });
 
-test('PURE UNIT] pending profile is rejected by the runner before the DB gateway', async (t) => {
+test('[PURE UNIT] pending profile is rejected by the runner before the DB gateway', async (t) => {
   let calls = 0;
   const dbGateway = { async withConnection() { calls += 1; throw new Error('unexpected connection'); } };
   const migrationsDir = await writeManifestFixture(t, [sqlEntry('000_schema_migrations')], {
@@ -662,7 +662,7 @@ test('PURE UNIT] pending profile is rejected by the runner before the DB gateway
   assert.equal(calls, 0);
 });
 
-test('PURE UNIT] approved real G5 v2 profile reaches only the injected guarded gateway', async () => {
+test('[PURE UNIT] approved real G5 v2 profile reaches only the injected guarded gateway', async () => {
   let calls = 0;
   const dbGateway = { async withConnection() { calls += 1; throw new Error('synthetic gateway boundary'); } };
   await assert.rejects(
@@ -679,7 +679,7 @@ test('PURE UNIT] approved real G5 v2 profile reaches only the injected guarded g
   assert.equal(calls, 1);
 });
 
-test('IN-MEMORY MOCK] cleanupTrackedFixtures deletes post_comments (depth DESC) and auth_sessions (topological replaced_by_session_id order) fail-closed', async () => {
+test('[IN-MEMORY MOCK] cleanupTrackedFixtures deletes post_comments (depth DESC) and auth_sessions (topological replaced_by_session_id order) fail-closed', async () => {
   const queries = [];
   // Out-of-order IDs: T0(900) -> T1(100) -> T2(500) where naive ORDER BY id ASC would delete T1 before T0
   const sessionGraphRows = [
@@ -784,7 +784,7 @@ test('IN-MEMORY MOCK] cleanupTrackedFixtures deletes post_comments (depth DESC) 
   );
 });
 
-test('PURE UNIT] resolveSelfReferencingDeleteOrder handles arbitrary IDs, long/multi chains, and fails closed on cycles or external refs', async () => {
+test('[PURE UNIT] resolveSelfReferencingDeleteOrder handles arbitrary IDs, long/multi chains, and fails closed on cycles or external refs', async () => {
   // Long 5-generation chain with non-monotonic IDs: T0(5000) -> T1(200) -> T2(4000) -> T3(100) -> T4(3000)
   const longChainOrder = resolveSelfReferencingDeleteOrder({
     trackedIds: [100, 200, 3000, 4000, 5000],
@@ -889,7 +889,7 @@ test('PURE UNIT] resolveSelfReferencingDeleteOrder handles arbitrary IDs, long/m
   assert.equal(cycleDeletes.length, 0);
 });
 
-test('STATIC DDL REGRESSION] MySQL 8.0 reserved keyword row_number is backtick-quoted in import_rows and unquoted nowhere else', async () => {
+test('[STATIC DDL REGRESSION] MySQL 8.0 reserved keyword row_number is backtick-quoted in import_rows and unquoted nowhere else', async () => {
   const sql002 = await fs.readFile(path.join(MIGRATIONS_DIR, '002_market_sources_taxonomy.sql'), 'utf8');
   assert.match(sql002, /^\s*`row_number`\s+INT UNSIGNED NOT NULL,/m);
   assert.match(sql002, /UNIQUE KEY uq_ir_batch_row \(import_batch_id,\s*`row_number`\)/);
@@ -906,7 +906,7 @@ test('STATIC DDL REGRESSION] MySQL 8.0 reserved keyword row_number is backtick-q
   }
 });
 
-test('IN-MEMORY MOCK] a database that applied an earlier text of a migration is accepted only for a listed checksum', async (t) => {
+test('[IN-MEMORY MOCK] a database that applied an earlier text of a migration is accepted only for a listed checksum', async (t) => {
   const earlier = 'a'.repeat(64);
   const migrationsDir = await writeManifestFixture(t, [{ ...sqlEntry('000_schema_migrations'), previousSha256: [earlier] }]);
   const gateway = (checksum) => ({

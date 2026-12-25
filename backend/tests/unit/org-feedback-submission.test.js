@@ -153,7 +153,7 @@ function createFeedbackHarness({ actorRoles = ['learner'], targetRoles = ['instr
   return { service, state };
 }
 
-test('UNIT] Org feedback accepts only an explicit individual-recipient scope and disclosure', () => {
+test('[UNIT] Org feedback accepts only an explicit individual-recipient scope and disclosure', () => {
   assert.deepEqual(parseOrgFeedbackSubmission(payload), {
     audienceScope: 'anonymous_mode',
     targetRecipientPublicId: TARGET_ID,
@@ -174,7 +174,7 @@ test('UNIT] Org feedback accepts only an explicit individual-recipient scope and
   }
 });
 
-test('UNIT/MOCK] Org learner submission atomically persists zero-sender feedback, restricted linkage, initial case/history, and metadata-only audit', async () => {
+test('[UNIT/MOCK] Org learner submission atomically persists zero-sender feedback, restricted linkage, initial case/history, and metadata-only audit', async () => {
   const { service, state } = createFeedbackHarness();
   const result = await service.submit({
     authContext: { userId: 1, tokenVersion: '2' },
@@ -217,7 +217,7 @@ test('UNIT/MOCK] Org learner submission atomically persists zero-sender feedback
   assert.equal(state.commits, 1);
 });
 
-test('UNIT/MOCK] Only an active in-org Learner can submit and suspended org is denied', async () => {
+test('[UNIT/MOCK] Only an active in-org Learner can submit and suspended org is denied', async () => {
   const noLearner = createFeedbackHarness({ actorRoles: ['instructor'] });
   await assert.rejects(
     noLearner.service.submit({ authContext: { userId: 1, tokenVersion: '2' }, organizationPublicId: ORG_ID, payload, requestId: REQUEST_ID }),
@@ -233,7 +233,7 @@ test('UNIT/MOCK] Only an active in-org Learner can submit and suspended org is d
   assert.equal(suspended.state.feedback.length, 0);
 });
 
-test('UNIT/MOCK] Recipient must be active and an active member of the same organization', async () => {
+test('[UNIT/MOCK] Recipient must be active and an active member of the same organization', async () => {
   for (const options of [
     { targetActive: false },
     { targetMembershipStatus: 'revoked' },
@@ -250,7 +250,7 @@ test('UNIT/MOCK] Recipient must be active and an active member of the same organ
   }
 });
 
-test('UNIT/MOCK] Audit failure rolls back the submission, linkage, case, and initial history', async () => {
+test('[UNIT/MOCK] Audit failure rolls back the submission, linkage, case, and initial history', async () => {
   const { service, state } = createFeedbackHarness({ failAudit: true });
   await assert.rejects(
     service.submit({ authContext: { userId: 1, tokenVersion: '2' }, organizationPublicId: ORG_ID, payload, requestId: REQUEST_ID }),
@@ -264,7 +264,7 @@ test('UNIT/MOCK] Audit failure rolls back the submission, linkage, case, and ini
   assert.equal(state.rollbacks, 1);
 });
 
-test('MOCK HTTP] route authenticates before submitting feedback through the L3 service', async (t) => {
+test('[MOCK HTTP] route authenticates before submitting feedback through the L3 service', async (t) => {
   const calls = [];
   const service = {
     async submit(input) {

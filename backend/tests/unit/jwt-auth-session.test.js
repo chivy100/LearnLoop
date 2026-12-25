@@ -928,7 +928,7 @@ function extractNamedCookiePair(setCookieList, cookieName) {
 // GROUP A: PURE UNIT TESTS
 // ============================================================================
 
-test('PURE UNIT] env.js enforces 32-byte Base64URL JWT keys, paired previous keys, TTL bounds & COOKIE_SECURE policy', () => {
+test('[PURE UNIT] env.js enforces 32-byte Base64URL JWT keys, paired previous keys, TTL bounds & COOKIE_SECURE policy', () => {
   const valid = parseEnv(buildValidConfigEnv());
   assert.equal(valid.JWT_ISSUER, 'learnloop-api');
   assert.equal(valid.JWT_AUDIENCE, 'learnloop-api-v1');
@@ -996,7 +996,7 @@ test('PURE UNIT] env.js enforces 32-byte Base64URL JWT keys, paired previous key
   );
 });
 
-test('PURE UNIT] jwt.service issues & verifies HS256 JWT (no nbf, kid required, bounded rotation, uint64 tv precision)', async () => {
+test('[PURE UNIT] jwt.service issues & verifies HS256 JWT (no nbf, kid required, bounded rotation, uint64 tv precision)', async () => {
   let currentEpochMs = Date.parse('2026-12-15T12:00:00.000Z');
   const now = () => new Date(currentEpochMs);
 
@@ -1137,7 +1137,7 @@ test('PURE UNIT] jwt.service issues & verifies HS256 JWT (no nbf, kid required, 
   );
 });
 
-test('PURE UNIT] refresh-cookie enforces opaque Base64URL, SHA-256 32-byte digest, host-only flags & Safe uint64 version policy', () => {
+test('[PURE UNIT] refresh-cookie enforces opaque Base64URL, SHA-256 32-byte digest, host-only flags & Safe uint64 version policy', () => {
   const opaque = generateOpaqueRefreshToken();
   assert.equal(Buffer.from(opaque, 'base64url').length, 32);
 
@@ -1177,7 +1177,7 @@ test('PURE UNIT] refresh-cookie enforces opaque Base64URL, SHA-256 32-byte diges
   );
 });
 
-test('PURE UNIT] security-headers (helmet@9.0.0) sets CSP/XFO/nosniff without HSTS in dev and enables HSTS in prod, with 0 CORS headers', () => {
+test('[PURE UNIT] security-headers (helmet@9.0.0) sets CSP/XFO/nosniff without HSTS in dev and enables HSTS in prod, with 0 CORS headers', () => {
   const makeMockRes = () => {
     const headers = new Map();
     return {
@@ -1216,7 +1216,7 @@ test('PURE UNIT] security-headers (helmet@9.0.0) sets CSP/XFO/nosniff without HS
 // GROUP B: IN-MEMORY MOCK AUTHENTICATE MIDDLEWARE TESTS
 // ============================================================================
 
-test('IN-MEMORY MOCK] authenticateAccessRequest checks live DB status, uint64 token_version & family state on every request', async () => {
+test('[IN-MEMORY MOCK] authenticateAccessRequest checks live DB status, uint64 token_version & family state on every request', async () => {
   const nowMs = Date.parse('2026-12-15T12:00:00.000Z');
   const now = () => new Date(nowMs);
   const jwtService = createJwtService({
@@ -1380,7 +1380,7 @@ async function registerVerifyAndLogin(ctx, { email = 'learner@example.com', disp
   };
 }
 
-test('IN-MEMORY MOCK] REF-01 & REF-02: Login -> Protected /me/contexts -> Atomic T0->T1 Rotation (INSERT before UPDATE, users locked first) & Grace Window <=2s (<2 hits -> 409 Retry-After: 1, zero Set-Cookie)', async (t) => {
+test('[IN-MEMORY MOCK] REF-01 & REF-02: Login -> Protected /me/contexts -> Atomic T0->T1 Rotation (INSERT before UPDATE, users locked first) & Grace Window <=2s (<2 hits -> 409 Retry-After: 1, zero Set-Cookie)', async (t) => {
   let currentEpochMs = Date.parse('2026-12-15T12:00:00.000Z');
   const ctx = await startTestHttpServer({ nowFn: () => new Date(currentEpochMs) });
   t.after(() => ctx.close());
@@ -1478,7 +1478,7 @@ test('IN-MEMORY MOCK] REF-01 & REF-02: Login -> Protected /me/contexts -> Atomic
   assert.equal(refT1Res.status, 200);
 });
 
-test('IN-MEMORY MOCK] REF-03 & REF-04: Ancestor replay within <=2s, 3rd+ grace hit & >2s expired grace revoke entire family (401 TOKEN_REUSE_DETECTED + audit)', async (t) => {
+test('[IN-MEMORY MOCK] REF-03 & REF-04: Ancestor replay within <=2s, 3rd+ grace hit & >2s expired grace revoke entire family (401 TOKEN_REUSE_DETECTED + audit)', async (t) => {
   let currentEpochMs = Date.parse('2026-12-15T12:00:00.000Z');
   const ctx = await startTestHttpServer({ nowFn: () => new Date(currentEpochMs) });
   t.after(() => ctx.close());
@@ -1565,7 +1565,7 @@ test('IN-MEMORY MOCK] REF-03 & REF-04: Ancestor replay within <=2s, 3rd+ grace h
   assert.equal((await lostReplay.json()).error.code, 'TOKEN_REUSE_DETECTED');
 });
 
-test('IN-MEMORY MOCK] REF-07, REF-08, REF-05 Logout (Opt A) & Dual-Credential Logout-All (403 mismatch + absent cookie ok)', async (t) => {
+test('[IN-MEMORY MOCK] REF-07, REF-08, REF-05 Logout (Opt A) & Dual-Credential Logout-All (403 mismatch + absent cookie ok)', async (t) => {
   let currentEpochMs = Date.parse('2026-12-15T12:00:00.000Z');
   const ctx = await startTestHttpServer({ nowFn: () => new Date(currentEpochMs) });
   t.after(() => ctx.close());
@@ -1651,7 +1651,7 @@ test('IN-MEMORY MOCK] REF-07, REF-08, REF-05 Logout (Opt A) & Dual-Credential Lo
   assert.equal((await idleExp.json()).error.code, 'SESSION_EXPIRED');
 });
 
-test('IN-MEMORY MOCK] Refresh TX rollback on mid-flight error, Password Reset Request 503/202 & Confirm lock order + revocations', async (t) => {
+test('[IN-MEMORY MOCK] Refresh TX rollback on mid-flight error, Password Reset Request 503/202 & Confirm lock order + revocations', async (t) => {
   let injectRotateUpdateFailure = false;
   const ctx = await startTestHttpServer({
     dbOptions: {
@@ -1727,7 +1727,7 @@ test('IN-MEMORY MOCK] Refresh TX rollback on mid-flight error, Password Reset Re
   assert.equal(disabledCtx.dbGateway.state.auditLogs.length, 0);
 });
 
-test('IN-MEMORY MOCK] MySQL 1213 deadlock bounded retry (<=2 full TX retries) vs 1205 lock timeout (0 retries -> 503 DB_LOCK_TIMEOUT)', async (t) => {
+test('[IN-MEMORY MOCK] MySQL 1213 deadlock bounded retry (<=2 full TX retries) vs 1205 lock timeout (0 retries -> 503 DB_LOCK_TIMEOUT)', async (t) => {
   let deadlocksRemaining = 2;
   let forceTimeout = false;
   let attemptCount = 0;
@@ -1788,7 +1788,7 @@ test('IN-MEMORY MOCK] MySQL 1213 deadlock bounded retry (<=2 full TX retries) vs
   assert.equal(attemptCount, 1);
 });
 
-test('PURE UNIT] runAuthTransaction preserves rollback, mapping, and 1213 retry when logger.warn throws', async () => {
+test('[PURE UNIT] runAuthTransaction preserves rollback, mapping, and 1213 retry when logger.warn throws', async () => {
   function makeGateway({ failAttempt }) {
     const counts = { attempts: 0, rollbacks: 0, commits: 0, releases: 0 };
     return {
@@ -1866,7 +1866,7 @@ test('PURE UNIT] runAuthTransaction preserves rollback, mapping, and 1213 retry 
   assert.deepEqual(exhaustedGateway.counts, { attempts: 3, rollbacks: 3, commits: 0, releases: 3 });
 });
 
-test('IN-MEMORY MOCK] CSRF-01 cookie Origin/header guards, Login Origin exemption vs cookie presence, Rate Limit + TRUST_PROXY=false & zero secret leakage', async (t) => {
+test('[IN-MEMORY MOCK] CSRF-01 cookie Origin/header guards, Login Origin exemption vs cookie presence, Rate Limit + TRUST_PROXY=false & zero secret leakage', async (t) => {
   const ctx = await startTestHttpServer({
     rateLimitOverrides: {
       loginIpEmailLimit: 3,
@@ -1952,7 +1952,7 @@ test('IN-MEMORY MOCK] CSRF-01 cookie Origin/header guards, Login Origin exemptio
   assert.doesNotMatch(serializedMails, new RegExp(s.refreshCookie.value));
 });
 
-test('IN-MEMORY MOCK] REF-06, 30d absolute ceiling across rotations & /me/contexts live Org filtering (approved vs suspended)', async (t) => {
+test('[IN-MEMORY MOCK] REF-06, 30d absolute ceiling across rotations & /me/contexts live Org filtering (approved vs suspended)', async (t) => {
   let currentEpochMs = Date.parse('2026-12-01T00:00:00.000Z');
   const ctx = await startTestHttpServer({ nowFn: () => new Date(currentEpochMs) });
   t.after(() => ctx.close());
@@ -2032,7 +2032,7 @@ test('IN-MEMORY MOCK] REF-06, 30d absolute ceiling across rotations & /me/contex
   assert.equal((await staleRef.json()).error.code, 'TOKEN_VERSION_STALE');
 });
 
-test('IN-MEMORY MOCK] Staging Secure cookie flag (parseEnv smtp config only; spy mailer) & remaining auth rate limiters (Register, Verify, ResetReq, ResetConfirm, Refresh)', async (t) => {
+test('[IN-MEMORY MOCK] Staging Secure cookie flag (parseEnv smtp config only; spy mailer) & remaining auth rate limiters (Register, Verify, ResetReq, ResetConfirm, Refresh)', async (t) => {
   const stagingOrigin = 'https://staging.learnloop.example.com';
   // Note: MAIL_TRANSPORT_MODE='smtp' exercises parseEnv staging validation only; startTestHttpServer uses injected spy mailer (Real SMTP remains NOT VERIFIED).
   const ctx = await startTestHttpServer({
@@ -2192,7 +2192,7 @@ test('IN-MEMORY MOCK] Staging Secure cookie flag (parseEnv smtp config only; spy
 // GROUP D: G5 CONSOLIDATED REMEDIATION REGRESSION TESTS
 // ============================================================================
 
-test('PURE UNIT] JWT_PREVIOUS_KEY_VALID_UNTIL absolute deadline, restart immutability, <=15s tolerance & uniform 401 parity', async () => {
+test('[PURE UNIT] JWT_PREVIOUS_KEY_VALID_UNTIL absolute deadline, restart immutability, <=15s tolerance & uniform 401 parity', async () => {
   let bootClockMs = Date.parse('2026-12-15T12:00:00.000Z');
   const absoluteValidUntilIso = new Date(bootClockMs + 900 * 1000).toISOString();
 
@@ -2361,7 +2361,7 @@ test('PURE UNIT] JWT_PREVIOUS_KEY_VALID_UNTIL absolute deadline, restart immutab
   );
 });
 
-test('PURE UNIT] BoundedMemoryStore enforces 10,000 maxEntries default, fail-closed capacity, zero active eviction & expired reclamation', async () => {
+test('[PURE UNIT] BoundedMemoryStore enforces 10,000 maxEntries default, fail-closed capacity, zero active eviction & expired reclamation', async () => {
   assert.equal(DEFAULT_RATE_LIMIT_MAX_ENTRIES, 10_000);
 
   // Verify default 10,000 hard capacity
@@ -2429,7 +2429,7 @@ test('PURE UNIT] BoundedMemoryStore enforces 10,000 maxEntries default, fail-clo
   }
 });
 
-test('IN-MEMORY MOCK HTTP] Mailer disabled behavior (Register 503 zero-mutation & Reset 202 zero-mutation), compensation & zero token leak', async (t) => {
+test('[IN-MEMORY MOCK HTTP] Mailer disabled behavior (Register 503 zero-mutation & Reset 202 zero-mutation), compensation & zero token leak', async (t) => {
   // 1. MAIL_TRANSPORT_MODE=disabled
   const disabledCtx = await startTestHttpServer({ mailerMode: 'disabled' });
   t.after(() => disabledCtx.close());
@@ -2534,7 +2534,7 @@ test('IN-MEMORY MOCK HTTP] Mailer disabled behavior (Register 503 zero-mutation 
   assert.equal(failingCtx.dbGateway.state.userSecurityTokens[0].revoked_at, null);
 });
 
-test('IN-MEMORY MOCK HTTP] Concurrent Promise.all refresh (T0 vs T1), grace past T0.idle_expires_at & suspended family revocation', async (t) => {
+test('[IN-MEMORY MOCK HTTP] Concurrent Promise.all refresh (T0 vs T1), grace past T0.idle_expires_at & suspended family revocation', async (t) => {
   // 1. Concurrent Promise.all refresh with overlap barrier
   let releaseBarrier;
   let barrierPending = false;
@@ -2666,7 +2666,7 @@ test('IN-MEMORY MOCK HTTP] Concurrent Promise.all refresh (T0 vs T1), grace past
   assert.equal((await jwtAfterSusp.json()).error.code, 'ACCOUNT_SUSPENDED');
 });
 
-test('IN-MEMORY MOCK HTTP] HTTP: RL-3 on /logout & /logout-all, RL-AUTH-STD on /me/contexts (IP & user isolation), and store saturation fail-closed', async (t) => {
+test('[IN-MEMORY MOCK HTTP] HTTP: RL-3 on /logout & /logout-all, RL-AUTH-STD on /me/contexts (IP & user isolation), and store saturation fail-closed', async (t) => {
   // 1. RL-3 /logout & /logout-all + RL-AUTH-STD /me/contexts per-user & per-IP limits
   const ctx = await startTestHttpServer({
     rateLimitOverrides: {
@@ -2787,7 +2787,7 @@ test('IN-MEMORY MOCK HTTP] HTTP: RL-3 on /logout & /logout-all, RL-AUTH-STD on /
   assert.equal(cap1Retry.status, 401);
 });
 
-test('IN-MEMORY MOCK HTTP & PURE UNIT] Zero foreign lock on /logout-all mismatch, concurrent reset serialization, confirmPasswordReset precedence & audit timestamp fail-closed', async (t) => {
+test('[IN-MEMORY MOCK HTTP & PURE UNIT] Zero foreign lock on /logout-all mismatch, concurrent reset serialization, confirmPasswordReset precedence & audit timestamp fail-closed', async (t) => {
   const ctx = await startTestHttpServer();
   t.after(() => ctx.close());
 
@@ -2961,7 +2961,7 @@ test('IN-MEMORY MOCK HTTP & PURE UNIT] Zero foreign lock on /logout-all mismatch
 // GROUP E: SELF-REVIEW EDGE CASES, CONCURRENCY & CONTRACT VERIFICATION
 // ============================================================================
 
-test('IN-MEMORY MOCK HTTP] GROUP E1 (MAIL-01/02): disabled mailer behavior, committed delivery failures, and verification resend recovery', async (t) => {
+test('[IN-MEMORY MOCK HTTP] GROUP E1 (MAIL-01/02): disabled mailer behavior, committed delivery failures, and verification resend recovery', async (t) => {
   // Disabled Mailer requests must not mutate identity or token state.
   const disabledCtx = await startTestHttpServer({ mailerMode: 'disabled' });
   t.after(() => disabledCtx.close());
@@ -3141,7 +3141,7 @@ test('IN-MEMORY MOCK HTTP] GROUP E1 (MAIL-01/02): disabled mailer behavior, comm
   assert.equal(regFailCtx.dbGateway.state.users.filter((user) => user.email_normalized === 'stranded-pending@example.com').length, 1);
 });
 
-test('IN-MEMORY MOCK] MAIL-03: resend enumeration safety, serialized requests, and delivery failure preserve one active token', async (t) => {
+test('[IN-MEMORY MOCK] MAIL-03: resend enumeration safety, serialized requests, and delivery failure preserve one active token', async (t) => {
   const ctx = await startTestHttpServer({
     dbOptions: { serializeTransactions: true },
     mailerOverride: {
@@ -3225,7 +3225,7 @@ test('IN-MEMORY MOCK] MAIL-03: resend enumeration safety, serialized requests, a
   }
 });
 
-test('IN-MEMORY MOCK] Lazy revocation audit covers inactive, stale, combined, zero-row, and audit rollback cases', async (t) => {
+test('[IN-MEMORY MOCK] Lazy revocation audit covers inactive, stale, combined, zero-row, and audit rollback cases', async (t) => {
   const ctx = await startTestHttpServer();
   t.after(() => ctx.close());
   let nextUserId = 810;
@@ -3390,7 +3390,7 @@ test('IN-MEMORY MOCK] Lazy revocation audit covers inactive, stale, combined, ze
   assert.equal(rollbackCtx.dbGateway.state.auditLogs.length, 0);
 });
 
-test('PURE UNIT & IN-MEMORY MOCK HTTP] GROUP E2: Default 21 isolated stores including Personal Growth RL-AUTH-STD, approved Platform Admin and Account Closure classes, real 60/15m /logout limit, unauth /me/contexts isolation, concurrent saturation & timer cleanup', async (t) => {
+test('[PURE UNIT & IN-MEMORY MOCK HTTP] GROUP E2: Default 21 isolated stores including Personal Growth RL-AUTH-STD, approved Platform Admin and Account Closure classes, real 60/15m /logout limit, unauth /me/contexts isolation, concurrent saturation & timer cleanup', async (t) => {
   // 1. Verify default createAuthRateLimiters creates 21 independent BoundedMemoryStores (10,000 maxEntries each)
   const defaultLimiters = createAuthRateLimiters();
   try {
@@ -3506,7 +3506,7 @@ test('PURE UNIT & IN-MEMORY MOCK HTTP] GROUP E2: Default 21 isolated stores incl
   }
 });
 
-test('IN-MEMORY MOCK HTTP] GROUP E3: Concurrent same-T0 Promise.all refresh, T1 expiry inside grace & token_version change while T0 rotated', async (t) => {
+test('[IN-MEMORY MOCK HTTP] GROUP E3: Concurrent same-T0 Promise.all refresh, T1 expiry inside grace & token_version change while T0 rotated', async (t) => {
   // 1. Concurrent Promise.all([refresh(T0), refresh(T0)]) with simulated InnoDB family mutex serialization
   let familyQueue = Promise.resolve();
   const simCtx = await startTestHttpServer({
@@ -3636,7 +3636,7 @@ test('IN-MEMORY MOCK HTTP] GROUP E3: Concurrent same-T0 Promise.all refresh, T1 
   assert.equal(t1TvRow.revoke_reason, 'TOKEN_VERSION_STALE');
 });
 
-test('PURE UNIT] GROUP E4: Calendar rollover rejection on JWT_PREVIOUS_KEY_VALID_UNTIL, expired previous key 401 parity & ttlSeconds bound', async () => {
+test('[PURE UNIT] GROUP E4: Calendar rollover rejection on JWT_PREVIOUS_KEY_VALID_UNTIL, expired previous key 401 parity & ttlSeconds bound', async () => {
   const baseBootMs = Date.parse('2026-12-15T12:00:00.000Z');
 
   // Reject impossible calendar UTC timestamps (no V8 silent Feb 29 -> Mar 1 rollover!)
@@ -3807,7 +3807,7 @@ test('PURE UNIT] GROUP E4: Calendar rollover rejection on JWT_PREVIOUS_KEY_VALID
   );
 });
 
-test('IN-MEMORY MOCK HTTP] GROUP E5: Concurrent Promise.all Password Reset Issue vs Confirm Serialization', async (t) => {
+test('[IN-MEMORY MOCK HTTP] GROUP E5: Concurrent Promise.all Password Reset Issue vs Confirm Serialization', async (t) => {
   // Serialize TX access to user row inside mock DB to reflect real InnoDB FOR UPDATE contention order
   let userRowQueue = Promise.resolve();
   const serializeUserLock = async () => {
@@ -3934,7 +3934,7 @@ test('IN-MEMORY MOCK HTTP] GROUP E5: Concurrent Promise.all Password Reset Issue
   assert.equal(reuseB1.status, 401);
 });
 
-test('IN-MEMORY MOCK HTTP] GROUP E6: reset delivery failures preserve tokens, use neutral 202, and log through production redaction path', async (t) => {
+test('[IN-MEMORY MOCK HTTP] GROUP E6: reset delivery failures preserve tokens, use neutral 202, and log through production redaction path', async (t) => {
   const logLines = [];
   const productionLogger = createLogger({ level: 'error', sink: (line) => logLines.push(line) });
   const deliveredTokens = [];
@@ -4048,7 +4048,7 @@ test('IN-MEMORY MOCK HTTP] GROUP E6: reset delivery failures preserve tokens, us
   }), { accepted: true });
 });
 
-test('IN-MEMORY MOCK HTTP] resend validation, content-type, JSON syntax, neutral success, and rate-limit envelopes', async (t) => {
+test('[IN-MEMORY MOCK HTTP] resend validation, content-type, JSON syntax, neutral success, and rate-limit envelopes', async (t) => {
   const ctx = await startTestHttpServer();
   t.after(() => ctx.close());
   const endpoint = `${ctx.baseUrl}/api/v1/auth/verify-email/resend`;
@@ -4112,7 +4112,7 @@ test('IN-MEMORY MOCK HTTP] resend validation, content-type, JSON syntax, neutral
   }), { status: 429, code: 'RATE_LIMIT_EXCEEDED' });
 });
 
-test('IN-MEMORY MOCK HTTP] global error handler logs only fixed metadata through production logger', async (t) => {
+test('[IN-MEMORY MOCK HTTP] global error handler logs only fixed metadata through production logger', async (t) => {
   const logLines = [];
   const ctx = await startTestHttpServer({
     loggerOverride: createLogger({ level: 'error', sink: (line) => logLines.push(line) }),

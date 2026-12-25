@@ -324,7 +324,7 @@ function createImportHarness({
   return { db, externalAuth, dbGateway, repository, service, connections, warnings };
 }
 
-test('1213] confirm retries on a fresh connection after audit-stage deadlock with zero duplicate postings or audits', async () => {
+test('[1213] confirm retries on a fresh connection after audit-stage deadlock with zero duplicate postings or audits', async () => {
   let injectDeadlock = false;
   let confirmStartConnCount = 0;
   const h = createImportHarness({
@@ -380,7 +380,7 @@ test('1213] confirm retries on a fresh connection after audit-stage deadlock wit
   assert.deepEqual(h.warnings[0].meta, { attempt: 1, maxAttempts: 1 + MAX_DEADLOCK_RETRIES });
 });
 
-test('1213] create, preview (unmapped & mapped), and cancel each retry cleanly on a fresh connection', async () => {
+test('[1213] create, preview (unmapped & mapped), and cancel each retry cleanly on a fresh connection', async () => {
   let activeInject = null;
   let startIdx = 0;
   const h = createImportHarness({
@@ -444,7 +444,7 @@ test('1213] create, preview (unmapped & mapped), and cancel each retry cleanly o
   assert.equal(h.db.auditLogs[0].action_code, 'MARKET_IMPORT_BATCH_CANCELLED');
 });
 
-test('1213] retry re-evaluates live Platform Admin authorization and aborts 403 after revocation', async () => {
+test('[1213] retry re-evaluates live Platform Admin authorization and aborts 403 after revocation', async () => {
   let inject = false;
   let confirmStart = 0;
   const h = createImportHarness({
@@ -486,7 +486,7 @@ test('1213] retry re-evaluates live Platform Admin authorization and aborts 403 
   assert.equal(h.db.batches[0].status, 'validated');
 });
 
-test('1213] exhaustion stops after 2 retries (3 attempts) and returns 503 TRANSIENT_DB_DEADLOCK', async () => {
+test('[1213] exhaustion stops after 2 retries (3 attempts) and returns 503 TRANSIENT_DB_DEADLOCK', async () => {
   let inject = false;
   let confirmStart = 0;
   const h = createImportHarness({
@@ -530,7 +530,7 @@ test('1213] exhaustion stops after 2 retries (3 attempts) and returns 503 TRANSI
   assert.equal(h.db.batches[0].status, 'validated');
 });
 
-test('1205] lock wait timeout runs exactly 1 attempt without retrying and maps to 503 DB_LOCK_TIMEOUT', async () => {
+test('[1205] lock wait timeout runs exactly 1 attempt without retrying and maps to 503 DB_LOCK_TIMEOUT', async () => {
   let inject = false;
   let confirmStart = 0;
   const h = createImportHarness({
@@ -570,7 +570,7 @@ test('1205] lock wait timeout runs exactly 1 attempt without retrying and maps t
   assert.equal(h.db.auditLogs.length, 0);
 });
 
-test('retrySafe] omitted or non-boolean retrySafe defaults fail-closed and does not retry 1213', async () => {
+test('[retrySafe] omitted or non-boolean retrySafe defaults fail-closed and does not retry 1213', async () => {
   const hDefault = createImportHarness({
     faultHook({ sql }) {
       if (sql.includes('FROM data_sources WHERE id = ?')) return mysqlError(1213);
@@ -603,7 +603,7 @@ test('retrySafe] omitted or non-boolean retrySafe defaults fail-closed and does 
   assert.equal(helperAttempts, 1);
 });
 
-test('no-retry] business, validation, auth errors, non-1213 DB errors, and AppError with errno 1213 never retry', async () => {
+test('[no-retry] business, validation, auth errors, non-1213 DB errors, and AppError with errno 1213 never retry', async () => {
   // 403 FORBIDDEN on non-admin
   const forbidden = createImportHarness({ adminActive: false });
   await assert.rejects(
@@ -668,7 +668,7 @@ test('no-retry] business, validation, auth errors, non-1213 DB errors, and AppEr
   }
 });
 
-test('1213] rollback failure destroys tainted connection and throwing logger.warn does not break retry', async () => {
+test('[1213] rollback failure destroys tainted connection and throwing logger.warn does not break retry', async () => {
   let inject = false;
   let confirmStart = 0;
   let warnCalls = 0;

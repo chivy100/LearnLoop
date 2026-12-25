@@ -276,7 +276,7 @@ const validPayload = {
   reason: 'Approved organization membership assignment.',
 };
 
-test('UNIT/MOCK] assignment creates a scoped membership, role, permission-version boundary and same-transaction audit', async () => {
+test('[UNIT/MOCK] assignment creates a scoped membership, role, permission-version boundary and same-transaction audit', async () => {
   const { state, service } = createAssignmentHarness();
   const result = await service.assignMember({
     authContext: { userId: 1, tokenVersion: '4' },
@@ -306,7 +306,7 @@ test('UNIT/MOCK] assignment creates a scoped membership, role, permission-versio
   assert.ok(rolesLock < membershipInsert && membershipInsert < roleInsert && roleInsert < auditInsert);
 });
 
-test('UNIT/MOCK] member list is scoped to the authorized Organization and returns only roster fields', async () => {
+test('[UNIT/MOCK] member list is scoped to the authorized Organization and returns only roster fields', async () => {
   const harness = createAssignmentHarness({ existingTargetMembership: { status: 'active', roles: [{ code: 'learner', status: 'active' }] } });
   const result = await harness.service.listMembers({ authContext: { userId: 1, tokenVersion: '4' }, organizationPublicId: ORG_PUBLIC_ID, limit: 20, offset: 0 });
   assert.ok(result.items.some((item) => item.membershipId === '20' && item.userPublicId === 'target-public-id' && item.roles.includes('learner')));
@@ -318,7 +318,7 @@ test('UNIT/MOCK] member list is scoped to the authorized Organization and return
   assert.doesNotMatch(JSON.stringify(result), /password|token|journal/iu);
 });
 
-test('UNIT/MOCK] role update atomically changes only allowlisted Org roles and increments permission version', async () => {
+test('[UNIT/MOCK] role update atomically changes only allowlisted Org roles and increments permission version', async () => {
   const harness = createAssignmentHarness({ existingTargetMembership: { status: 'active', roles: [{ code: 'instructor', status: 'active' }] } });
   const result = await harness.service.updateMemberRoles({
     authContext: { userId: 1, tokenVersion: '4' }, organizationPublicId: ORG_PUBLIC_ID, membershipId: '20',
@@ -330,7 +330,7 @@ test('UNIT/MOCK] role update atomically changes only allowlisted Org roles and i
   assert.ok(harness.state.auditRows.some((row) => row[3] === 'ORG_MEMBER_ROLES_UPDATED'));
 });
 
-test('UNIT/MOCK] role update rejects Org Admin escalation without changing membership roles', async () => {
+test('[UNIT/MOCK] role update rejects Org Admin escalation without changing membership roles', async () => {
   const harness = createAssignmentHarness({ existingTargetMembership: { status: 'active', roles: [{ code: 'learner', status: 'active' }] } });
   await assert.rejects(() => harness.service.updateMemberRoles({
     authContext: { userId: 1, tokenVersion: '4' }, organizationPublicId: ORG_PUBLIC_ID, membershipId: '20',
@@ -341,7 +341,7 @@ test('UNIT/MOCK] role update rejects Org Admin escalation without changing membe
   assert.ok(harness.state.auditRows.some((row) => row[3] === 'ORG_MEMBER_ROLES_UPDATED' && row[6] === 'denied'));
 });
 
-test('UNIT/MOCK] role update changes the other roles of an org admin and never removes org_admin', async () => {
+test('[UNIT/MOCK] role update changes the other roles of an org admin and never removes org_admin', async () => {
   const activeRoles = (harness) => harness.state.roles
     .filter((row) => row.org_membership_id === 20 && row.status === 'active').map((row) => row.role_code).sort();
   const update = (harness, roles) => harness.service.updateMemberRoles({
@@ -377,7 +377,7 @@ test('UNIT/MOCK] role update changes the other roles of an org admin and never r
   assert.equal(selfUpdate.state.auditRows[0][6], 'denied');
 });
 
-test('UNIT/MOCK] role update leaves a revoked org_admin role untouched when updating allowlisted roles', async () => {
+test('[UNIT/MOCK] role update leaves a revoked org_admin role untouched when updating allowlisted roles', async () => {
   const harness = createAssignmentHarness({
     existingTargetMembership: {
       status: 'active',
@@ -397,7 +397,7 @@ test('UNIT/MOCK] role update leaves a revoked org_admin role untouched when upda
   assert.equal(harness.state.roles.find((row) => row.org_membership_id === 20 && row.role_code === 'learner')?.status, 'revoked');
 });
 
-test('UNIT/MOCK] unauthorized actor is rejected before exact target lookup', async () => {
+test('[UNIT/MOCK] unauthorized actor is rejected before exact target lookup', async () => {
   const { state, service } = createAssignmentHarness({ actorRoles: ['instructor'] });
   await assert.rejects(
     service.assignMember({ authContext: { userId: 1, tokenVersion: '4' }, organizationPublicId: ORG_PUBLIC_ID, payload: validPayload }),
@@ -408,7 +408,7 @@ test('UNIT/MOCK] unauthorized actor is rejected before exact target lookup', asy
   assert.equal(state.memberships.length, 1);
 });
 
-test('UNIT/MOCK] suspended organization and non-member scope fail closed before target lookup', async () => {
+test('[UNIT/MOCK] suspended organization and non-member scope fail closed before target lookup', async () => {
   const suspended = createAssignmentHarness({ orgStatus: 'suspended' });
   await assert.rejects(
     suspended.service.assignMember({ authContext: { userId: 1, tokenVersion: '4' }, organizationPublicId: ORG_PUBLIC_ID, payload: validPayload }),
@@ -424,7 +424,7 @@ test('UNIT/MOCK] suspended organization and non-member scope fail closed before 
   assert.equal(nonMember.state.sql.some((entry) => entry.sql.startsWith('SELECT id FROM users WHERE email_normalized = ?')), false);
 });
 
-test('UNIT/MOCK] forbidden role is audited after live Org Admin authorization, without looking up the target', async () => {
+test('[UNIT/MOCK] forbidden role is audited after live Org Admin authorization, without looking up the target', async () => {
   const { state, service } = createAssignmentHarness();
   await assert.rejects(
     service.assignMember({
@@ -441,7 +441,7 @@ test('UNIT/MOCK] forbidden role is audited after live Org Admin authorization, w
   assert.equal(state.commits, 1);
 });
 
-test('UNIT/MOCK] unverified target is masked as 404 and leaves membership/role/audit state unchanged', async () => {
+test('[UNIT/MOCK] unverified target is masked as 404 and leaves membership/role/audit state unchanged', async () => {
   const { state, service } = createAssignmentHarness({ targetVerified: false });
   await assert.rejects(
     service.assignMember({ authContext: { userId: 1, tokenVersion: '4' }, organizationPublicId: ORG_PUBLIC_ID, payload: validPayload }),
@@ -452,7 +452,7 @@ test('UNIT/MOCK] unverified target is masked as 404 and leaves membership/role/a
   assert.equal(state.auditRows.length, 0);
 });
 
-test('UNIT/MOCK] an existing member can receive the approved Instructor plus Mentor combination', async () => {
+test('[UNIT/MOCK] an existing member can receive the approved Instructor plus Mentor combination', async () => {
   const { state, service } = createAssignmentHarness({
     existingTargetMembership: {
       status: 'active',
@@ -471,7 +471,7 @@ test('UNIT/MOCK] an existing member can receive the approved Instructor plus Men
   assert.equal(state.auditRows.length, 1);
 });
 
-test('UNIT/MOCK] an already active requested role returns 409 without a second audit or mutation', async () => {
+test('[UNIT/MOCK] an already active requested role returns 409 without a second audit or mutation', async () => {
   const { state, service } = createAssignmentHarness({
     existingTargetMembership: {
       status: 'active',
@@ -487,7 +487,7 @@ test('UNIT/MOCK] an already active requested role returns 409 without a second a
   assert.equal(state.commits, 0);
 });
 
-test('UNIT/MOCK] reactivating a revoked membership does not restore stale roles outside the new assignment', async () => {
+test('[UNIT/MOCK] reactivating a revoked membership does not restore stale roles outside the new assignment', async () => {
   const { state, service } = createAssignmentHarness({
     existingTargetMembership: {
       status: 'revoked',
@@ -511,7 +511,7 @@ test('UNIT/MOCK] reactivating a revoked membership does not restore stale roles 
   assert.equal(state.auditRows.length, 1);
 });
 
-test('UNIT/MOCK] self-assignment is denied with an audit after authorization recheck', async () => {
+test('[UNIT/MOCK] self-assignment is denied with an audit after authorization recheck', async () => {
   const { state, service } = createAssignmentHarness({ targetSelf: true });
   const selfPayload = { ...validPayload, email: 'admin@example.test' };
   await assert.rejects(
@@ -523,7 +523,7 @@ test('UNIT/MOCK] self-assignment is denied with an audit after authorization rec
   assert.equal(state.memberships.length, 1);
 });
 
-test('UNIT/MOCK] atomically revokes organization access while preserving account state', async () => {
+test('[UNIT/MOCK] atomically revokes organization access while preserving account state', async () => {
   const { state, service } = createAssignmentHarness({
     existingTargetMembership: { status: 'active', roles: [{ code: 'learner', status: 'active' }] },
   });
@@ -588,7 +588,7 @@ test('UNIT/MOCK] atomically revokes organization access while preserving account
   assert.ok(orgLock < userLock && userLock < membershipLock && membershipLock < roleLock && roleLock < auditInsert);
 });
 
-test('UNIT/MOCK] rejects self-revocation and duplicate revocation without partial side effects', async () => {
+test('[UNIT/MOCK] rejects self-revocation and duplicate revocation without partial side effects', async () => {
   const self = createAssignmentHarness({ existingTargetMembership: { status: 'active', roles: [{ code: 'org_admin', status: 'active' }] } });
   await assert.rejects(
     self.service.revokeMember({ authContext: { userId: 1, tokenVersion: '4' }, organizationPublicId: ORG_PUBLIC_ID, membershipId: '10', payload: { reason: 'Leaving.' } }),
@@ -611,7 +611,7 @@ test('UNIT/MOCK] rejects self-revocation and duplicate revocation without partia
   assert.equal(duplicate.state.shares[0].share_status, 'active');
 });
 
-test('UNIT/MOCK] masks cross-organization membership ids and rolls back when the audit insert fails', async () => {
+test('[UNIT/MOCK] masks cross-organization membership ids and rolls back when the audit insert fails', async () => {
   const crossOrg = createAssignmentHarness({ existingTargetMembership: { status: 'active', roles: [{ code: 'learner', status: 'active' }] } });
   crossOrg.state.memberships.find((row) => row.id === 20).organization_id = 4;
   await assert.rejects(
@@ -636,7 +636,7 @@ test('UNIT/MOCK] masks cross-organization membership ids and rolls back when the
   assert.equal(failedAudit.state.rollbacks, 1);
 });
 
-test('UNIT/MOCK] rejects non-Org-Admin actors before resolving a target membership', async () => {
+test('[UNIT/MOCK] rejects non-Org-Admin actors before resolving a target membership', async () => {
   const { state, service } = createAssignmentHarness({ actorRoles: ['instructor'], existingTargetMembership: { status: 'active', roles: [] } });
   await assert.rejects(
     service.revokeMember({ authContext: { userId: 1, tokenVersion: '4' }, organizationPublicId: ORG_PUBLIC_ID, membershipId: '20', payload: { reason: 'Denied.' } }),
@@ -646,7 +646,7 @@ test('UNIT/MOCK] rejects non-Org-Admin actors before resolving a target membersh
   assert.equal(state.memberships.find((row) => row.id === 20)?.status, 'active');
 });
 
-test('UNIT/MOCK] route factory fails closed unless both RL-7 limiters are supplied', () => {
+test('[UNIT/MOCK] route factory fails closed unless both RL-7 limiters are supplied', () => {
   const shared = {
     orgAssignmentService: {
       authorizeOrgAdminForDirectAssignment: async () => ({ organizationId: '1' }),
@@ -671,7 +671,7 @@ test('UNIT/MOCK] route factory fails closed unless both RL-7 limiters are suppli
   }
 });
 
-test('MOCK HTTP] route requires RL-7 middleware, authenticates, validates scope/body, and returns canonical success envelope', async (t) => {
+test('[MOCK HTTP] route requires RL-7 middleware, authenticates, validates scope/body, and returns canonical success envelope', async (t) => {
   const calls = [];
   const limiter = (name) => (_req, _res, next) => { calls.push(name); next(); };
   const router = createOrgAssignmentRouter({
@@ -767,7 +767,7 @@ test('MOCK HTTP] route requires RL-7 middleware, authenticates, validates scope/
   assert.deepEqual(calls, ['authenticate', 'update-roles-service']);
 });
 
-test('UNIT/MOCK] L3 coordinator rechecks after resource locking, retries only retry-safe 1213 twice, never retries 1205', async () => {
+test('[UNIT/MOCK] L3 coordinator rechecks after resource locking, retries only retry-safe 1213 twice, never retries 1205', async () => {
   let transactions = 0;
   let policyChecks = 0;
   const gateway = {
@@ -816,7 +816,7 @@ test('UNIT/MOCK] L3 coordinator rechecks after resource locking, retries only re
   assert.equal(transactions, 1);
 });
 
-test('UNIT/MOCK] coordinator does not retry a 1213 for non-retry-safe work', async () => {
+test('[UNIT/MOCK] coordinator does not retry a 1213 for non-retry-safe work', async () => {
   let transactions = 0;
   const coordinator = createAuthzTransactionCoordinator({
     dbGateway: {
@@ -842,7 +842,7 @@ test('UNIT/MOCK] coordinator does not retry a 1213 for non-retry-safe work', asy
   assert.equal(transactions, 1);
 });
 
-test('UNIT/MOCK] an org admin cannot remove another org admin', async () => {
+test('[UNIT/MOCK] an org admin cannot remove another org admin', async () => {
   const { service, state } = createAssignmentHarness({
     existingTargetMembership: { status: 'active', roles: [{ code: 'org_admin', status: 'active' }] },
   });

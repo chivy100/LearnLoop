@@ -32,7 +32,7 @@ function makeCsvImport({ sourceSlug, title, externalUrl, mapping }) {
   };
 }
 
-test('GATED MYSQL INTEGRATION] live import idempotency, 2-connection confirm concurrency, 1205 no-retry, and 1213 bounded retry', {
+test('[GATED MYSQL INTEGRATION] live import idempotency, 2-connection confirm concurrency, 1205 no-retry, and 1213 bounded retry', {
   skip: optedIn ? false : 'Requires explicit LEARNLOOP_MYSQL_INTEGRATION=1; default suite never connects to MySQL',
 }, async (t) => {
   assert.equal(process.env.LEARNLOOP_MYSQL_INTEGRATION_CONFIRM, 'learnloop_test', 'explicit test-schema confirmation is required');

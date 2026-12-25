@@ -88,7 +88,7 @@ function profileArgs(...args) {
   return ['--profile', G5_PROFILE_ID, ...args];
 }
 
-test('PURE UNIT] migration CLI requires explicit allowed target and exact apply confirmation', () => {
+test('[PURE UNIT] migration CLI requires explicit allowed target and exact apply confirmation', () => {
   assert.equal(parseMigrationArguments(['--help']).help, true);
   assert.throws(() => parseMigrationArguments([]), (error) => error.code === 'MIGRATION_TARGET_REQUIRED');
   assert.throws(() => parseMigrationArguments(['--database', 'demo_express']), (error) => error.code === 'MIGRATION_TARGET_FORBIDDEN');
@@ -125,7 +125,7 @@ test('PURE UNIT] migration CLI requires explicit allowed target and exact apply 
   );
 });
 
-test('PURE UNIT] migration environment requires local endpoint, matching environment and dedicated account', () => {
+test('[PURE UNIT] migration environment requires local endpoint, matching environment and dedicated account', () => {
   const config = validateMigrationEnvironment(validEnv(), 'learnloop_test');
   assert.equal(config.MYSQL_USER, 'learnloop_migrator');
   assert.equal(config.MYSQL_DATABASE, 'learnloop_test');
@@ -156,7 +156,7 @@ test('PURE UNIT] migration environment requires local endpoint, matching environ
   );
 });
 
-test('PURE UNIT] privilege requirements cover migration DDL and ledger access without DROP or broad DML', async () => {
+test('[PURE UNIT] privilege requirements cover migration DDL and ledger access without DROP or broad DML', async () => {
   const plan = await loadMigrationPlan(MIGRATIONS_DIR);
   const registry = await loadMigrationProfileRegistry(MIGRATIONS_DIR);
   const { migrations } = resolveMigrationProfile(registry, G5_PROFILE_ID, plan).plan;
@@ -204,7 +204,7 @@ test('PURE UNIT] privilege requirements cover migration DDL and ledger access wi
   );
 });
 
-test('PURE UNIT] plan output is offline and does not claim ledger status', async () => {
+test('[PURE UNIT] plan output is offline and does not claim ledger status', async () => {
   const plan = await loadMigrationPlan(MIGRATIONS_DIR);
   const profiles = await loadMigrationProfileRegistry(MIGRATIONS_DIR);
   const profileResult = resolveMigrationProfile(profiles, G5_PROFILE_ID, plan);
@@ -218,7 +218,7 @@ test('PURE UNIT] plan output is offline and does not claim ledger status', async
   assert.match(output, /NOT_SELECTED_FOR_V1 003_conditional_reference_catalogs/);
 });
 
-test('CLI MOCK] default plan mode never creates a gateway or reads environment credentials', async () => {
+test('[CLI MOCK] default plan mode never creates a gateway or reads environment credentials', async () => {
   const stdout = captureStream();
   const stderr = captureStream();
   let gatewayCalls = 0;
@@ -235,7 +235,7 @@ test('CLI MOCK] default plan mode never creates a gateway or reads environment c
   assert.match(stdout.value, /no database connection opened/);
 });
 
-test('CLI MOCK] pending or unknown profile cannot reach gateway; unexpected selection flags fail closed', async () => {
+test('[CLI MOCK] pending or unknown profile cannot reach gateway; unexpected selection flags fail closed', async () => {
   let gatewayCalls = 0;
   const pendingStdout = captureStream();
   const pendingStderr = captureStream();
@@ -276,7 +276,7 @@ test('CLI MOCK] pending or unknown profile cannot reach gateway; unexpected sele
   assert.equal(gatewayCalls, 0);
 });
 
-test('PURE UNIT] profile checksum, manifest drift, dependency closure and order fail closed', async () => {
+test('[PURE UNIT] profile checksum, manifest drift, dependency closure and order fail closed', async () => {
   const plan = await loadMigrationPlan(MIGRATIONS_DIR);
   const pendingRegistry = structuredClone(await loadMigrationProfileRegistry(MIGRATIONS_DIR));
   assert.throws(
@@ -341,7 +341,7 @@ test('PURE UNIT] profile checksum, manifest drift, dependency closure and order 
   );
 });
 
-test('CLI MOCK] actual database and account identity are verified before the migration runner is entered', async () => {
+test('[CLI MOCK] actual database and account identity are verified before the migration runner is entered', async () => {
   const plan = await loadMigrationPlan(MIGRATIONS_DIR);
   const profiles = await approvedProfileRegistry(plan);
   const selectedProfile = resolveMigrationProfile(profiles, G5_PROFILE_ID, plan);
@@ -389,7 +389,7 @@ test('CLI MOCK] actual database and account identity are verified before the mig
   assert.match(stdout.value, /Already applied and checksum-verified/);
 });
 
-test('CLI MOCK] wrong connected identity and missing grants fail before runner or DDL', async () => {
+test('[CLI MOCK] wrong connected identity and missing grants fail before runner or DDL', async () => {
   const plan = await loadMigrationPlan(MIGRATIONS_DIR);
   const profiles = await approvedProfileRegistry(plan);
   const selectedProfile = resolveMigrationProfile(profiles, G5_PROFILE_ID, plan);
@@ -445,7 +445,7 @@ test('CLI MOCK] wrong connected identity and missing grants fail before runner o
   }
 });
 
-test('CLI MOCK] TLS construction failure is sanitized and never enters migration execution', async () => {
+test('[CLI MOCK] TLS construction failure is sanitized and never enters migration execution', async () => {
   const plan = await loadMigrationPlan(MIGRATIONS_DIR);
   const profiles = await approvedProfileRegistry(plan);
   const stdout = captureStream();
@@ -468,7 +468,7 @@ test('CLI MOCK] TLS construction failure is sanitized and never enters migration
   assert.match(stderr.value, /MIGRATION_PREFLIGHT_FAILED/);
 });
 
-test('CLI MOCK] blocked or drifted plan fails before gateway; apply failures expose no raw SQL or driver error', async () => {
+test('[CLI MOCK] blocked or drifted plan fails before gateway; apply failures expose no raw SQL or driver error', async () => {
   const realPlan = await loadMigrationPlan(MIGRATIONS_DIR);
   const profiles = await approvedProfileRegistry(realPlan);
   const selectedProfile = resolveMigrationProfile(profiles, G5_PROFILE_ID, realPlan);
@@ -540,7 +540,7 @@ test('CLI MOCK] blocked or drifted plan fails before gateway; apply failures exp
   assert.doesNotMatch(failureOutput.value, /INSERT password|driver details|secret|secret_token_value/);
 });
 
-test('PURE UNIT] migration env rejects whitespace/case migrator alias in MYSQL_USER and missing/placeholder TLS vars', () => {
+test('[PURE UNIT] migration env rejects whitespace/case migrator alias in MYSQL_USER and missing/placeholder TLS vars', () => {
   for (const badAppUser of ['learnloop_migrator', ' learnloop_migrator ', 'LEARNLOOP_MIGRATOR']) {
     assert.throws(
       () => validateMigrationEnvironment(validEnv({ MYSQL_USER: badAppUser }), 'learnloop_test'),
@@ -561,7 +561,7 @@ test('PURE UNIT] migration env rejects whitespace/case migrator alias in MYSQL_U
   }
 });
 
-test('PURE UNIT] port 3308 is accepted only for the declared isolated UAT instance on learnloop_dev', () => {
+test('[PURE UNIT] port 3308 is accepted only for the declared isolated UAT instance on learnloop_dev', () => {
   const dev = { NODE_ENV: 'development', APP_ENV: 'development', MYSQL_DATABASE: 'learnloop_dev', MYSQL_PORT: '3308' };
   const refused = (error) => error.code === 'MIGRATION_ENDPOINT_NOT_ALLOWED';
   assert.equal(validateMigrationEnvironment(validEnv({ ...dev, LEARNLOOP_UAT: '1' }), 'learnloop_dev').MYSQL_PORT, 3308);
@@ -570,7 +570,7 @@ test('PURE UNIT] port 3308 is accepted only for the declared isolated UAT instan
   assert.throws(() => validateMigrationEnvironment(validEnv({ MYSQL_PORT: '3308', LEARNLOOP_UAT: '1' }), 'learnloop_test'), refused);
 });
 
-test('PURE UNIT] another port needs the pinned identity of a locally created server and never reaches UAT', () => {
+test('[PURE UNIT] another port needs the pinned identity of a locally created server and never reaches UAT', () => {
   const dev = { NODE_ENV: 'development', APP_ENV: 'development', MYSQL_DATABASE: 'learnloop_dev' };
   const uuid = '0f7a9c1e-1111-2222-3333-444455556666';
   const env = (extra) => validEnv({ ...dev, ...extra });

@@ -194,7 +194,7 @@ async function startMockMysqlTlsServer({ certPem, keyPem, t }) {
   };
 }
 
-test('PURE UNIT] createMysqlTlsConnectionOptions enforces TLSv1.2+, trims caPath, rejects private keys, non-CA, IP, and placeholders', {
+test('[PURE UNIT] createMysqlTlsConnectionOptions enforces TLSv1.2+, trims caPath, rejects private keys, non-CA, IP, and placeholders', {
   skip: openssl ? false : 'openssl binary unavailable',
 }, () => {
   const good = generateCertSet(path.join(tmpDir, 'opts-good'), {
@@ -245,7 +245,7 @@ test('PURE UNIT] createMysqlTlsConnectionOptions enforces TLSv1.2+, trims caPath
   }
 });
 
-test('PURE UNIT] parseEnv fails closed when MYSQL_SSL_CA or MYSQL_TLS_SERVER_NAME are missing or IP', () => {
+test('[PURE UNIT] parseEnv fails closed when MYSQL_SSL_CA or MYSQL_TLS_SERVER_NAME are missing or IP', () => {
   const baseEnv = {
     NODE_ENV: 'test',
     APP_ENV: 'test',
@@ -268,7 +268,7 @@ test('PURE UNIT] parseEnv fails closed when MYSQL_SSL_CA or MYSQL_TLS_SERVER_NAM
   assert.throws(() => parseEnv({ ...baseEnv, MYSQL_TLS_SERVER_NAME: '127.0.0.1' }), /DNS SAN name/);
 });
 
-test('LIVE LOOPBACK TLS] mysql2@3.26.7 enforces strict CA chain and DNS SAN verifyIdentity during STARTTLS', {
+test('[LIVE LOOPBACK TLS] mysql2@3.26.7 enforces strict CA chain and DNS SAN verifyIdentity during STARTTLS', {
   skip: openssl ? false : 'openssl binary unavailable',
 }, async (t) => {
   const validSet = generateCertSet(path.join(tmpDir, 'hs-valid'), {

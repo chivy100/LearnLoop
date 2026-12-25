@@ -9,7 +9,7 @@ import { createAuditWriter } from '../../src/modules/trust-governance/audit-writ
 
 const optedIn = process.env.LEARNLOOP_MYSQL_INTEGRATION === '1';
 
-test('GATED MYSQL INTEGRATION] proposal approval separates author, beneficiary and reviewers', {
+test('[GATED MYSQL INTEGRATION] proposal approval separates author, beneficiary and reviewers', {
   timeout: 60_000,
   skip: optedIn ? false : 'Requires explicit LEARNLOOP_MYSQL_INTEGRATION=1; default suite never connects to MySQL',
 }, async (t) => {

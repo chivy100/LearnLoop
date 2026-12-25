@@ -77,7 +77,7 @@ const uc01Fetch = (answers, seen = []) => async (_url, init) => {
 };
 const MATCH = Object.freeze({ isIT: true, role: 'Software Engineer', sameWork: true });
 
-test('P3] taxonomy-suggestion AI local adapter assembles each outcome from closed questions and de-duplicates role names', async () => {
+test('taxonomy-suggestion AI local adapter assembles each outcome from closed questions and de-duplicates role names', async () => {
   const catalog = [...CATALOG, { id: 6, code: 'software-engineer', name: 'Software Engineer', kind: 'ROLE', itDomain: 'software_engineering' }];
   const run = async (answers, seen) => {
     const gateway = createAiUc01Gateway({
@@ -117,7 +117,7 @@ test('P3] taxonomy-suggestion AI local adapter assembles each outcome from close
   }
 });
 
-test('P3] parseEnv supports local_ollama loopback config, marks params provisional, and blocks local_ollama in test env', () => {
+test('parseEnv supports local_ollama loopback config, marks params provisional, and blocks local_ollama in test env', () => {
   const cfg = parseEnv(validDevEnv());
   assert.equal(cfg.AI_PROVIDER_MODE, 'local_ollama');
   assert.equal(cfg.AI_LOCAL_BASE_URL, 'http://127.0.0.1:11434');
@@ -133,7 +133,7 @@ test('P3] parseEnv supports local_ollama loopback config, marks params provision
   assert.throws(() => parseEnv(validDevEnv({ AI_QUEUE_MAX_WAITING: '99' })), /AI_QUEUE_MAX_WAITING/);
 });
 
-test('P3] grounded deterministic taxonomy-suggestion AI adapter maps unambiguous synonyms and rejects ambiguous/unknown terms', async () => {
+test('grounded deterministic taxonomy-suggestion AI adapter maps unambiguous synonyms and rejects ambiguous/unknown terms', async () => {
   const adapter = createGroundedDeterministicAiUc01Adapter();
   const hit = await adapter.generate({ terms: ['SWE', 'React.js'], canonicalCatalog: CATALOG });
   assert.equal(hit.output.items.length, 2);
@@ -145,7 +145,7 @@ test('P3] grounded deterministic taxonomy-suggestion AI adapter maps unambiguous
   assert.equal(await adapter.generate({ terms: ['Quantum Pastry Chef'], canonicalCatalog: CATALOG }), null);
 });
 
-test('P3] taxonomy-suggestion AI local_ollama adapter succeeds with telemetry, rejects hallucinated IDs, and falls back without faking success', async () => {
+test('taxonomy-suggestion AI local_ollama adapter succeeds with telemetry, rejects hallucinated IDs, and falls back without faking success', async () => {
   const logs = [];
   const invocationLogger = {
     async record(entry, telemetry) {
@@ -207,7 +207,7 @@ test('P3] taxonomy-suggestion AI local_ollama adapter succeeds with telemetry, r
   assert.equal(logs[2].entry.status, 'fallback_deterministic');
 });
 
-test('P3] report-interpretation AI rejects ungrounded prose numbers, preserves deterministic report on fallback, and emits meta.ai', async () => {
+test('report-interpretation AI rejects ungrounded prose numbers, preserves deterministic report on fallback, and emits meta.ai', async () => {
   const logs = [];
   const snapshot = {
     reportPeriod: '2026-01-01–2026-01-31',
@@ -275,7 +275,7 @@ test('P3] report-interpretation AI rejects ungrounded prose numbers, preserves d
   assert.equal(logs[1].e.status, 'validation_failed');
 });
 
-test('P3] HTTP endpoints emit meta.ai and enforce provisional AI rate limits (429 RATE_LIMIT_EXCEEDED)', async (t) => {
+test('HTTP endpoints emit meta.ai and enforce provisional AI rate limits (429 RATE_LIMIT_EXCEEDED)', async (t) => {
   const aiLimiters = createAiRateLimiters({
     limitsOverride: { marketInterpretIpLimit: 1, taxonomySuggestIpLimit: 1, taxonomySuggestActorLimit: 1 },
   });
@@ -374,7 +374,7 @@ test('P3] HTTP endpoints emit meta.ai and enforce provisional AI rate limits (42
   assert.equal((await r2Limited.json()).error.code, 'RATE_LIMIT_EXCEEDED');
 });
 
-test('P3 remediation] report-interpretation AI blocks locale, negative, scientific, fullwidth, date-leak, and false synthetic-warning bypasses, and reports honest fallback provider', async () => {
+test('report-interpretation AI blocks locale, negative, scientific, fullwidth, date-leak, and false synthetic-warning bypasses, and reports honest fallback provider', async () => {
   const realSnapshot = {
     reportPeriod: '2026-01-01–2026-01-31',
     geography: 'vn_eligible_remote',
@@ -427,7 +427,7 @@ test('P3 remediation] report-interpretation AI blocks locale, negative, scientif
   }
 });
 
-test('P3 remediation] taxonomy-suggestion AI rejects empty/oversized rationale and proposedName and logs AI_BUSY/TIMEOUT accurately', async () => {
+test('taxonomy-suggestion AI rejects empty/oversized rationale and proposedName and logs AI_BUSY/TIMEOUT accurately', async () => {
   const logs = [];
   const invocationLogger = { async record(e, t) { logs.push({ e, t }); } };
 
@@ -484,7 +484,7 @@ test('P3 remediation] taxonomy-suggestion AI rejects empty/oversized rationale a
   assert.equal(rClosed.status, 'MANUAL_REVIEW_REQUIRED');
 });
 
-test('P3 remediation] X-Forwarded-For cannot bypass AI rate limiter when TRUST_PROXY=false', async (t) => {
+test('X-Forwarded-For cannot bypass AI rate limiter when TRUST_PROXY=false', async (t) => {
   const aiLimiters = createAiRateLimiters({ limitsOverride: { marketInterpretIpLimit: 1 } });
   t.after(() => aiLimiters.shutdown());
   const report = {
@@ -519,7 +519,7 @@ test('P3 remediation] X-Forwarded-For cannot bypass AI rate limiter when TRUST_P
   assert.equal(second.status, 429);
 });
 
-test('P3 residual] avoids double percent in fallback, rejects Unicode minus, and avoids double withPlatformAdmin TX', async () => {
+test('avoids double percent in fallback, rejects Unicode minus, and avoids double withPlatformAdmin TX', async () => {
   const realSnapshot = {
     reportPeriod: '2026-01-01–2026-01-31',
     geography: 'vn_eligible_remote',
@@ -614,7 +614,7 @@ test('P3 residual] avoids double percent in fallback, rejects Unicode minus, and
   assert.equal(unconfiguredTxCount, 1);
 });
 
-test('P3 residual] getAiReadiness reports unavailable for disabled and live_api_blocked modes', async () => {
+test('getAiReadiness reports unavailable for disabled and live_api_blocked modes', async () => {
   const disabledConfig = parseEnv(validDevEnv({ AI_PROVIDER_MODE: 'disabled' }));
   const disabledRuntime = createOrgAssignmentRuntime({ config: disabledConfig });
   try {
@@ -632,7 +632,7 @@ test('P3 residual] getAiReadiness reports unavailable for disabled and live_api_
   }
 });
 
-test('P3 residual] registerPreBodyMiddleware enforces AI IP limiter once per request before express.json', async (t) => {
+test('registerPreBodyMiddleware enforces AI IP limiter once per request before express.json', async (t) => {
   const cfg = parseEnv(validDevEnv({ AI_PROVIDER_MODE: 'disabled' }));
   const runtime = createOrgAssignmentRuntime({ config: cfg });
   const app = createFoundationApp({
@@ -672,7 +672,7 @@ test('P3 residual] registerPreBodyMiddleware enforces AI IP limiter once per req
   }
 });
 
-test('P3] low-RAM AI_BUSY guard pauses inference and falls back cleanly for both taxonomy-suggestion AI and report-interpretation AI', async () => {
+test('low-RAM AI_BUSY guard pauses inference and falls back cleanly for both taxonomy-suggestion AI and report-interpretation AI', async () => {
   const logs = [];
   const invocationLogger = { async record(entry, telemetry) { logs.push({ entry, telemetry }); } };
   let fetchCalled = false;
@@ -721,7 +721,7 @@ test('P3] low-RAM AI_BUSY guard pauses inference and falls back cleanly for both
   assert.equal(fetchCalled, false);
 });
 
-test('P3 closeout] HTTP API returns 200 deterministic fallback on low-RAM AI_BUSY & timeout, and /readyz stays 200 when AI is disabled', async (t) => {
+test('HTTP API returns 200 deterministic fallback on low-RAM AI_BUSY & timeout, and /readyz stays 200 when AI is disabled', async (t) => {
   const logs = [];
   const invocationLogger = { async record(entry, telemetry) { logs.push({ entry, telemetry }); } };
   const smallUnknownReport = {

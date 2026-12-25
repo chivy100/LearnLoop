@@ -10,7 +10,7 @@ import { MAX_ENTRIES_PER_ACTOR, MAX_ENTRIES_PER_SCOPE, createQueryLedger } from 
 const optedIn = process.env.LEARNLOOP_MYSQL_INTEGRATION === '1';
 const secret = 'test-only-ledger-secret-0123456789-abcdef';
 
-test('GATED MYSQL INTEGRATION] aggregate report ledger', {
+test('[GATED MYSQL INTEGRATION] aggregate report ledger', {
   skip: optedIn ? false : 'Requires explicit LEARNLOOP_MYSQL_INTEGRATION=1; default suite never connects to MySQL',
 }, async (t) => {
   assert.equal(process.env.LEARNLOOP_MYSQL_INTEGRATION_CONFIRM, 'learnloop_test');

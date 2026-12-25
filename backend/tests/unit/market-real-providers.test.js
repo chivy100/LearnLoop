@@ -19,7 +19,7 @@ import {
   summarizeCrossSourceDuplicates,
 } from '../../src/modules/market/providers/market-sync.service.js';
 
-test('PURE UNIT] provider-contract strips HTML, preserves sourcePublishedAt vs collectedAt, and never fabricates missing salary', () => {
+test('[PURE UNIT] provider-contract strips HTML, preserves sourcePublishedAt vs collectedAt, and never fabricates missing salary', () => {
   assert.equal(stripHtmlToSummary('<p>Hello <strong>World</strong> &amp; Dev</p>'), 'Hello World & Dev');
   assert.equal(parseSourceTimestamp('2026-12-18T17:17:18'), '2026-12-18T17:17:18.000Z');
   assert.equal(parseSourceTimestamp(1798012835), new Date(1798012835 * 1000).toISOString());
@@ -46,7 +46,7 @@ test('PURE UNIT] provider-contract strips HTML, preserves sourcePublishedAt vs c
   assert.equal(stripHtmlToSummary('One&amp;nbsp;two &amp;amp; three'), 'One two & three');
 });
 
-test('PURE UNIT] fetchJsonWithRetry rejects non-HTTPS and retries bounded 429/5xx respecting Retry-After', async () => {
+test('[PURE UNIT] fetchJsonWithRetry rejects non-HTTPS and retries bounded 429/5xx respecting Retry-After', async () => {
   await assert.rejects(() => fetchJsonWithRetry('http://example.com/api'), /must use HTTPS/);
 
   let calls = 0;
@@ -67,7 +67,7 @@ test('PURE UNIT] fetchJsonWithRetry rejects non-HTTPS and retries bounded 429/5x
   assert.deepEqual(res.payload, { ok: true });
 });
 
-test('PURE UNIT] all 5 verified adapters normalize payloads with explicit provenance and zero fake defaults', () => {
+test('[PURE UNIT] all 5 verified adapters normalize payloads with explicit provenance and zero fake defaults', () => {
   const collectedAt = '2026-12-23T08:00:00.000Z';
 
   const remotive = normalizeRemotiveJobs({
@@ -137,7 +137,7 @@ test('PURE UNIT] all 5 verified adapters normalize payloads with explicit proven
   assert.equal(wb.indicators[0].value, 1.523);
 });
 
-test('PURE UNIT] cross-source deduplication preserves provenance and partial provider failure never mixes synthetic data', async () => {
+test('[PURE UNIT] cross-source deduplication preserves provenance and partial provider failure never mixes synthetic data', async () => {
   const fp = computeDedupFingerprint({ companyName: 'Acme Corp', title: 'Backend Engineer', locationLabel: 'Remote' });
   const dedup = summarizeCrossSourceDuplicates([
     { sourceKey: 'remotive-remote-jobs', dedupFingerprint: fp },
@@ -193,7 +193,7 @@ test('PURE UNIT] cross-source deduplication preserves provenance and partial pro
 });
 
 // Titles and categories taken from live Remotive, Arbeitnow and Jobicy responses (2026-12-24).
-test('PURE UNIT] IT scope follows the source category first and explicit IT titles otherwise', () => {
+test('[PURE UNIT] IT scope follows the source category first and explicit IT titles otherwise', () => {
   const inScope = [
     ['Senior DevOps Engineer (f/m/d)', ['Ground Systems']],
     ['Computer Radar Software Engineer for Drone Systems (m/w/d)', ['Engineering']],
@@ -231,7 +231,7 @@ test('PURE UNIT] IT scope follows the source category first and explicit IT titl
   for (const [title, categories] of outOfScope) assert.equal(classifyItRole(title, categories).isItRole, false, title);
 });
 
-test('PURE UNIT] short feed fields are entity-decoded and rejected postings are reported', async () => {
+test('[PURE UNIT] short feed fields are entity-decoded and rejected postings are reported', async () => {
   const jobs = [
     { id: 1, jobTitle: 'Backend Developer &amp; DevOps&hellip;', companyName: 'Smith &amp; Co', jobGeo: 'APAC &#8211; Remote', jobIndustry: ['Software Engineering'], url: 'https://jobicy.com/jobs/1' },
     { id: 2, jobTitle: 'Account Executive', companyName: 'Corp', jobIndustry: ['Sales'], url: 'https://jobicy.com/jobs/2' },

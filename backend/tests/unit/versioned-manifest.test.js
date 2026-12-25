@@ -103,7 +103,7 @@ function runApprovedG6(directory, dbGateway) {
   });
 }
 
-test('PURE UNIT] G5 keeps its exact legacy manifest and approval fingerprint while G6@9 selects only 010–023 and records its approval', async () => {
+test('[PURE UNIT] G5 keeps its exact legacy manifest and approval fingerprint while G6@9 selects only 010–023 and records its approval', async () => {
   const registry = await loadMigrationProfileRegistry(MIGRATIONS_DIR);
   const g5Plan = await loadMigrationPlan(MIGRATIONS_DIR, { manifestFile: 'manifest.json' });
   const g6Plan = await loadMigrationPlan(MIGRATIONS_DIR, { manifestFile: 'manifest.g6-domain.json' });
@@ -133,7 +133,7 @@ test('PURE UNIT] G5 keeps its exact legacy manifest and approval fingerprint whi
   assert.equal(g6.profile.baseProfile.profileSha256, G5_PROFILE_SHA256);
 });
 
-test('PURE UNIT] manifest selection is allowlisted and never falls back when G6 manifest is absent', async (t) => {
+test('[PURE UNIT] manifest selection is allowlisted and never falls back when G6 manifest is absent', async (t) => {
   const registry = await loadMigrationProfileRegistry(MIGRATIONS_DIR);
   const invalidRegistry = structuredClone(registry);
   invalidRegistry.profiles.find((profile) => profile.id === 'g6-domain').sourceManifest = '../manifest.json';
@@ -146,7 +146,7 @@ test('PURE UNIT] manifest selection is allowlisted and never falls back when G6 
   await assert.rejects(() => loadMigrationPlan(directory, { manifestFile: 'manifest.g6-domain.json' }), (error) => error.code === 'MIGRATION_MANIFEST_INVALID');
 });
 
-test('PURE UNIT] G6 source hash, checksum, duplicate IDs/paths, and missing files fail closed', async (t) => {
+test('[PURE UNIT] G6 source hash, checksum, duplicate IDs/paths, and missing files fail closed', async (t) => {
   const registry = await loadMigrationProfileRegistry(MIGRATIONS_DIR);
   const g5Plan = await loadMigrationPlan(MIGRATIONS_DIR, { manifestFile: 'manifest.json' });
   const g6Plan = await loadMigrationPlan(MIGRATIONS_DIR, { manifestFile: 'manifest.g6-domain.json' });
@@ -190,7 +190,7 @@ test('PURE UNIT] G6 source hash, checksum, duplicate IDs/paths, and missing file
   }), (error) => error.code === 'MIGRATION_MANIFEST_HASH_MISMATCH');
 });
 
-test('IN-MEMORY MOCK] G6 runner requires the complete G5 ledger before any incremental DDL', async (t) => {
+test('[IN-MEMORY MOCK] G6 runner requires the complete G5 ledger before any incremental DDL', async (t) => {
   const { directory } = await createApprovedG6Fixture(t);
   const { dbGateway, executedSql, calls } = createLedgerGateway({ rows: [] });
   await assert.rejects(() => runMigrations({
@@ -205,7 +205,7 @@ test('IN-MEMORY MOCK] G6 runner requires the complete G5 ledger before any incre
   assert.equal(calls.release, 1);
 });
 
-test('IN-MEMORY MOCK] G6 rejects duplicate ledger versions before DDL and releases lock', async (t) => {
+test('[IN-MEMORY MOCK] G6 rejects duplicate ledger versions before DDL and releases lock', async (t) => {
   const { directory, baselineRows } = await createApprovedG6Fixture(t);
   for (const duplicate of [
     { ...baselineRows[0] },
@@ -219,7 +219,7 @@ test('IN-MEMORY MOCK] G6 rejects duplicate ledger versions before DDL and releas
   }
 });
 
-test('IN-MEMORY MOCK] G6 rejects wrong baseline checksum and invalid status before DDL and releases lock', async (t) => {
+test('[IN-MEMORY MOCK] G6 rejects wrong baseline checksum and invalid status before DDL and releases lock', async (t) => {
   const { directory, baselineRows } = await createApprovedG6Fixture(t);
   for (const [index, replacement, expectedCode] of [
     [2, { checksum_sha256: '0'.repeat(64) }, 'MIGRATION_CHECKSUM_MISMATCH'],
@@ -233,7 +233,7 @@ test('IN-MEMORY MOCK] G6 rejects wrong baseline checksum and invalid status befo
   }
 });
 
-test('IN-MEMORY MOCK] G6 propagates ledger query failures and releases lock without DDL', async (t) => {
+test('[IN-MEMORY MOCK] G6 propagates ledger query failures and releases lock without DDL', async (t) => {
   const { directory } = await createApprovedG6Fixture(t);
   const queryError = new Error('synthetic ledger query failure');
   const { dbGateway, executedSql, calls } = createLedgerGateway({ queryError });
@@ -242,7 +242,7 @@ test('IN-MEMORY MOCK] G6 propagates ledger query failures and releases lock with
   assert.equal(calls.release, 1);
 });
 
-test('IN-MEMORY MOCK] complete valid G5 baseline executes only G6 migrations 010–023 in order', async (t) => {
+test('[IN-MEMORY MOCK] complete valid G5 baseline executes only G6 migrations 010–023 in order', async (t) => {
   const { directory, baselineRows } = await createApprovedG6Fixture(t);
   assert.deepEqual(baselineRows.map((row) => row.version), G5_MIGRATION_IDS);
   const { dbGateway, executedSql, calls } = createLedgerGateway({ rows: baselineRows });
@@ -257,7 +257,7 @@ test('IN-MEMORY MOCK] complete valid G5 baseline executes only G6 migrations 010
   assert.equal(calls.release, 1);
 });
 
-test('IN-MEMORY MOCK] unusable G6 ledger results fail closed before DDL and release lock', async (t) => {
+test('[IN-MEMORY MOCK] unusable G6 ledger results fail closed before DDL and release lock', async (t) => {
   const { directory, baselineRows } = await createApprovedG6Fixture(t);
   const invalidResults = [
     null,
@@ -275,7 +275,7 @@ test('IN-MEMORY MOCK] unusable G6 ledger results fail closed before DDL and rele
   }
 });
 
-test('IN-MEMORY MOCK] unapproved G6 profile is rejected before database gateway or ledger access', async (t) => {
+test('[IN-MEMORY MOCK] unapproved G6 profile is rejected before database gateway or ledger access', async (t) => {
   const directory = await copyMigrations(t);
   const profilePath = path.join(directory, 'profiles.json');
   const registry = JSON.parse(await fs.readFile(profilePath, 'utf8'));
@@ -296,7 +296,7 @@ test('IN-MEMORY MOCK] unapproved G6 profile is rejected before database gateway 
   assert.equal(gatewayCalls, 0);
 });
 
-test('WINDOWS FILESYSTEM] external directory junction is rejected before reading migration content', async (t) => {
+test('[WINDOWS FILESYSTEM] external directory junction is rejected before reading migration content', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'll-migration-junction-'));
   const externalDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'll-outside-junction-'));
   t.after(async () => {
@@ -320,7 +320,7 @@ test('WINDOWS FILESYSTEM] external directory junction is rejected before reading
   assert.equal(await fs.readFile(externalSql, 'utf8'), sentinel);
 });
 
-test('PURE UNIT] G6@9 manifest and profile hashes are reproducible without changing the legacy manifest', async () => {
+test('[PURE UNIT] G6@9 manifest and profile hashes are reproducible without changing the legacy manifest', async () => {
   const manifestBytes = await fs.readFile(path.join(MIGRATIONS_DIR, 'manifest.g6-domain.json'));
   const manifestHash = createHash('sha256').update(manifestBytes).digest('hex');
   const registry = await loadMigrationProfileRegistry(MIGRATIONS_DIR);

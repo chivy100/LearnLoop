@@ -40,7 +40,7 @@ function coordinatorFor({ queueRows = [], senderRows = [] } = {}) {
   };
 }
 
-test('UNIT/MOCK] Handler queue DTO is allowlisted and only queries the requested Org', async () => {
+test('[UNIT/MOCK] Handler queue DTO is allowlisted and only queries the requested Org', async () => {
   const coordinator = coordinatorFor({ queueRows: [{
     caseRef: REF, status: 'received', topic: 'Help', body: 'Please explain this topic.',
     displayPeriodBucket: '2026-12', audienceScope: 'anonymous_mode', sender_id: 77,
@@ -54,7 +54,7 @@ test('UNIT/MOCK] Handler queue DTO is allowlisted and only queries the requested
   assert.deepEqual(coordinator.statements.at(-1).params, [20, 0, 9, 9, 26]);
 });
 
-test('UNIT/MOCK] Sender list uses restricted linkage only for the authenticated sender and returns no linkage fields', async () => {
+test('[UNIT/MOCK] Sender list uses restricted linkage only for the authenticated sender and returns no linkage fields', async () => {
   const coordinator = coordinatorFor({ senderRows: [{ id: 22, caseRef: REF, status: 'received', topic: 'Help', body: 'Please explain this topic.', submittedAt: '2026-12-20T12:00:00.000Z', rating: null }] });
   const service = createSenderFeedbackCaseService({ coordinator, senderRef: createSenderRefFactory('k'.repeat(43)) });
   const result = await service.list({ authContext: { userId: 9, tokenVersion: '1' } });
@@ -66,7 +66,7 @@ test('UNIT/MOCK] Sender list uses restricted linkage only for the authenticated 
   assert.equal(coordinator.statements.some((entry) => entry.sql.includes('feedback_restricted_linkages')), false);
 });
 
-test('UNIT/MOCK] Case transition writes status and history together and rejects an out-of-order transition', async () => {
+test('[UNIT/MOCK] Case transition writes status and history together and rejects an out-of-order transition', async () => {
   const statements = [];
   let status = 'received';
   const coordinator = { async runAuthorizedTransaction(options) {
@@ -83,7 +83,7 @@ test('UNIT/MOCK] Case transition writes status and history together and rejects 
   assert.match(statements[1].sql, /^INSERT INTO case_status_history/u);
 });
 
-test('UNIT/MOCK] Reject and close cannot proceed without a reason; cross-handler assignment is hidden', async () => {
+test('[UNIT/MOCK] Reject and close cannot proceed without a reason; cross-handler assignment is hidden', async () => {
   let calls = 0;
   const coordinator = { async runAuthorizedTransaction(options) {
     calls += 1;
@@ -98,7 +98,7 @@ test('UNIT/MOCK] Reject and close cannot proceed without a reason; cross-handler
   assert.equal(calls, 1);
 });
 
-test('MOCK HTTP] Queue and sender routes are registered, authenticated, and return pagination without identity fields', async (t) => {
+test('[MOCK HTTP] Queue and sender routes are registered, authenticated, and return pagination without identity fields', async (t) => {
   const app = express();
   app.use('/api/v1', createSupportCasesRouter({
     handlerService: {

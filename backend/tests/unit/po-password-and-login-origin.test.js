@@ -27,7 +27,7 @@ import {
   verifyPasswordHash,
 } from '../../src/modules/identity/password.service.js';
 
-test('PURE UNIT] Password Policy enforces 15..128 Unicode code points, NFC normalization, spaces preserved, control char rejection, and exact blocklists', () => {
+test('[PURE UNIT] Password Policy enforces 15..128 Unicode code points, NFC normalization, spaces preserved, control char rejection, and exact blocklists', () => {
   assert.equal(PASSWORD_POLICY_RULES.minCodePoints, 15);
   assert.equal(PASSWORD_POLICY_RULES.maxCodePoints, 128);
   assert.equal(PASSWORD_POLICY_RULES.normalizationForm, 'NFC');
@@ -237,7 +237,7 @@ test('PURE UNIT] Password Policy enforces 15..128 Unicode code points, NFC norma
   assert.throws(() => validateLoginPasswordInput('z'.repeat(129)), (e) => e.code === 'VALIDATION_ERROR');
 });
 
-test('RUNTIME CRYPTO / ARGON2ID] Password service enforces Argon2id m=19456 t=2 p=1, random salt, NFC/whitespace exact verify, rehash detection, and zero secret logging', async () => {
+test('[RUNTIME CRYPTO / ARGON2ID] Password service enforces Argon2id m=19456 t=2 p=1, random salt, NFC/whitespace exact verify, rehash detection, and zero secret logging', async () => {
   assert.equal(ARGON2ID_OPTIONS.memoryCost, 19456);
   assert.equal(ARGON2ID_OPTIONS.timeCost, 2);
   assert.equal(ARGON2ID_OPTIONS.parallelism, 1);
@@ -288,7 +288,7 @@ test('RUNTIME CRYPTO / ARGON2ID] Password service enforces Argon2id m=19456 t=2 
   assert.equal(capturedLogs[0].includes('[REDACTED]'), true);
 });
 
-test('IN-MEMORY MOCK HTTP] Login Origin Policy matrix and strict Cookie CSRF route separation', async (t) => {
+test('[IN-MEMORY MOCK HTTP] Login Origin Policy matrix and strict Cookie CSRF route separation', async (t) => {
   const allowedOrigins = ['http://localhost:5173'];
   const app = createFoundationApp({
     config: {
@@ -576,7 +576,7 @@ test('IN-MEMORY MOCK HTTP] Login Origin Policy matrix and strict Cookie CSRF rou
   }
 });
 
-test('IN-MEMORY MOCK HTTP] Error contract preserves 422 WEAK_OR_BLOCKED_PASSWORD vs structural VALIDATION_ERROR across Zod middleware without secret leaks', async (t) => {
+test('[IN-MEMORY MOCK HTTP] Error contract preserves 422 WEAK_OR_BLOCKED_PASSWORD vs structural VALIDATION_ERROR across Zod middleware without secret leaks', async (t) => {
   const allowedOrigins = ['http://localhost:5173'];
   const app = createFoundationApp({
     config: {

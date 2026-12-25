@@ -19,7 +19,7 @@ function jsonResponse(body, { status = 200, headers = {} } = {}) {
   });
 }
 
-test('P3] validateLoopbackBaseUrl allows loopback HTTP origins and rejects remote, LAN, creds, path, query, and hash', () => {
+test('validateLoopbackBaseUrl allows loopback HTTP origins and rejects remote, LAN, creds, path, query, and hash', () => {
   assert.equal(validateLoopbackBaseUrl('http://127.0.0.1:11434'), 'http://127.0.0.1:11434');
   assert.equal(validateLoopbackBaseUrl('http://localhost:11434/'), 'http://localhost:11434');
   assert.equal(validateLoopbackBaseUrl('http://[::1]:11434'), 'http://[::1]:11434');
@@ -51,7 +51,7 @@ test('P3] validateLoopbackBaseUrl allows loopback HTTP origins and rejects remot
   }
 });
 
-test('P3] createBoundedExecutionQueue enforces concurrency=1, rejects overflow with AI_BUSY, and cancels queued callers', async () => {
+test('createBoundedExecutionQueue enforces concurrency=1, rejects overflow with AI_BUSY, and cancels queued callers', async () => {
   const queue = createBoundedExecutionQueue({ maxConcurrent: 1, maxWaiting: 1 });
   let releaseFirst;
   const firstStarted = new Promise((resolve) => {
@@ -90,7 +90,7 @@ test('P3] createBoundedExecutionQueue enforces concurrency=1, rejects overflow w
   );
 });
 
-test('P3] local Ollama client normalizes JSON, enforces redirect:error, handles fences, tokens, and error codes', async () => {
+test('local Ollama client normalizes JSON, enforces redirect:error, handles fences, tokens, and error codes', async () => {
   const calls = [];
   const client = createLocalOllamaClient({
     baseUrl: 'http://127.0.0.1:11434',
@@ -174,7 +174,7 @@ test('P3] local Ollama client normalizes JSON, enforces redirect:error, handles 
   );
 });
 
-test('P3] local Ollama client propagates in-flight AbortSignal cancellation as CLIENT_CANCELLED', async () => {
+test('local Ollama client propagates in-flight AbortSignal cancellation as CLIENT_CANCELLED', async () => {
   const ac = new AbortController();
   const client = createLocalOllamaClient({
     fetchImpl: async (_url, init) => new Promise((_resolve, reject) => {
@@ -193,7 +193,7 @@ test('P3] local Ollama client propagates in-flight AbortSignal cancellation as C
   );
 });
 
-test('P3] checkReadiness distinguishes available, model_missing, timeout, and unavailable without throwing', async () => {
+test('checkReadiness distinguishes available, model_missing, timeout, and unavailable without throwing', async () => {
   const avail = createLocalOllamaClient({
     defaultModel: 'gemma3:1b-it-qat',
     fetchImpl: async () => jsonResponse({ models: [{ name: 'gemma3:1b-it-qat' }] }),
@@ -223,7 +223,7 @@ test('P3] checkReadiness distinguishes available, model_missing, timeout, and un
   assert.deepEqual(await offline.checkReadiness(), { state: 'unavailable', model: 'gemma3:1b-it-qat' });
 });
 
-test('P3] logger redacts prompt, systemPrompt, rawPrompt, and ollamaUrl keys', () => {
+test('logger redacts prompt, systemPrompt, rawPrompt, and ollamaUrl keys', () => {
   const lines = [];
   const logger = createLogger({ level: 'info', sink: (line) => lines.push(JSON.parse(line)) });
   logger.warn('ai call', {
@@ -242,7 +242,7 @@ test('P3] logger redacts prompt, systemPrompt, rawPrompt, and ollamaUrl keys', (
   assert.equal(redactValue({ prompt: 'abc' }).prompt, '[REDACTED]');
 });
 
-test('P3 residual] client.close classifies in-flight abort as LOCAL_RUNTIME_UNAVAILABLE (503), not CLIENT_CANCELLED', async () => {
+test('client.close classifies in-flight abort as LOCAL_RUNTIME_UNAVAILABLE (503), not CLIENT_CANCELLED', async () => {
   const client = createLocalOllamaClient({
     fetchImpl: async (_url, init) => new Promise((_resolve, reject) => {
       init.signal.addEventListener('abort', () => {
@@ -262,7 +262,7 @@ test('P3 residual] client.close classifies in-flight abort as LOCAL_RUNTIME_UNAV
   );
 });
 
-test('P3 residual] localhost DNS rebinding to non-loopback IP is rejected before fetch', async () => {
+test('localhost DNS rebinding to non-loopback IP is rejected before fetch', async () => {
   let fetchCalled = false;
   const rebindingClient = createLocalOllamaClient({
     baseUrl: 'http://localhost:11434',
@@ -359,7 +359,7 @@ test('P3 residual] localhost DNS rebinding to non-loopback IP is rejected before
   assert.equal(fetchCalled, false);
 });
 
-test('P3 residual] slow DNS lookup rejecting after close or caller abort maps to 503/499 instead of INVALID_BASE_URL', async () => {
+test('slow DNS lookup rejecting after close or caller abort maps to 503/499 instead of INVALID_BASE_URL', async () => {
   let rejectCloseLookup;
   let markCloseLookupStarted;
   const closeLookupStarted = new Promise((resolve) => { markCloseLookupStarted = resolve; });
@@ -430,7 +430,7 @@ test('P3 residual] slow DNS lookup rejecting after close or caller abort maps to
   assert.equal(fetchCalled, false);
 });
 
-test('P3] minFreeRamBytes low-memory guard fails closed with AI_BUSY (503) before calling fetch', async () => {
+test('minFreeRamBytes low-memory guard fails closed with AI_BUSY (503) before calling fetch', async () => {
   assert.equal(DEFAULT_OLLAMA_MIN_FREE_RAM_BYTES, 1_536 * 1024 * 1024);
 
   let fetchCalls = 0;
@@ -493,7 +493,7 @@ test('P3] minFreeRamBytes low-memory guard fails closed with AI_BUSY (503) befor
   assert.equal(fetchCalls, 1);
 });
 
-test('P3 residual] abort/shutdown/timeout during response body streaming map to AiAdapterError', async () => {
+test('abort/shutdown/timeout during response body streaming map to AiAdapterError', async () => {
   const streamingResponse = (signal, kind) => new Response(new ReadableStream({
     start(controller) {
       signal.addEventListener('abort', () => {
@@ -543,7 +543,7 @@ test('P3 residual] abort/shutdown/timeout during response body streaming map to 
   );
 });
 
-test('P3 residual] createDisconnectAbortController handles pre-destroyed sockets, premature close, and finished responses', () => {
+test('createDisconnectAbortController handles pre-destroyed sockets, premature close, and finished responses', () => {
   const preDestroyed = Object.assign(new EventEmitter(), { destroyed: true, writableEnded: false });
   const c1 = createDisconnectAbortController(preDestroyed);
   assert.equal(c1.signal.aborted, true);

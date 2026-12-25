@@ -116,7 +116,7 @@ async function requestAssignment(baseUrl, {
   });
 }
 
-test('PURE UNIT] RL-7 IP key uses socket peer, ignores spoofed forwarding values, and normalizes IPv6 /56', () => {
+test('[PURE UNIT] RL-7 IP key uses socket peer, ignores spoofed forwarding values, and normalizes IPv6 /56', () => {
   const request = (remoteAddress, forwardedFor) => ({
     app: { get: () => false },
     socket: { remoteAddress },
@@ -137,7 +137,7 @@ test('PURE UNIT] RL-7 IP key uses socket peer, ignores spoofed forwarding values
   assert.notEqual(ipv6A, ipv6DifferentSubnet);
 });
 
-test('MOCK HTTP] RL-7 IP limiter accepts 120/15m attempts and returns 429 with Retry-After on attempt 121 despite XFF changes', async (t) => {
+test('[MOCK HTTP] RL-7 IP limiter accepts 120/15m attempts and returns 429 with Retry-After on attempt 121 despite XFF changes', async (t) => {
   const rateLimiters = createAuthRateLimiters({ now: () => new Date(FIXED_NOW) });
   const app = createFoundationApp({
     config: { APP_ENV: 'development', TRUST_PROXY: false, JSON_BODY_LIMIT_BYTES: 262144 },
@@ -164,7 +164,7 @@ test('MOCK HTTP] RL-7 IP limiter accepts 120/15m attempts and returns 429 with R
   assert.equal(rateLimiters.trackedStores[17].getActiveEntryCount(), 1);
 });
 
-test('MOCK HTTP] RL-7 organization bucket is canonical, shared across Org Admins, isolated by organization, and blocks writes at 61', async (t) => {
+test('[MOCK HTTP] RL-7 organization bucket is canonical, shared across Org Admins, isolated by organization, and blocks writes at 61', async (t) => {
   const rateLimiters = createAuthRateLimiters({ now: () => new Date(FIXED_NOW) });
   const { app, serviceHarness } = createApp({ rateLimiters });
   const baseUrl = await listen(t, app, rateLimiters);
@@ -192,7 +192,7 @@ test('MOCK HTTP] RL-7 organization bucket is canonical, shared across Org Admins
   assert.deepEqual([...orgStore.entries.keys()].sort(), ['direct-assignment:org:501', 'direct-assignment:org:502']);
 });
 
-test('MOCK HTTP] unauthenticated and non-Org-Admin requests never consume the organization bucket', async (t) => {
+test('[MOCK HTTP] unauthenticated and non-Org-Admin requests never consume the organization bucket', async (t) => {
   const rateLimiters = createAuthRateLimiters({ now: () => new Date(FIXED_NOW) });
   const { app, serviceHarness } = createApp({ rateLimiters });
   const baseUrl = await listen(t, app, rateLimiters);
@@ -220,7 +220,7 @@ test('MOCK HTTP] unauthenticated and non-Org-Admin requests never consume the or
   assert.equal(serviceHarness.calls.assignments, 60);
 });
 
-test('MOCK HTTP] RL-7 store saturation fails closed without evicting active organization buckets; malformed JSON is parsed only after auth and RL', async (t) => {
+test('[MOCK HTTP] RL-7 store saturation fails closed without evicting active organization buckets; malformed JSON is parsed only after auth and RL', async (t) => {
   const rateLimiters = createAuthRateLimiters({ maxEntries: 1, now: () => new Date(FIXED_NOW) });
   const { app, serviceHarness } = createApp({ rateLimiters });
   const baseUrl = await listen(t, app, rateLimiters);
@@ -244,7 +244,7 @@ test('MOCK HTTP] RL-7 store saturation fails closed without evicting active orga
   assert.equal(serviceHarness.calls.assignments, 1);
 });
 
-test('PURE UNIT] direct-assignment store expiry and shutdown release entries and cleanup timers', async () => {
+test('[PURE UNIT] direct-assignment store expiry and shutdown release entries and cleanup timers', async () => {
   let nowMs = FIXED_NOW.getTime();
   const rateLimiters = createAuthRateLimiters({ now: () => new Date(nowMs) });
   const ipStore = rateLimiters.trackedStores[15];
@@ -269,7 +269,7 @@ test('PURE UNIT] direct-assignment store expiry and shutdown release entries and
   assert.equal(orgStore.getActiveEntryCount(), 0);
 });
 
-test('PURE UNIT] default RL-7 composition refuses unapproved trust-proxy and non-development environments', () => {
+test('[PURE UNIT] default RL-7 composition refuses unapproved trust-proxy and non-development environments', () => {
   assert.throws(
     () => createOrgAssignmentRuntime({ config: { APP_ENV: 'production', TRUST_PROXY: false } }),
     /only for Development\/Academic-Demo/,

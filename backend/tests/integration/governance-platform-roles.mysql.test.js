@@ -18,7 +18,7 @@ import { createPlatformModeratorService } from '../../src/modules/trust-governan
 
 const optedIn = process.env.LEARNLOOP_MYSQL_INTEGRATION === '1';
 
-test('GATED MYSQL INTEGRATION] platform roles need independent approvals', {
+test('[GATED MYSQL INTEGRATION] platform roles need independent approvals', {
   skip: optedIn ? false : 'Requires explicit LEARNLOOP_MYSQL_INTEGRATION=1; default suite never connects to MySQL',
 }, async (t) => {
   assert.equal(process.env.LEARNLOOP_MYSQL_INTEGRATION_CONFIRM, 'learnloop_test');

@@ -11,7 +11,7 @@ import { evaluateAuthorization } from '../../src/modules/trust-governance/permis
 
 const optedIn = process.env.LEARNLOOP_MYSQL_INTEGRATION === '1';
 
-test('GATED MYSQL INTEGRATION] a report keeps its severity, owner and escalation until a moderator acts', {
+test('[GATED MYSQL INTEGRATION] a report keeps its severity, owner and escalation until a moderator acts', {
   timeout: 60_000,
   skip: optedIn ? false : 'Requires explicit LEARNLOOP_MYSQL_INTEGRATION=1; default suite never connects to MySQL',
 }, async (t) => {

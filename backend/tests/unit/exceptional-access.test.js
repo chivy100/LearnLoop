@@ -179,7 +179,7 @@ const access = (service, overrides = {}) => service.accessIdentity({
   requestId: REQUEST_ID,
 });
 
-test('UNIT] exceptional-access schemas validate caseRef, bounds, enum, and reject unknown keys', () => {
+test('[UNIT] exceptional-access schemas validate caseRef, bounds, enum, and reject unknown keys', () => {
   assert.equal(parseCaseRef(CASE_REF.toUpperCase()), CASE_REF);
   assert.throws(() => parseCaseRef('not-a-uuid'), (err) => err.statusCode === 422 && err.code === 'VALIDATION_ERROR');
   assert.throws(() => parseCaseRef(` ${CASE_REF} `), (err) => err.statusCode === 422);
@@ -230,7 +230,7 @@ test('UNIT] exceptional-access schemas validate caseRef, bounds, enum, and rejec
   );
 });
 
-test('UNIT] full role denial matrix blocks all non-platform_admin callers with 403', async () => {
+test('[UNIT] full role denial matrix blocks all non-platform_admin callers with 403', async () => {
   const deniedRoleSets = [
     ['platform_moderator'],
     ['learner'],
@@ -273,13 +273,13 @@ test('UNIT] full role denial matrix blocks all non-platform_admin callers with 4
   }
 });
 
-test('UNIT] accessIdentity fails closed with 503 and records the failure when no gate is wired', async () => {
+test('[UNIT] accessIdentity fails closed with 503 and records the failure when no gate is wired', async () => {
   const db = createFakeDbGateway();
   await assert.rejects(access(makeService(db, null)), (err) => err.statusCode === 503 && err.code === 'APPROVAL_STORE_NOT_CONFIGURED');
   assert.deepEqual(db.auditRows.map((row) => row.outcome), ['failed']);
 });
 
-test('UNIT] step-up failure and missing case are audited and never reach the gate', async () => {
+test('[UNIT] step-up failure and missing case are audited and never reach the gate', async () => {
   for (const [options, overrides, status] of [[{}, { currentPassword: 'wrong-password-12345' }, 401], [{ supportCase: null }, {}, 404]]) {
     const db = createFakeDbGateway(options);
     const gate = createFakeGate();
@@ -290,7 +290,7 @@ test('UNIT] step-up failure and missing case are audited and never reach the gat
   }
 });
 
-test('UNIT] the gate receives only the hash and the live actor, and its identity is returned', async () => {
+test('[UNIT] the gate receives only the hash and the live actor, and its identity is returned', async () => {
   const db = createFakeDbGateway();
   const gate = createFakeGate();
   const result = await access(makeService(db, gate));
@@ -303,7 +303,7 @@ test('UNIT] the gate receives only the hash and the live actor, and its identity
   assert.equal(db.auditRows.length, 0);
 });
 
-test('UNIT] gate refusals map to HTTP errors without a duplicate audit row', async () => {
+test('[UNIT] gate refusals map to HTTP errors without a duplicate audit row', async () => {
   for (const [code, http] of [['already_used', 409], ['context_mismatch', 403], ['revoked', 422], ['expired', 422], ['invalid_or_expired', 422], ['actor_denied', 403], ['unknown_status', 422]]) {
     const db = createFakeDbGateway();
     await assert.rejects(access(makeService(db, createFakeGate({ status_code: code }))), (err) => err.statusCode === http, code);
@@ -311,12 +311,12 @@ test('UNIT] gate refusals map to HTTP errors without a duplicate audit row', asy
   }
 });
 
-test('UNIT] an unlinked case reveals nobody', async () => {
+test('[UNIT] an unlinked case reveals nobody', async () => {
   const result = await access(makeService(createFakeDbGateway(), createFakeGate({ status_code: 'consumed', linkage_status: 'unlinked' })));
   assert.deepEqual([result.data.linkageStatus, result.data.sender], ['unlinked', null]);
 });
 
-test('UNIT] five refused attempts stop further ones and their audit rows', async () => {
+test('[UNIT] five refused attempts stop further ones and their audit rows', async () => {
   const db = createFakeDbGateway();
   const gate = createFakeGate();
   const service = makeService(db, gate);
@@ -330,12 +330,12 @@ test('UNIT] five refused attempts stop further ones and their audit rows', async
   assert.equal(db.auditRows.length, 6);
 });
 
-test('UNIT] a refusal stays a refusal when its audit cannot be written', async () => {
+test('[UNIT] a refusal stays a refusal when its audit cannot be written', async () => {
   const db = createFakeDbGateway({ failAudit: true });
   await assert.rejects(access(makeService(db, createFakeGate()), { currentPassword: 'wrong-password-12345' }), (err) => err.statusCode === 401);
 });
 
-test('UNIT] narrowAudience enforces strict rank ordering, recipient requirement, step-up, and fail-closed audit', async () => {
+test('[UNIT] narrowAudience enforces strict rank ordering, recipient requirement, step-up, and fail-closed audit', async () => {
   // Widening forbidden (anonymous_mode -> private_to_recipient and -> public_in_group)
   for (const targetAudience of ['private_to_recipient', 'public_in_group']) {
     const db = createFakeDbGateway({
@@ -440,7 +440,7 @@ test('UNIT] narrowAudience enforces strict rank ordering, recipient requirement,
   }
 });
 
-test('MOCK HTTP] routes serve canonical envelopes for 503 unconfigured store and 200 audience narrowing', async (t) => {
+test('[MOCK HTTP] routes serve canonical envelopes for 503 unconfigured store and 200 audience narrowing', async (t) => {
   const db = createFakeDbGateway({
     supportCase: { id: 1, case_ref: CASE_REF, feedback_id: 2, organization_id: 20, audience_scope: 'private_to_recipient', target_recipient_user_id: 42 },
   });

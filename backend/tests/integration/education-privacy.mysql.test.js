@@ -14,7 +14,7 @@ const openLedger = { admit: async () => ({ recorded: 0 }) };
 
 const optedIn = process.env.LEARNLOOP_MYSQL_INTEGRATION === '1';
 
-test('GATED MYSQL INTEGRATION] live Education Intelligence N=10, primary/complementary suppression, differencing protection, and proposal snapshot linking', {
+test('[GATED MYSQL INTEGRATION] live Education Intelligence N=10, primary/complementary suppression, differencing protection, and proposal snapshot linking', {
   skip: optedIn ? false : 'Requires explicit LEARNLOOP_MYSQL_INTEGRATION=1; default suite never connects to MySQL',
 }, async (t) => {
   assert.equal(process.env.LEARNLOOP_MYSQL_INTEGRATION_CONFIRM, 'learnloop_test', 'explicit test-schema confirmation is required');
