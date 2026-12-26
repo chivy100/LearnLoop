@@ -463,7 +463,7 @@ async function assertEligibleTargetUserAndRole({
  * (plus read-only FOR SHARE eligibility checks on users, org_memberships, membership_roles).
  *
  * Enforces:
- * - org_admin-only access via L3 FOR SHARE authorizeOrgMemberInTx
+ * - org_admin-only access via FOR SHARE authorizeOrgMemberInTx
  * - fail-closed auditWriter.record (generic reasonText: null, zero sensitive free-text)
  * - retrySafe: false on mutations
  * - soft archive / soft revoke only (zero hard deletes)

@@ -46,7 +46,7 @@ const REQUIRED_HIERARCHY_METHODS = Object.freeze([
 
 /**
  * Pure route registration for Education Intelligence endpoints mounted under `/api/v1/orgs`.
- * Attaches auth, orgId param validation, RL-4 limiters (strictly on GET /reports and GET /topics),
+ * Attaches auth, orgId param validation, education-read limiters (strictly on GET /reports and GET /topics),
  * JSON content-type checks, Zod body validation, duplicate-submission guards, and delegates to
  * `education.controller.js`.
  */
@@ -115,7 +115,7 @@ export function registerEducationRoutes(router, {
     ? rateLimiter
     : (_req, _res, next) => next();
 
-  // RL-4 applies STRICTLY to GET /:orgId/education/reports and GET /:orgId/education/topics ONLY.
+  // The education read limit applies STRICTLY to GET /:orgId/education/reports and GET /:orgId/education/topics ONLY.
   const hasRl4Limiters = typeof rl4IpLimiter === 'function' || typeof rl4UserLimiter === 'function';
   const rl4ReadGuards = hasRl4Limiters
     ? [
@@ -127,7 +127,7 @@ export function registerEducationRoutes(router, {
     ]
     : [authenticateMiddleware, validateOrgIdParam, maybeRateLimit];
 
-  // Non-RL-4 routes retain auth -> orgId validation -> optional legacy pass-through (NO RL-4).
+  // Other routes retain auth -> orgId validation -> optional legacy pass-through (no read limit).
   const authGuards = [authenticateMiddleware, validateOrgIdParam, maybeRateLimit];
   const once = createDuplicateSubmissionGuard();
 
@@ -140,28 +140,28 @@ export function registerEducationRoutes(router, {
     now,
   });
 
-  // Aggregate analytics reports (RL-4)
+  // Aggregate analytics reports (read-limited)
   router.get('/:orgId/education/reports', ...rl4ReadGuards, controller.getReport);
 
-  // Feedback topic insights (non-employer, RL-4)
+  // Feedback topic insights (non-employer, read-limited)
   router.get('/:orgId/education/topics', ...rl4ReadGuards, controller.getTopics);
 
-  // Persist server-computed proposal-linked snapshot (NO RL-4)
+  // Persist server-computed proposal-linked snapshot (no read limit)
   router.post('/:orgId/education/snapshots', ...authGuards, requireJsonContentType, validate({ body: educationRequests.snapshot }), controller.persistProposalSnapshot);
 
-  // Improvement Proposals (NO RL-4)
+  // Improvement Proposals (no read limit)
   router.get('/:orgId/improvement-proposals', ...authGuards, controller.listProposals);
   router.get('/:orgId/improvement-proposals/:proposalId', ...authGuards, controller.getProposalById);
   router.post('/:orgId/improvement-proposals', ...authGuards, requireJsonContentType, validate({ body: educationRequests.proposalCreate }), once, controller.createProposal);
   router.post('/:orgId/improvement-proposals/:proposalId/reviews', ...authGuards, requireJsonContentType, validate({ body: educationRequests.proposalReview }), once, controller.reviewProposal);
   router.patch('/:orgId/improvement-proposals/:proposalId', ...authGuards, requireJsonContentType, validate({ body: educationRequests.proposalTransition }), controller.transitionProposal);
 
-  // You Said-We Did Board (NO RL-4)
+  // You Said-We Did Board (no read limit)
   router.get('/:orgId/you-said-we-did', ...authGuards, controller.listYswd);
   router.post('/:orgId/you-said-we-did', ...authGuards, requireJsonContentType, validate({ body: educationRequests.yswd }), once, controller.createYswd);
   router.patch('/:orgId/you-said-we-did/:itemId', ...authGuards, requireJsonContentType, validate({ body: educationRequests.yswd }), controller.updateYswd);
 
-  // Academic Hierarchy CRUD (org_admin-only; NO RL-4)
+  // Academic Hierarchy CRUD (org_admin-only; no read limit)
   if (hierarchyService !== null) {
     // Education Units
     router.get('/:orgId/education/units', ...authGuards, controller.listUnits);
@@ -198,7 +198,7 @@ export function registerEducationRoutes(router, {
 /**
  * Express router for Education Intelligence endpoints mounted under `/api/v1/orgs`.
  * Optional `hierarchyService` mounts CRUD routes; optional `rl4IpLimiter`/`rl4UserLimiter`
- * apply RL-4 strictly to `GET /:orgId/education/reports` and `GET /:orgId/education/topics`.
+ * apply the education read limit strictly to `GET /:orgId/education/reports` and `GET /:orgId/education/topics`.
  */
 export function createEducationRouter({
   analyticsService,

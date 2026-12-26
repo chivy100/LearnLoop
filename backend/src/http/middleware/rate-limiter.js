@@ -431,7 +431,7 @@ export function createAuthRateLimiters({
     now,
   });
 
-  // RL-3 for POST /logout & POST /logout-all (60 req / 15m / IP)
+  // Logout limit for POST /logout & POST /logout-all (60 req / 15m / IP)
   const logoutIp = createWindowLimiter({
     windowMs: limitsOverride.logoutIpWindowMs ?? FIFTEEN_MINUTES_MS,
     limit: limitsOverride.logoutIpLimit ?? 60,
@@ -450,7 +450,7 @@ export function createAuthRateLimiters({
     now,
   });
 
-  // RL-AUTH-STD for GET /me/contexts (300 req / 15m / IP, 120 req / 15m / authenticated user)
+  // standard authenticated rate limit for GET /me/contexts (300 req / 15m / IP, 120 req / 15m / authenticated user)
   const meContextsIp = createWindowLimiter({
     windowMs: limitsOverride.meContextsIpWindowMs ?? FIFTEEN_MINUTES_MS,
     limit: limitsOverride.meContextsIpLimit ?? 300,
@@ -478,7 +478,7 @@ export function createAuthRateLimiters({
     now,
   });
 
-  // RL-AUTH-STD for Personal Growth (300 req / 15m / IP, 120 req / 15m / authenticated user)
+  // standard authenticated rate limit for Personal Growth (300 req / 15m / IP, 120 req / 15m / authenticated user)
   // Isolated bounded stores so Personal Growth never shares buckets with /me/contexts.
   const personalGrowthIp = createWindowLimiter({
     windowMs: limitsOverride.personalGrowthIpWindowMs ?? FIFTEEN_MINUTES_MS,
@@ -507,7 +507,7 @@ export function createAuthRateLimiters({
     now,
   });
 
-  // RL-7 — one Org Admin Direct Assignment endpoint.
+  // direct-assignment limit — one Org Admin Direct Assignment endpoint.
   // Independent bounded stores count every request attempt; neither skips successful/failed responses.
   const directAssignmentIpLimiter = createWindowLimiter({
     windowMs: FIFTEEN_MINUTES_MS,
@@ -638,10 +638,10 @@ function wrapFailClosedStoreError(limiter, { windowMs, message }) {
 }
 
 /**
- * Create approved RL-4 Education read rate limiters using express-rate-limit + BoundedMemoryStore (10,000 maxEntries).
+ * Create approved education-read rate limiters using express-rate-limit + BoundedMemoryStore (10,000 maxEntries).
  * - rl4Ip: 120 req / 15m per socket peer IP (runs BEFORE authenticateMiddleware; ignores X-Forwarded-For when TRUST_PROXY=false).
  * - rl4User: 60 req / 15m per trusted req.auth.userId (runs AFTER authenticateMiddleware; fails closed if missing).
- * - rl4PublicIp: 120 req / 15m per socket peer IP (separate store/bucket for public RL-4 routes without user identity).
+ * - rl4PublicIp: 120 req / 15m per socket peer IP (separate store/bucket for public education-read routes without user identity).
  * Store saturation and unexpected store errors fail closed with 429 RATE_LIMIT_EXCEEDED + Retry-After.
  */
 export function createRl4RateLimiters({

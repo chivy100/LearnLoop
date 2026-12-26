@@ -11,7 +11,7 @@ import { cleanupTsk008Fixtures, createTsk008Fixtures } from '../helpers/mysql-fi
 
 const optedIn = process.env.LEARNLOOP_MYSQL_INTEGRATION === '1';
 
-test('[GATED MYSQL INTEGRATION] L3 duplicate assignment uses separate connections and preserves state', {
+test('[GATED MYSQL INTEGRATION] duplicate assignment uses separate connections and preserves state', {
   skip: optedIn ? false : 'Requires explicit LEARNLOOP_MYSQL_INTEGRATION=1; default suite never connects to MySQL',
 }, async (t) => {
   assert.equal(process.env.LEARNLOOP_MYSQL_INTEGRATION_CONFIRM, 'learnloop_test', 'explicit test-schema confirmation is required');

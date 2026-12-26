@@ -265,7 +265,7 @@ test('[UNIT/MOCK] Audit failure rolls back the submission, linkage, case, and in
   assert.equal(state.rollbacks, 1);
 });
 
-test('[MOCK HTTP] route authenticates before submitting feedback through the L3 service', async (t) => {
+test('[MOCK HTTP] route authenticates before submitting feedback through the service', async (t) => {
   const calls = [];
   const service = {
     async submit(input) {

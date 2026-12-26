@@ -120,7 +120,7 @@ function resolveServerMailer({ config, logger, mailer }) {
 export function createAppRuntime({ config, logger, mailer = null, now = () => new Date(), accountClosureParticipants = [] } = {}) {
   if (!config) throw new Error('createAppRuntime requires validated config');
   if (!['development', 'test'].includes(config.APP_ENV) || config.TRUST_PROXY !== false) {
-    throw new Error('RL-7 in-memory Direct Assignment is approved only for Development/Academic-Demo with TRUST_PROXY=false');
+    throw new Error('direct-assignment limit in-memory Direct Assignment is approved only for Development/Academic-Demo with TRUST_PROXY=false');
   }
 
   const resolvedMailer = resolveServerMailer({ config, logger, mailer });

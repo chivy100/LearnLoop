@@ -104,7 +104,7 @@ function buildSafeFailureReason(adapter, err) {
 /**
  * Orchestrate taxonomy-suggestion AI only after live Platform Admin authorization. The
  * catalog is loaded after authorization, client-provided catalog data is never
- * accepted, and this slice has no write, private-context, or auto-approval
+ * accepted, and this module has no write, private-context, or auto-approval
  * dependency. Optional invocationLogger records minimal status/latency/token
  * metadata to ai_invocation_logs with zero prompt or PII payload.
  */

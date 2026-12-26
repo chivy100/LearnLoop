@@ -207,7 +207,7 @@ export function createAuthzTransactionCoordinator({
         dbGateway,
         retrySafe,
         logger,
-        logContext: 'Authorized L3 transaction',
+        logContext: 'Authorized transaction',
         operation: async (tx) => {
           let liveContext = await loadContext(tx);
           let mergedOrgScope = liveContext?.orgScope !== undefined
@@ -225,7 +225,7 @@ export function createAuthzTransactionCoordinator({
             ? await resolveAuthorizedResources({ tx, liveContext })
             : null;
 
-          // L3 callers acquire their ordered locks here, then return a fresh locked context.
+          // Callers acquire their ordered locks here, then return a fresh locked context.
           if (lockAuthorizedResources) {
             liveContext = await lockAuthorizedResources({ tx, liveContext, authorizedResources });
             mergedOrgScope = liveContext?.orgScope !== undefined

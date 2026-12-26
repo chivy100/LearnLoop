@@ -55,7 +55,7 @@ test('authz-tx.js preserves both Market deadlock retry helper and Identity closu
   assert.match(src, /participant\.execute\(/);
 });
 
-test('growth-evidence.routes.js uses isolated personalGrowth RL-AUTH-STD limiters', async () => {
+test('growth-evidence.routes.js uses isolated personalGrowth standard authenticated rate limit limiters', async () => {
   const src = await fs.readFile(GROWTH_EVIDENCE_ROUTES, 'utf8');
   assert.match(src, /rateLimiters\.personalGrowthIp/);
   assert.match(src, /rateLimiters\.personalGrowthUser/);

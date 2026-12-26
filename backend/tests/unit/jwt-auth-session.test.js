@@ -1549,7 +1549,7 @@ test('[IN-MEMORY MOCK] REF-03 & REF-04: Ancestor replay within <=2s, 3rd+ grace 
   assert.equal(hit3.status, 401);
   assert.equal((await hit3.json()).error.code, 'TOKEN_REUSE_DETECTED');
 
-  // Lost Response L-1: > 2000ms replay kills family fail-closed
+  // Lost response: > 2000ms replay kills family fail-closed
   const s3 = await registerVerifyAndLogin(ctx, { email: 'lostresp@example.com' });
   const lRot = await fetch(`${ctx.baseUrl}/api/v1/auth/refresh`, {
     method: 'POST',
@@ -2666,8 +2666,8 @@ test('[IN-MEMORY MOCK HTTP] Concurrent Promise.all refresh (T0 vs T1), grace pas
   assert.equal((await jwtAfterSusp.json()).error.code, 'ACCOUNT_SUSPENDED');
 });
 
-test('[IN-MEMORY MOCK HTTP] HTTP: RL-3 on /logout & /logout-all, RL-AUTH-STD on /me/contexts (IP & user isolation), and store saturation fail-closed', async (t) => {
-  // 1. RL-3 /logout & /logout-all + RL-AUTH-STD /me/contexts per-user & per-IP limits
+test('[IN-MEMORY MOCK HTTP] HTTP: logout limit on /logout & /logout-all, standard authenticated rate limit on /me/contexts (IP & user isolation), and store saturation fail-closed', async (t) => {
+  // 1. logout limit /logout & /logout-all + standard authenticated rate limit /me/contexts per-user & per-IP limits
   const ctx = await startTestHttpServer({
     rateLimitOverrides: {
       logoutIpLimit: 2,
@@ -2681,7 +2681,7 @@ test('[IN-MEMORY MOCK HTTP] HTTP: RL-3 on /logout & /logout-all, RL-AUTH-STD on 
   const uA = await registerVerifyAndLogin(ctx, { email: 'rl-a@example.com' });
   const uB = await registerVerifyAndLogin(ctx, { email: 'rl-b@example.com' });
 
-  // GET /me/contexts RL-AUTH-STD: User A hits user limit=2 -> 3rd hit 429 even with spoofed query/header!
+  // GET /me/contexts standard authenticated rate limit: User A hits user limit=2 -> 3rd hit 429 even with spoofed query/header!
   for (let i = 0; i < 2; i += 1) {
     const okA = await fetch(`${ctx.baseUrl}/api/v1/me/contexts?userId=9999`, {
       headers: {
@@ -2715,7 +2715,7 @@ test('[IN-MEMORY MOCK HTTP] HTTP: RL-3 on /logout & /logout-all, RL-AUTH-STD on 
   assert.equal(ipOverB.status, 429);
   assert.equal((await ipOverB.json()).error.code, 'RATE_LIMIT_EXCEEDED');
 
-  // POST /logout RL-3: under=200, at=200, over=429
+  // POST /logout logout limit: under=200, at=200, over=429
   const lo1 = await fetch(`${ctx.baseUrl}/api/v1/auth/logout`, {
     method: 'POST',
     headers: { origin: ALLOWED_ORIGIN, 'x-csrf-protection': '1' },
@@ -2734,7 +2734,7 @@ test('[IN-MEMORY MOCK HTTP] HTTP: RL-3 on /logout & /logout-all, RL-AUTH-STD on 
   assert.ok(lo3.headers.get('retry-after'));
   assert.equal((await lo3.json()).error.code, 'RATE_LIMIT_EXCEEDED');
 
-  // POST /logout-all RL-3: under=200, at=200 (after re-login), over=429
+  // POST /logout-all logout limit: under=200, at=200 (after re-login), over=429
   const uC = await registerVerifyAndLogin(ctx, { email: 'rl-c@example.com' });
   const la1 = await fetch(`${ctx.baseUrl}/api/v1/auth/logout-all`, {
     method: 'POST',
@@ -3390,7 +3390,7 @@ test('[IN-MEMORY MOCK] Lazy revocation audit covers inactive, stale, combined, z
   assert.equal(rollbackCtx.dbGateway.state.auditLogs.length, 0);
 });
 
-test('[PURE UNIT & IN-MEMORY MOCK HTTP] GROUP E2: Default 23 isolated stores including Personal Growth RL-AUTH-STD, approved Platform Admin and Account Closure separate IP/actor stores, real 60/15m /logout limit, unauth /me/contexts isolation, concurrent saturation & timer cleanup', async (t) => {
+test('[PURE UNIT & IN-MEMORY MOCK HTTP] GROUP E2: Default 23 isolated stores including Personal Growth standard authenticated rate limit, approved Platform Admin and Account Closure separate IP/actor stores, real 60/15m /logout limit, unauth /me/contexts isolation, concurrent saturation & timer cleanup', async (t) => {
   // 1. Verify default createAuthRateLimiters creates 23 independent BoundedMemoryStores (10,000 maxEntries each)
   const defaultLimiters = createAuthRateLimiters();
   try {

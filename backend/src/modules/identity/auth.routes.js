@@ -75,10 +75,10 @@ export function createAuthRouter({
     controller.refresh,
   );
 
-  // POST /api/v1/auth/logout (idempotent 200 OK + clear cookie, RL-3 60/15m IP)
+  // POST /api/v1/auth/logout (idempotent 200 OK + clear cookie, 60/15m IP)
   router.post('/logout', rateLimiters.logoutIp, controller.logout);
 
-  // POST /api/v1/auth/logout-all (RL-3 60/15m IP + Dual Credential Bearer/Origin/CSRF + mismatch cookie check)
+  // POST /api/v1/auth/logout-all (60/15m IP + Dual Credential Bearer/Origin/CSRF + mismatch cookie check)
   router.post('/logout-all', rateLimiters.logoutAllIp, authenticateMiddleware, controller.logoutAll);
 
   // POST /api/v1/auth/password-reset/request & /confirm
@@ -102,7 +102,7 @@ export function createAuthRouter({
 
 /**
  * Create Express router for `/api/v1/me` covering canonical (`GET /api/v1/me/contexts`).
- * Enforces RL-AUTH-STD: IP limiter -> authenticateMiddleware -> authenticated-user limiter -> handler.
+ * Enforces standard authenticated rate limit: IP limiter -> authenticateMiddleware -> authenticated-user limiter -> handler.
  */
 export function createMeContextsRouter({
   authService,

@@ -41,7 +41,7 @@ export function createFoundationApp({
       limit: jsonBodyLimit,
       strict: true,
       type(req) {
-        // RL-7 and approved security-sensitive admin/closure mutations parse locally only
+        // direct-assignment limit and approved security-sensitive admin/closure mutations parse locally only
         // after their pre-body IP bucket and authenticated actor checks.
         let path;
         try {

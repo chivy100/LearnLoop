@@ -63,10 +63,10 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 | `503` | `SERVICE_UNAVAILABLE`, `DB_LOCK_TIMEOUT`, `TRANSIENT_DB_DEADLOCK`, `APPROVAL_STORE_NOT_CONFIGURED` | Mất hoặc bị từ chối kết nối database, timeout khóa `1205` (không auto-retry), deadlock đã hết lượt thử, hoặc dịch vụ phụ trợ chưa cấu hình |
 
 **Rate Limit chính (in-memory V1, `TRUST_PROXY=false`):**
-- Auth (`RL-1..RL-3`): giới hạn riêng theo IP/email cho login, register, verify, password reset.
-- Direct Assignment (`RL-7`): bảo vệ riêng các mutation gán thành viên org.
-- Education Analytics (`RL-4`): `120/15m` IP, `60/15m` user chỉ trên `GET .../education/reports` và `GET .../education/topics`.
-- Personal Growth (`RL-AUTH-STD`): `300/15m` IP, `120/15m` user (bao gồm cả evidence review).
+- Auth: giới hạn riêng theo IP/email cho login, register, verify, password reset.
+- Direct Assignment: bảo vệ riêng các mutation gán thành viên org.
+- Education Analytics: `120/15m` IP, `60/15m` user chỉ trên `GET .../education/reports` và `GET .../education/topics`.
+- Personal Growth: `300/15m` IP, `120/15m` user (bao gồm cả evidence review).
 - Check-in (`POST .../pulses`): `10/15m` mỗi người dùng.
 
 **Gửi lặp:** các lệnh tạo nhật ký, mục tiêu, roadmap và mục roadmap, minh chứng, check-in, phản hồi, nhóm, bài viết, bình luận, đề xuất cải tiến và You Said–We Did: cùng người gửi y hệt nội dung trong 5 giây thì nhận lại phản hồi đầu tiên, không tạo bản ghi thứ hai (bộ nhớ một tiến trình).
@@ -115,7 +115,7 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 | `POST` | `/api/v1/admin/security-incidents/:id/review` | `platform_admin` khác + Step-Up | Hậu kiểm sự cố khóa tài khoản Platform Admin (`note`) |
 | `PATCH` | `/api/v1/admin/users/:userId/status` | `platform_admin` + Step-Up | Suspend/activate/close tài khoản (bảo vệ Last Active Admin). Khóa tài khoản Platform Admin cần `incidentRef` (`409 SECURITY_INCIDENT_REQUIRED`); đóng phải thu hồi quyền trước (`409 PLATFORM_ROLE_MUST_BE_REVOKED`) |
 | `GET` | `/api/v1/orgs/:orgId/members` | `org_admin` | Danh sách thành viên org |
-| `POST` | `/api/v1/orgs/:orgId/members` | `org_admin` (`RL-7`) | Direct assignment thành viên vào org |
+| `POST` | `/api/v1/orgs/:orgId/members` | `org_admin` (có giới hạn tần suất riêng) | Direct assignment thành viên vào org |
 | `PATCH` | `/api/v1/orgs/:orgId/members/:membershipId/roles` | `org_admin` | Cập nhật vai trò thành viên |
 | `DELETE` | `/api/v1/orgs/:orgId/members/:membershipId` | `org_admin` | Thu hồi membership; không dùng được với Org Admin (`403`) |
 | `POST` | `/api/v1/orgs/:orgId/members/me/leave` | Thành viên | Tự rời tổ chức (`reason`); Org Admin cuối cùng nhận `409` |
@@ -148,7 +148,7 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 
 > Nhập CSV (V1): dòng có chữ ở cột `role` hoặc `skills_raw`, cấp bậc không hợp lệ, hoặc trường vượt độ dài đều được gắn trạng thái `invalid` ngay ở bước xem trước (`TAXONOMY_MAPPING_REQUIRED`, `INVALID_CAREER_LEVEL`, `FIELD_TOO_LONG`) khớp hoàn toàn với bước xác nhận. Bước xác nhận khóa dòng `data_sources` và kiểm tra trùng URL với `FOR UPDATE` để tránh ghi trùng khi chạy đồng thời. Một lượt nhập dùng chung một `Idempotency-Key` cho tạo, xem trước, xác nhận và hủy.
 
-### 3.5. Personal Growth (`RL-AUTH-STD`)
+### 3.5. Personal Growth
 - **Profile:** `GET /api/v1/profiles/:publicUserRef`, `GET`/`PATCH /api/v1/growth/profile`
 - **Skills & Evidence:** `GET`/`POST /api/v1/growth/skills`, `PATCH`/`DELETE /api/v1/growth/skills/:skillId`, `GET`/`POST /api/v1/growth/skills/:userSkillId/evidences`, `PATCH`/`DELETE .../evidences/:evidenceId`, `POST`/`DELETE .../evidences/:evidenceId/share` *(URL-only, private by default)*
 - **Evidence Review:** `GET /api/v1/orgs/:orgId/evidence-reviews`, `POST /api/v1/orgs/:orgId/evidence-reviews/:evidenceId/decision` *(instructor/mentor/org_admin)*
@@ -166,7 +166,7 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 | `POST` | `/api/v1/orgs/:orgId/feedback` | Org Member | Gửi feedback ẩn danh (`feedback_restricted_linkages` tách biệt); server tự gắn lớp đang hoạt động tham gia gần nhất cho báo cáo tổng hợp |
 | `GET` | `/api/v1/orgs/:orgId/recipients?purpose=support_handler&q=` | `org_admin` | Danh sách người xử lý Support Case hợp lệ trong đúng tổ chức (`instructor`/`mentor`/`org_admin`, tài khoản & email đã xác minh, membership đang hoạt động); chỉ `userId`, `publicUserRef`, `displayName`; tối đa 20 |
 | `GET` | `/api/v1/orgs/:orgId/recipients?purpose=proposal_owner&q=` | `instructor`/`org_admin` | Người có thể phụ trách đề xuất cải tiến: thành viên trong tổ chức đang hoạt động (không gồm người chỉ có vai trò `employer`), tài khoản đang hoạt động; chỉ `userId`, `displayName`; tối đa 20. Phê duyệt kiểm tra lại ở server |
-| `GET` | `/api/v1/orgs/:orgId/recipients?q=` | Thành viên đang hoạt động (`learner`/`instructor`/`mentor`/`org_admin`) | Tối đa 20 `instructor`/`mentor` đủ điều kiện trong đúng tổ chức: `userId`, `publicUserRef`, `displayName` (không email). Lọc theo tên bằng `q`; không phân trang; `RL-AUTH-STD` |
+| `GET` | `/api/v1/orgs/:orgId/recipients?q=` | Thành viên đang hoạt động (`learner`/`instructor`/`mentor`/`org_admin`) | Tối đa 20 `instructor`/`mentor` đủ điều kiện trong đúng tổ chức: `userId`, `publicUserRef`, `displayName` (không email). Lọc theo tên bằng `q`; không phân trang; `standard authenticated rate limit` |
 | `GET` | `/api/v1/me/feedback-cases` | Sender | Theo dõi case của mình (kèm cờ `isAssigned` không lộ danh tính handler) |
 | `POST` | `/api/v1/me/feedback-cases/:caseRef/verify-rate` | Sender | Xác minh/đánh giá sau xử lý (`action: "verify"` ở `responded`); đóng case (`action: "close"` kèm `reason`) ở `assigned`/`in_progress`/`responded` hoặc **rút phản hồi sớm** ở `received`/`classified` **chỉ khi chưa có handler (`assigned_handler_user_id IS NULL`)** (khóa `FOR UPDATE`) |
 | `GET` | `/api/v1/orgs/:orgId/support-cases` (`/:caseRef`) | `org_admin`/`mentor`/`instructor` | Danh sách/chi tiết case (ẩn sender identity; `org_admin` thấy thêm `assignedHandlerPublicId`, `assignedHandlerDisplayName`) |
@@ -184,7 +184,7 @@ Mounted under `/api/v1/orgs`:
   - `GET`/`POST .../cohorts/:cohortId/members`; `POST .../members/:membershipId/revoke` *(revoked re-add trả `409 DUPLICATE_RESOURCE`)*
   - `GET`/`POST .../cohorts/:cohortId/instructors`; `POST .../instructors/:assignmentId/revoke`
   - Thêm người vào khóa: gửi `userId` hoặc `orgMembershipId` (mã thành viên trong tổ chức), không gửi cả hai. Danh sách người học và giảng viên trả kèm `displayName`.
-- **Analytics (`RL-4`):**
+- **Analytics:**
   - `GET /api/v1/orgs/:orgId/education/reports` (`reportCode`, `periodBucket`, `correctionVersion`, `cohortId`/`cohortIds`)
   - `GET /api/v1/orgs/:orgId/education/topics`
   - `POST /api/v1/orgs/:orgId/education/snapshots` *(persist `aggregate_snapshots` chỉ khi phục vụ Improvement Proposal)*

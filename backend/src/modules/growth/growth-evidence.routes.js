@@ -13,7 +13,7 @@ export function createGrowthEvidenceRouter({
   now = () => new Date(),
 } = {}) {
   if (!evidenceService || !authenticateMiddleware || !rateLimiters?.personalGrowthIp || !rateLimiters?.personalGrowthUser) {
-    throw new Error('createGrowthEvidenceRouter requires evidenceService, authentication, and Personal Growth RL-AUTH-STD rate limiters');
+    throw new Error('createGrowthEvidenceRouter requires evidenceService, authentication, and Personal Growth standard authenticated rate limiters');
   }
 
   const router = express.Router();

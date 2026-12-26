@@ -53,7 +53,7 @@ test('[GATED MYSQL INTEGRATION] platform roles need independent approvals', {
   const statusOf = async (requestId) => (await q('SELECT status FROM platform_role_requests WHERE public_id = ?', [requestId]))[0].status;
   const decisionsOf = async (requestId) => q('SELECT a.approver_user_id AS approver, a.operator_ref AS operator, a.decision FROM platform_role_request_approvals a JOIN platform_role_requests r ON r.id = a.request_id WHERE r.public_id = ? ORDER BY a.id', [requestId]);
   const ask = async (who, target, { role = 'PLATFORM_ADMIN', action = 'grant' } = {}) => (await governance.createRequest({
-    authContext: await auth(who), targetUserPublicId: target.publicId, roleCode: role, action, reason: 'governance test', evidenceRef: 'T-1', stepUpPassword: 'ok',
+    authContext: await auth(who), targetUserPublicId: target.publicId, roleCode: role, action, reason: 'governance test', evidenceRef: 'test-evidence', stepUpPassword: 'ok',
   })).data.requestId;
   const decide = async (who, requestId, decision = 'approve') => (await governance.decideRequest({ authContext: await auth(who), requestPublicId: requestId, decision, stepUpPassword: 'ok' })).data;
   const operator = (requestId) => db.withTransaction((tx) => operatorApprove(tx, { auditWriter, operatorRef: 'Operator One | TICKET-7', requestPublicId: requestId }));

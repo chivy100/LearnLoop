@@ -149,7 +149,7 @@ function assertRateLimitedResponse(response, body) {
   assert.equal(body.error?.requestId, 'req-rl-test');
 }
 
-test('createPersonalGrowthRouter fails closed when RL-AUTH-STD rate limiters are missing', (t) => {
+test('createPersonalGrowthRouter fails closed when standard authenticated rate limiters are missing', (t) => {
   const rateLimiters = createAuthRateLimiters();
   t.after(() => rateLimiters.shutdown());
   const service = createStubService();
@@ -157,19 +157,19 @@ test('createPersonalGrowthRouter fails closed when RL-AUTH-STD rate limiters are
 
   assert.throws(
     () => createPersonalGrowthRouter({ service, authenticateMiddleware }),
-    /RL-AUTH-STD rate limiters/u,
+    /standard authenticated rate limiters/u,
   );
   assert.throws(
     () => createPersonalGrowthRouter({ service, authenticateMiddleware, rateLimiters: { personalGrowthIp: rateLimiters.personalGrowthIp } }),
-    /RL-AUTH-STD rate limiters/u,
+    /standard authenticated rate limiters/u,
   );
   assert.throws(
     () => createPersonalGrowthRouter({ service, authenticateMiddleware, rateLimiters: { personalGrowthUser: rateLimiters.personalGrowthUser } }),
-    /RL-AUTH-STD rate limiters/u,
+    /standard authenticated rate limiters/u,
   );
 });
 
-test('route classification and middleware ordering match canonical contract and PO (all 39 routes use RL-AUTH-STD)', (t) => {
+test('route classification and middleware ordering match canonical contract and PO (all 39 routes use standard authenticated rate limit)', (t) => {
   const rateLimiters = createAuthRateLimiters();
   t.after(() => rateLimiters.shutdown());
   const auth = (_req, _res, next) => next();
@@ -206,7 +206,7 @@ test('route classification and middleware ordering match canonical contract and 
   for (const [method, path] of EXPECTED_RL7_EXCLUDED_ROUTES) {
     const handles = registered.get(`${method} ${path}`);
     assert.ok(handles, `missing expected route ${method} ${path}`);
-    assert.equal(handles[0], auth, `${method} ${path} must start with authenticateMiddleware (not RL-AUTH-STD)`);
+    assert.equal(handles[0], auth, `${method} ${path} must start with authenticateMiddleware (not the rate limiter)`);
     assert.equal(handles.includes(rateLimiters.personalGrowthIp), false, `${method} ${path} must NOT use personalGrowthIp`);
     assert.equal(handles.includes(rateLimiters.personalGrowthUser), false, `${method} ${path} must NOT use personalGrowthUser`);
   }
@@ -265,7 +265,7 @@ test('personalGrowthUser enforces default 120/15m metadata, uses trusted req.aut
   const probe = await fetch(`${defaultBase}/api/v1/growth/profile`, { headers: { 'x-test-auth-user': '42' } });
   assert.equal(probe.status, 200);
   const policyHeader = probe.headers.get('ratelimit-policy') ?? '';
-  assert.match(policyHeader, /q=120/u, 'user RL-AUTH-STD policy must default to 120 requests / 15m');
+  assert.match(policyHeader, /q=120/u, 'user standard authenticated rate limit policy must default to 120 requests / 15m');
 
   const ipDefaultLimiters = createAuthRateLimiters({ limitsOverride: { personalGrowthUserLimit: 500 } });
   t.after(() => ipDefaultLimiters.shutdown());
@@ -277,7 +277,7 @@ test('personalGrowthUser enforces default 120/15m metadata, uses trusted req.aut
   });
   const ipProbe = await fetch(`${ipOnlyBase}/api/v1/growth/profile`, { headers: { 'x-test-auth-user': '42' } });
   assert.equal(ipProbe.status, 200);
-  assert.match(ipProbe.headers.get('ratelimit-policy') ?? '', /q=300/u, 'IP RL-AUTH-STD policy must default to 300 requests / 15m');
+  assert.match(ipProbe.headers.get('ratelimit-policy') ?? '', /q=300/u, 'IP standard authenticated rate limit policy must default to 300 requests / 15m');
 
   const rateLimiters = createAuthRateLimiters({
     limitsOverride: { personalGrowthIpLimit: 100, personalGrowthUserLimit: 2 },
@@ -390,7 +390,7 @@ test('personalGrowthUser bounded store saturation fails closed without evicting 
   assert.equal(u1Second.status, 200);
 });
 
-test('evidence review routes are limited by RL-AUTH-STD', async (t) => {
+test('evidence review routes are limited by standard authenticated rate limit', async (t) => {
   const rateLimiters = createAuthRateLimiters({
     limitsOverride: { personalGrowthIpLimit: 10, personalGrowthUserLimit: 2 },
   });
@@ -409,7 +409,7 @@ test('evidence review routes are limited by RL-AUTH-STD', async (t) => {
   });
   assert.equal(decisionRes.status, 200);
 
-  // User 7 bucket (limit 2) is now exhausted across + Personal Growth RL-AUTH-STD
+  // User 7 bucket (limit 2) is now exhausted across + Personal Growth standard authenticated rate limit
   const blockedQueue = await fetch(`${base}/api/v1/orgs/${ORG_A}/evidence-reviews`, {
     headers: { 'x-test-auth-user': '7' },
   });
@@ -429,7 +429,7 @@ test('evidence review routes are limited by RL-AUTH-STD', async (t) => {
   assert.equal(otherUserRes.status, 200);
 });
 
-test('Personal Growth RL-AUTH-STD buckets are isolated from /me/contexts', async (t) => {
+test('Personal Growth standard authenticated rate limit buckets are isolated from /me/contexts', async (t) => {
   const rateLimiters = createAuthRateLimiters({
     limitsOverride: {
       personalGrowthIpLimit: 2,

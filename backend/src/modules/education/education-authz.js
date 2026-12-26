@@ -137,7 +137,7 @@ export async function assertInstructorCohortAssignmentsInTx({
 }
 
 /**
- * L3 / style org-scoped authorization executed inside the active transaction using FOR SHARE locks.
+ * Org-scoped authorization executed inside the active transaction using FOR SHARE locks.
  * Mirrors trust-governance/permission-policy.js error codes and anti-disclosure ordering.
  */
 export async function authorizeOrgMemberInTx({

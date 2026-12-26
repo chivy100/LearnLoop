@@ -250,7 +250,7 @@ async function loadLockedShareContext(exec, { actorUserId, organizationPublicId,
 
 /**
  * Exact-email, active/verified-user Direct Assignment in one approved Org.
- * The transaction coordinator performs the initial auth check, then L3 locks and a second auth check.
+ * The transaction coordinator performs the initial auth check, then ordered locks and a second auth check.
  */
 const MEMBER_LIST = Object.freeze({ search: ['displayName', 'email'], sorts: { name: 'displayName', email: 'email' }, defaultSort: 'name', defaultOrder: 'asc', tiebreak: 'membershipId', ownsPaging: false });
 

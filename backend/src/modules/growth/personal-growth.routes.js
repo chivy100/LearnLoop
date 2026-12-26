@@ -19,7 +19,7 @@ export function createPersonalGrowthRouter({
     || typeof rateLimiters?.personalGrowthIp !== 'function'
     || typeof rateLimiters?.personalGrowthUser !== 'function'
   ) {
-    throw new Error('Personal Growth routes require service, authentication, and RL-AUTH-STD rate limiters');
+    throw new Error('Personal Growth routes require service, authentication, and standard authenticated rate limiters');
   }
   const router = express.Router();
   const auth = authenticateMiddleware;
@@ -40,7 +40,7 @@ export function createPersonalGrowthRouter({
   router.delete('/growth/skills/:userSkillId/evidences/:evidenceId', rlAuthStd, controller.deleteEvidence);
   router.post('/growth/skills/:userSkillId/evidences/:evidenceId/share', rlAuthStd, requireJsonBody, controller.shareEvidence);
   router.delete('/growth/skills/:userSkillId/evidences/:evidenceId/share', rlAuthStd, requireJsonBody, controller.revokeEvidenceShare);
-  // Personal growth uses RL-AUTH-STD (120/15m user, 300/15m IP), NOT RL-7 Direct Assignment thresholds.
+  // Personal growth uses standard authenticated rate limit (120/15m user, 300/15m IP), NOT direct-assignment limit Direct Assignment thresholds.
   router.get('/orgs/:orgId/evidence-reviews', rlAuthStd, controller.listEvidenceReviewQueue);
   router.post('/orgs/:orgId/evidence-reviews/:evidenceId/decision', rlAuthStd, requireJsonBody, controller.decideEvidenceReview);
 

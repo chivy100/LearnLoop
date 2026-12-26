@@ -18,8 +18,8 @@ import { hashNewPassword, verifyPasswordHash } from './password.service.js';
 
 const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
-const DEC_PO_04_GRACE_WINDOW_MS = 2000;
-const DEC_PO_04_MAX_GRACE_HITS = 2;
+const REFRESH_GRACE_WINDOW_MS = 2000;
+const REFRESH_MAX_GRACE_HITS = 2;
 
 function logOperationalEvent(logger, requestId, incidentCode) {
   try {
@@ -60,7 +60,7 @@ function summarizeIpPrefix(rawIp) {
  * - Zero Argon2id execution inside DB transaction locks
  * - Dummy Argon2id verification on email miss for anti-enumeration timing parity
  * - Opaque 32-byte Base64URL + SHA-256 tokens (zero plaintext token persisted or logged)
- * - grace window (<= 2s, grace_hit_count < 2 -> 409 Retry-After: 1, L-1 fail-closed)
+ * - grace window (<= 2s, grace_hit_count < 2 -> 409 Retry-After: 1, fail-closed)
  * - Dual-credential Logout-All + idempotent family-revoking Logout Opt A
  */
 export function createAuthService({
@@ -344,8 +344,8 @@ export function createAuthService({
         presentedTokenHash,
         newRefreshTokenHash,
         idleTtlSeconds: config.REFRESH_IDLE_TTL_SECONDS,
-        graceWindowMs: DEC_PO_04_GRACE_WINDOW_MS,
-        maxGraceHits: DEC_PO_04_MAX_GRACE_HITS,
+        graceWindowMs: REFRESH_GRACE_WINDOW_MS,
+        maxGraceHits: REFRESH_MAX_GRACE_HITS,
         userAgentSummary: sanitizeUserAgentSummary(userAgent),
         ipPrefix: summarizeIpPrefix(ip),
         requestId,

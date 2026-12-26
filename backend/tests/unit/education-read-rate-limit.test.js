@@ -75,7 +75,7 @@ async function listen(app, t) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-test('RL-4 enforces middleware ordering (rl4Ip -> auth -> rl4User) strictly on GET /reports and GET /topics ONLY', () => {
+test('education-read limit enforces middleware ordering (rl4Ip -> auth -> rl4User) strictly on GET /reports and GET /topics ONLY', () => {
   const routes = [];
   const register = (method) => (path, ...handlers) => routes.push({ method, path, handlers });
   const router = { get: register('GET'), post: register('POST'), patch: register('PATCH') };
@@ -116,7 +116,7 @@ test('RL-4 enforces middleware ordering (rl4Ip -> auth -> rl4User) strictly on G
   }
 });
 
-test('RL-4 enforces 60/15m user limit, 120/15m IP limit, ignores spoofed headers, and never limits non-RL-4 routes', async (t) => {
+test('education-read limit enforces 60/15m user limit, 120/15m IP limit, ignores spoofed headers, and never limits other routes', async (t) => {
   const rl4 = createRl4RateLimiters({ now: () => FIXED_NOW });
   t.after(() => rl4.shutdown());
   assert.equal(rl4.trackedStores.length, 3);
@@ -124,7 +124,7 @@ test('RL-4 enforces 60/15m user limit, 120/15m IP limit, ignores spoofed headers
   const app = createTestApp({ rl4 });
   const baseUrl = await listen(app, t);
 
-  // 60 requests allowed for user 1 across /reports and /topics (shared RL-4 user bucket); 61st returns 429 + Retry-After
+  // 60 requests allowed for user 1 across /reports and /topics (shared education-read limit user bucket); 61st returns 429 + Retry-After
   for (let i = 1; i <= 60; i += 1) {
     const path = i % 2 === 0 ? 'topics' : 'reports';
     const res = await fetch(`${baseUrl}/api/v1/orgs/${ORG_PUBLIC_ID}/education/${path}`, {
@@ -173,7 +173,7 @@ test('RL-4 enforces 60/15m user limit, 120/15m IP limit, ignores spoofed headers
   assert.equal(blockedIpJson.error.code, 'RATE_LIMIT_EXCEEDED');
   assert.ok(Number(blockedIpRes.headers.get('retry-after')) >= 1);
 
-  // Non-RL-4 routes MUST NOT be blocked even though both RL-4 user=1 and RL-4 IP are exhausted!
+  // other routes MUST NOT be blocked even though both education-read limit user=1 and education-read limit IP are exhausted!
   const nonRl4Calls = [
     ['POST', `/api/v1/orgs/${ORG_PUBLIC_ID}/education/snapshots`, { reportCode: 'COHORT_PULSE_CONFIDENCE' }],
     ['GET', `/api/v1/orgs/${ORG_PUBLIC_ID}/improvement-proposals`, undefined],
@@ -194,13 +194,13 @@ test('RL-4 enforces 60/15m user limit, 120/15m IP limit, ignores spoofed headers
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-    assert.ok(res.status === 200 || res.status === 201, `${method} ${path} must NOT be blocked by RL-4 (got ${res.status})`);
+    assert.ok(res.status === 200 || res.status === 201, `${method} ${path} must NOT be blocked by education-read limit (got ${res.status})`);
   }
 
   // rl4PublicIp uses a completely separate store/bucket -> still accepts 120 requests even after rl4Ip is exhausted!
   for (let i = 1; i <= 120; i += 1) {
     const res = await fetch(`${baseUrl}/public/rl4-check`, { headers: { Connection: 'close' } });
-    assert.equal(res.status, 200, `Public RL-4 request ${i} should succeed`);
+    assert.equal(res.status, 200, `Public education-read limit request ${i} should succeed`);
   }
   const blockedPublic = await fetch(`${baseUrl}/public/rl4-check`, { headers: { Connection: 'close' } });
   assert.equal(blockedPublic.status, 429);
@@ -208,7 +208,7 @@ test('RL-4 enforces 60/15m user limit, 120/15m IP limit, ignores spoofed headers
   assert.ok(Number(blockedPublic.headers.get('retry-after')) >= 1);
 });
 
-test('RL-4 rl4User fails closed with 401 when req.auth.userId is missing', async () => {
+test('education-read limit rl4User fails closed with 401 when req.auth.userId is missing', async () => {
   const rl4 = createRl4RateLimiters({ now: () => FIXED_NOW });
   try {
     const err = await new Promise((resolve) => {
@@ -224,7 +224,7 @@ test('RL-4 rl4User fails closed with 401 when req.auth.userId is missing', async
   }
 });
 
-test('RL-4 fails closed on BoundedMemoryStore saturation without evicting active buckets and on store errors', async (t) => {
+test('education-read limit fails closed on BoundedMemoryStore saturation without evicting active buckets and on store errors', async (t) => {
   // Saturation test: maxEntries = 1
   const rl4Sat = createRl4RateLimiters({
     limitsOverride: { rl4UserLimit: 5 },
@@ -277,7 +277,7 @@ test('RL-4 fails closed on BoundedMemoryStore saturation without evicting active
   }
 });
 
-test('createOrgAssignmentRuntime wires hierarchyService + RL-4 and closes cleanly', async () => {
+test('createOrgAssignmentRuntime wires hierarchyService + education-read limit and closes cleanly', async () => {
   const runtime = createAppRuntime({
     config: {
       APP_ENV: 'test',

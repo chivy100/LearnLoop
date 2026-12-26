@@ -666,7 +666,7 @@ test('[UNIT/MOCK] rejects non-Org-Admin actors before resolving a target members
   assert.equal(state.memberships.find((row) => row.id === 20)?.status, 'active');
 });
 
-test('[UNIT/MOCK] route factory fails closed unless both RL-7 limiters are supplied', () => {
+test('[UNIT/MOCK] route factory fails closed unless both direct-assignment limit limiters are supplied', () => {
   const shared = {
     orgAssignmentService: {
       authorizeOrgAdminForDirectAssignment: async () => ({ organizationId: '1' }),
@@ -686,12 +686,12 @@ test('[UNIT/MOCK] route factory fails closed unless both RL-7 limiters are suppl
   ]) {
     assert.throws(
       () => createOrgAssignmentRouter({ ...shared, rateLimiters }),
-      /approved RL-7/,
+      /approved direct-assignment/,
     );
   }
 });
 
-test('[MOCK HTTP] route requires RL-7 middleware, authenticates, validates scope/body, and returns canonical success envelope', async (t) => {
+test('[MOCK HTTP] route requires direct-assignment limit middleware, authenticates, validates scope/body, and returns canonical success envelope', async (t) => {
   const calls = [];
   const limiter = (name) => (_req, _res, next) => { calls.push(name); next(); };
   const router = createOrgAssignmentRouter({
@@ -787,7 +787,7 @@ test('[MOCK HTTP] route requires RL-7 middleware, authenticates, validates scope
   assert.deepEqual(calls, ['authenticate', 'update-roles-service']);
 });
 
-test('[UNIT/MOCK] L3 coordinator rechecks after resource locking, retries only retry-safe 1213 twice, never retries 1205', async () => {
+test('[UNIT/MOCK] coordinator rechecks after resource locking, retries only retry-safe 1213 twice, never retries 1205', async () => {
   let transactions = 0;
   let policyChecks = 0;
   const gateway = {

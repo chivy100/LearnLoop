@@ -10,7 +10,7 @@ const DIRECT_ASSIGNMENT_IP_LIMITED = Symbol.for('learnloop.org-assignment.ip-lim
 /** Mount before the global JSON parser so every POST attempt is counted before parsing/auth. */
 export function createOrgAssignmentIpPreParserMiddleware({ rateLimiters } = {}) {
   if (typeof rateLimiters?.directAssignmentIpLimiter !== 'function') {
-    throw new Error('Org Direct Assignment requires the approved RL-7 IP limiter');
+    throw new Error('Org Direct Assignment requires the approved direct-assignment IP limiter');
   }
   return function orgAssignmentIpPreParser(req, res, next) {
     if (req.method !== 'POST') return next();
@@ -24,7 +24,7 @@ export function createOrgAssignmentIpPreParserMiddleware({ rateLimiters } = {}) 
 
 /**
  * Create the narrow Org Admin Direct Assignment endpoint.
- * RL-7 middleware is mandatory and injected; no unapproved numeric threshold is selected here.
+ * direct-assignment limit middleware is mandatory and injected; no unapproved numeric threshold is selected here.
  */
 export function createOrgAssignmentRouter({
   orgAssignmentService,
@@ -52,7 +52,7 @@ export function createOrgAssignmentRouter({
     typeof rateLimiters?.directAssignmentIpLimiter !== 'function'
     || typeof rateLimiters?.directAssignmentOrgLimiter !== 'function'
   ) {
-    throw new Error('Org Direct Assignment requires both approved RL-7 IP and authorized-organization limiters');
+    throw new Error('Org Direct Assignment requires both approved direct-assignment IP and authorized-organization limiters');
   }
 
   const controller = createOrgAssignmentController({ orgAssignmentService, now });

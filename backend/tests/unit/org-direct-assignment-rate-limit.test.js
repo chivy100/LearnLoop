@@ -116,7 +116,7 @@ async function requestAssignment(baseUrl, {
   });
 }
 
-test('[PURE UNIT] RL-7 IP key uses socket peer, ignores spoofed forwarding values, and normalizes IPv6 /56', () => {
+test('[PURE UNIT] direct-assignment limit IP key uses socket peer, ignores spoofed forwarding values, and normalizes IPv6 /56', () => {
   const request = (remoteAddress, forwardedFor) => ({
     app: { get: () => false },
     socket: { remoteAddress },
@@ -137,7 +137,7 @@ test('[PURE UNIT] RL-7 IP key uses socket peer, ignores spoofed forwarding value
   assert.notEqual(ipv6A, ipv6DifferentSubnet);
 });
 
-test('[MOCK HTTP] RL-7 IP limiter accepts 120/15m attempts and returns 429 with Retry-After on attempt 121 despite XFF changes', async (t) => {
+test('[MOCK HTTP] direct-assignment limit IP limiter accepts 120/15m attempts and returns 429 with Retry-After on attempt 121 despite XFF changes', async (t) => {
   const rateLimiters = createAuthRateLimiters({ now: () => new Date(FIXED_NOW) });
   const app = createFoundationApp({
     config: { APP_ENV: 'development', TRUST_PROXY: false, JSON_BODY_LIMIT_BYTES: 262144 },
@@ -164,7 +164,7 @@ test('[MOCK HTTP] RL-7 IP limiter accepts 120/15m attempts and returns 429 with 
   assert.equal(rateLimiters.trackedStores[17].getActiveEntryCount(), 1);
 });
 
-test('[MOCK HTTP] RL-7 organization bucket is canonical, shared across Org Admins, isolated by organization, and blocks writes at 61', async (t) => {
+test('[MOCK HTTP] direct-assignment limit organization bucket is canonical, shared across Org Admins, isolated by organization, and blocks writes at 61', async (t) => {
   const rateLimiters = createAuthRateLimiters({ now: () => new Date(FIXED_NOW) });
   const { app, serviceHarness } = createApp({ rateLimiters });
   const baseUrl = await listen(t, app, rateLimiters);
@@ -220,7 +220,7 @@ test('[MOCK HTTP] unauthenticated and non-Org-Admin requests never consume the o
   assert.equal(serviceHarness.calls.assignments, 60);
 });
 
-test('[MOCK HTTP] RL-7 store saturation fails closed without evicting active organization buckets; malformed JSON is parsed only after auth and RL', async (t) => {
+test('[MOCK HTTP] direct-assignment limit store saturation fails closed without evicting active organization buckets; malformed JSON is parsed only after auth and RL', async (t) => {
   const rateLimiters = createAuthRateLimiters({ maxEntries: 1, now: () => new Date(FIXED_NOW) });
   const { app, serviceHarness } = createApp({ rateLimiters });
   const baseUrl = await listen(t, app, rateLimiters);
@@ -269,7 +269,7 @@ test('[PURE UNIT] direct-assignment store expiry and shutdown release entries an
   assert.equal(orgStore.getActiveEntryCount(), 0);
 });
 
-test('[PURE UNIT] default RL-7 composition refuses unapproved trust-proxy and non-development environments', () => {
+test('[PURE UNIT] default direct-assignment composition refuses unapproved trust-proxy and non-development environments', () => {
   assert.throws(
     () => createAppRuntime({ config: { APP_ENV: 'production', TRUST_PROXY: false } }),
     /only for Development\/Academic-Demo/,
