@@ -146,6 +146,8 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 | `POST` | `/api/v1/admin/market/import-batches/:batchId/cancel` | `platform_admin` | Hủy batch chưa commit |
 | `GET`/`POST` | `/api/v1/admin/market/taxonomy/proposals` (`/:id/review`, `/ai-suggest`) | `platform_admin` | Đề xuất & duyệt taxonomy (`AI-UC-01`: tùy chọn `local_ollama` `gemma3:1b-it-qat` với Low-RAM guard `1.5 GiB` + fallback tất định HTTP `200`, trả kèm `meta.ai`) |
 
+> **Cách `ai-suggest` chọn gợi ý:** kỹ năng hoặc tên gọi đã có trong danh mục (và viết tắt quen thuộc như `JS`, `k8s`) được trả ngay từ danh mục, không gọi mô hình. Chức danh (có từ như Engineer, Developer, lập trình viên) được mô hình gán vào vai trò chuẩn gần nhất. Từ còn lại được coi là kỹ năng mới, không bao giờ bị ép thành vai trò. Mỗi gợi ý có `targetKind` (`ROLE` hoặc `SKILL`). Mọi gợi ý đều cần người duyệt.
+
 > Nhập CSV (V1): dòng có chữ ở cột `role` hoặc `skills_raw`, cấp bậc không hợp lệ, hoặc trường vượt độ dài đều được gắn trạng thái `invalid` ngay ở bước xem trước (`TAXONOMY_MAPPING_REQUIRED`, `INVALID_CAREER_LEVEL`, `FIELD_TOO_LONG`) khớp hoàn toàn với bước xác nhận. Bước xác nhận khóa dòng `data_sources` và kiểm tra trùng URL với `FOR UPDATE` để tránh ghi trùng khi chạy đồng thời. Một lượt nhập dùng chung một `Idempotency-Key` cho tạo, xem trước, xác nhận và hủy.
 
 ### 3.5. Personal Growth

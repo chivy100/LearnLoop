@@ -280,15 +280,18 @@ export function createAppRuntime({ config, logger, mailer = null, now = () => ne
     authorizePlatformAdmin: (actorUserId) => taxonomyRepository.withPlatformAdmin(actorUserId, async () => true),
     loadCanonicalCatalog: () => taxonomyRepository.withRead(async (tx) => {
       const catalog = await taxonomyRepository.list(tx, false);
-      return catalog.roles
-        .map((role) => ({
-          id: Number(role.id),
-          code: role.code,
-          name: role.name,
-          kind: 'ROLE',
-          itDomain: role.domainTrack,
-        }))
-        .filter((entry) => Number.isSafeInteger(entry.id) && entry.id > 0);
+      const roles = catalog.roles.map((role) => ({
+        id: Number(role.id), code: role.code, name: role.name, kind: 'ROLE', itDomain: role.domainTrack,
+      }));
+      const skills = catalog.skills.map((skill) => ({
+        id: Number(skill.id),
+        code: skill.code,
+        name: skill.name,
+        kind: 'SKILL',
+        itDomain: 'skill',
+        aliases: catalog.aliases.filter((alias) => alias.canonicalSkillId === skill.id).map((alias) => alias.alias),
+      }));
+      return [...roles, ...skills].filter((entry) => Number.isSafeInteger(entry.id) && entry.id > 0);
     }),
     adapter: uc01Adapter,
     fallbackAdapter: uc01Fallback,

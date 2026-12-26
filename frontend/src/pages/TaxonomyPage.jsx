@@ -150,14 +150,45 @@ export default function TaxonomyPage() {
   }
 
   function applySuggestionToProposalForm(suggestion) {
-    // The suggestion names a career role, but an alternative name attaches to a skill: the reviewer picks it.
+    // An alternative name attaches to a skill only: for a career role the reviewer picks the skill.
     if (suggestion.suggestedAction === 'MAP_ALIAS') {
-      setProposal({ proposalKind: 'alias_to_skill', proposedTerm: suggestion.rawTerm, targetSkillId: '' });
+      const targetSkillId = suggestion.targetKind === 'SKILL' ? String(suggestion.targetCanonicalId) : '';
+      setProposal({ proposalKind: 'alias_to_skill', proposedTerm: suggestion.rawTerm, targetSkillId });
     } else if (suggestion.suggestedAction === 'NEW_CANONICAL_IT') {
-      setProposal({ proposalKind: 'new_skill', proposedTerm: suggestion.proposedName || suggestion.rawTerm, targetSkillId: '' });
+      const proposalKind = suggestion.targetKind === 'ROLE' ? 'new_role' : 'new_skill';
+      setProposal({ proposalKind, proposedTerm: suggestion.proposedName || suggestion.rawTerm, targetSkillId: '' });
     } else return;
     setActiveTab('proposals');
     setNotice(t('Đã chuyển gợi ý vào biểu mẫu đề xuất. Vui lòng rà soát và gửi thủ công.'));
+  }
+
+  function describeSuggestion(item) {
+    if (item.suggestedAction !== 'MAP_ALIAS' || item.targetCanonicalId == null) {
+      return SUGGESTION_EXPLANATIONS[item.suggestedAction] || item.rationale;
+    }
+    const sameId = (entry) => String(entry.id) === String(item.targetCanonicalId);
+    if (item.targetKind === 'SKILL') {
+      const skill = catalog.skills.find(sameId)?.name ?? t('Kỹ năng');
+      return isExistingName(item)
+        ? t('Đã có trong danh mục: kỹ năng “{skill}”.', { skill })
+        : t('Từ này là tên gọi khác của kỹ năng “{skill}”.', { skill });
+    }
+    const role = catalog.roles.find(sameId)?.name ?? t('Vai trò');
+    return isExistingName(item)
+      ? t('Đã có trong danh mục: vai trò “{role}”.', { role })
+      : t('Từ này gần với vai trò nghề “{role}”. Tên gọi thay thế chỉ gắn vào kỹ năng, nên người duyệt cần tự chọn kỹ năng đích.', { role });
+  }
+
+  // Nothing to propose when the term is already a name of the suggested entry.
+  function isExistingName(item) {
+    if (item.suggestedAction !== 'MAP_ALIAS') return false;
+    const id = String(item.targetCanonicalId);
+    const pool = item.targetKind === 'SKILL' ? catalog.skills : catalog.roles;
+    const names = [pool.find((entry) => String(entry.id) === id)?.name];
+    if (item.targetKind === 'SKILL') {
+      names.push(...(catalog.aliases ?? []).filter((alias) => String(alias.canonicalSkillId) === id).map((alias) => alias.alias));
+    }
+    return names.some((name) => name?.toLowerCase() === item.rawTerm.toLowerCase());
   }
 
   if (!isAdmin) {
@@ -391,10 +422,8 @@ export default function TaxonomyPage() {
                 {aiResult.suggestions.map((item) => (
                   <div className="rounded-xl border border-hairline p-4 grid gap-2" key={item.rawTerm}>
                     <p className="text-sm"><strong>{item.rawTerm}</strong> · {SUGGESTED_ACTION_LABELS[item.suggestedAction] || item.suggestedAction} · {IT_DOMAIN_LABELS[item.itDomain] || item.itDomain} · {CONFIDENCE_TIER_LABELS[item.confidenceTier] || item.confidenceTier}</p>
-                    <p className="fine-print mt-0">{item.suggestedAction === 'MAP_ALIAS' && item.targetCanonicalId != null
-                      ? t('Từ này gần với vai trò nghề “{role}”. Tên gọi thay thế chỉ gắn vào kỹ năng, nên người duyệt cần tự chọn kỹ năng đích.', { role: catalog.roles.find((role) => String(role.id) === String(item.targetCanonicalId))?.name ?? t('Vai trò') })
-                      : SUGGESTION_EXPLANATIONS[item.suggestedAction] || item.rationale}</p>
-                    {item.suggestedAction !== 'OUT_OF_IT_SCOPE' && (
+                    <p className="fine-print mt-0">{describeSuggestion(item)}</p>
+                    {item.suggestedAction !== 'OUT_OF_IT_SCOPE' && !isExistingName(item) && (
                       <div><Button type="button" variant="secondary" disabled={busy} onClick={() => applySuggestionToProposalForm(item)}>{t('Chuyển vào biểu mẫu đề xuất')}</Button></div>
                     )}
                   </div>

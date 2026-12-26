@@ -4,7 +4,7 @@ const SAFE_REASON_LABELS = Object.freeze({
   LOCAL_RUNTIME_UNAVAILABLE: t('Dịch vụ AI cục bộ tạm thời không khả dụng.'),
   MODEL_MISSING: t('Mô hình AI cục bộ chưa được cài đặt.'),
   TIMEOUT: t('Yêu cầu AI quá thời gian chờ.'),
-  AI_BUSY: t('Hệ thống AI cục bộ đang bận, vui lòng thử lại sau.'),
+  AI_BUSY: t('AI cục bộ đang bận hoặc máy còn dưới 1,5 GB bộ nhớ trống. Vui lòng thử lại sau.'),
   VALIDATION_FAILED: t('Đầu ra AI không đạt kiểm tra tính xác thực và ràng buộc dữ liệu.'),
   CLIENT_CANCELLED: t('Yêu cầu AI đã được hủy.'),
   AI_DISABLED: t('Tính năng AI đang tắt theo cấu hình.'),

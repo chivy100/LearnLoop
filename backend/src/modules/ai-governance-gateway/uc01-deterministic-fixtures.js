@@ -50,6 +50,7 @@ const DOMAIN_MAP = Object.freeze({
   cloud_infrastructure: 'CLOUD',
   cybersecurity_conditional: 'CYBER_QA',
   qa_conditional: 'CYBER_QA',
+  skill: 'IT',
 });
 
 export function normalizeTaxonomyTerm(raw) {
@@ -75,16 +76,50 @@ function buildLookupIndex(extraMappings = []) {
   return index;
 }
 
+const compact = (value) => normalizeTaxonomyTerm(value).replace(/[\s._-]+/gu, '');
+
+// A role or skill curated from real sources wins over its demo duplicate.
+function preferCurated(entries) {
+  return [...entries].sort((a, b) => Number(a.code.startsWith('demo-')) - Number(b.code.startsWith('demo-')) || a.id - b.id)[0] ?? null;
+}
+
 function findCatalogTarget(canonicalCatalog, rule) {
-  const candidateCodes = new Set(rule.codes.map((c) => normalizeTaxonomyTerm(c)));
-  const matches = canonicalCatalog.filter((entry) => (
-    entry
-    && entry.kind === rule.kind
-    && candidateCodes.has(normalizeTaxonomyTerm(entry.code))
+  const wanted = new Set(rule.codes.map(compact));
+  return preferCurated(canonicalCatalog.filter((entry) => (
+    entry.kind === rule.kind
+    && (wanted.has(compact(entry.code)) || wanted.has(compact(entry.name)))
     && Boolean(DOMAIN_MAP[entry.itDomain])
-  ));
-  if (matches.length !== 1) return null;
-  return matches[0];
+  )));
+}
+
+/**
+ * Answer a term from the catalogue itself (name, code, alternative name) or the synonym table.
+ * Returns null for ambiguous or unknown terms, so nothing is guessed here.
+ */
+export function resolveKnownTerm(canonicalCatalog, rawTerm, lookup = buildLookupIndex()) {
+  const normalized = normalizeTaxonomyTerm(rawTerm);
+  if (!normalized || AMBIGUOUS_TERMS.has(normalized)) return null;
+  const known = canonicalCatalog.filter((entry) => Boolean(DOMAIN_MAP[entry.itDomain])
+    && [entry.name, entry.code, ...(entry.aliases ?? [])].some((value) => normalizeTaxonomyTerm(value) === normalized));
+  const skills = known.filter((entry) => entry.kind === 'SKILL');
+  let target = preferCurated(skills.length ? skills : known);
+  let rationale = 'The term is already a name in the catalogue.';
+  if (!target) {
+    const rule = lookup.get(normalized);
+    target = rule ? findCatalogTarget(canonicalCatalog, rule) : null;
+    rationale = rule?.rationale;
+  }
+  if (!target) return null;
+  return Object.freeze({
+    rawTerm,
+    suggestedAction: 'MAP_ALIAS',
+    targetCanonicalId: target.id,
+    targetKind: target.kind,
+    proposedName: null,
+    itDomain: DOMAIN_MAP[target.itDomain],
+    confidenceTier: 'MEDIUM',
+    rationale,
+  });
 }
 
 export function createGroundedDeterministicAiUc01Adapter({
@@ -104,27 +139,11 @@ export function createGroundedDeterministicAiUc01Adapter({
 
       const items = [];
       for (const rawTerm of terms) {
-        const normalized = normalizeTaxonomyTerm(rawTerm);
-        if (!normalized || AMBIGUOUS_TERMS.has(normalized)) {
+        const item = resolveKnownTerm(canonicalCatalog, rawTerm, lookup);
+        if (!item) {
           return null;
         }
-        const rule = lookup.get(normalized);
-        if (!rule) {
-          return null;
-        }
-        const target = findCatalogTarget(canonicalCatalog, rule);
-        if (!target) {
-          return null;
-        }
-        items.push(Object.freeze({
-          rawTerm,
-          suggestedAction: 'MAP_ALIAS',
-          targetCanonicalId: target.id,
-          proposedName: null,
-          itDomain: DOMAIN_MAP[target.itDomain],
-          confidenceTier: 'MEDIUM',
-          rationale: rule.rationale,
-        }));
+        items.push(item);
       }
 
       return Object.freeze({

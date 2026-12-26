@@ -6,6 +6,7 @@ const CatalogEntrySchema = z.object({
   name: z.string().min(1),
   kind: z.enum(['ROLE', 'SKILL']),
   itDomain: z.string().min(1),
+  aliases: z.array(z.string().min(1)).optional(),
 }).strict();
 
 const TaxonomySuggestionSchema = z.object({
@@ -13,7 +14,9 @@ const TaxonomySuggestionSchema = z.object({
   suggestedAction: z.enum(['MAP_ALIAS', 'NEW_CANONICAL_IT', 'OUT_OF_IT_SCOPE']),
   targetCanonicalId: z.number().int().positive().safe().nullable(),
   proposedName: z.string().trim().min(1).max(150).nullable(),
-  itDomain: z.enum(['SE', 'AI_DATA', 'CLOUD', 'CYBER_QA', 'NON_IT']),
+  // Whether the term names a career role or a skill. Role and skill ids are separate sequences.
+  targetKind: z.enum(['ROLE', 'SKILL']).optional(),
+  itDomain: z.enum(['SE', 'AI_DATA', 'CLOUD', 'CYBER_QA', 'IT', 'NON_IT']),
   confidenceTier: z.enum(['HIGH', 'MEDIUM', 'LOW']),
   rationale: z.string().trim().min(1).max(500),
 }).strict();
@@ -35,6 +38,8 @@ function toAiDomain(value) {
     cloud_infrastructure: 'CLOUD',
     cybersecurity_conditional: 'CYBER_QA',
     qa_conditional: 'CYBER_QA',
+    // Skills carry no domain track of their own.
+    skill: 'IT',
   })[value] ?? null;
 }
 
@@ -58,8 +63,8 @@ export function validateAiUc01Output({ input, output }) {
   if (allowedTerms.size !== inputResult.data.terms.length) {
     return Object.freeze({ ok: false, reason: 'INPUT_SCHEMA_REJECTED' });
   }
-  const catalogById = new Map(inputResult.data.canonicalCatalog.map((item) => [item.id, item]));
-  if (catalogById.size !== inputResult.data.canonicalCatalog.length) {
+  const catalogByKindAndId = new Map(inputResult.data.canonicalCatalog.map((item) => [`${item.kind}:${item.id}`, item]));
+  if (catalogByKindAndId.size !== inputResult.data.canonicalCatalog.length) {
     return Object.freeze({ ok: false, reason: 'INPUT_SCHEMA_REJECTED' });
   }
   const seenTerms = new Set();
@@ -71,7 +76,10 @@ export function validateAiUc01Output({ input, output }) {
     seenTerms.add(item.rawTerm);
 
     if (item.suggestedAction === 'MAP_ALIAS') {
-      const target = item.targetCanonicalId === null ? null : catalogById.get(item.targetCanonicalId);
+      // Without a kind the id has to name exactly one entry.
+      const matches = inputResult.data.canonicalCatalog.filter((entry) => entry.id === item.targetCanonicalId
+        && (!item.targetKind || entry.kind === item.targetKind));
+      const target = matches.length === 1 ? matches[0] : null;
       if (!target || item.proposedName !== null || toAiDomain(target.itDomain) !== item.itDomain) {
         return Object.freeze({ ok: false, reason: 'GROUNDING_FAILED' });
       }

@@ -258,14 +258,16 @@ export function createAiUc01Gateway({
                   fallbackReason: reason,
                 });
               } else {
+                // Answers read from the catalogue must not be presented as model output.
+                const shownMode = rawOutput?.usedModel === false ? 'mock_deterministic' : adapterMode;
                 const payload = Object.freeze({
                   status: 'SUGGESTIONS_READY_FOR_HUMAN_REVIEW',
                   requestId,
-                  adapterMode,
+                  adapterMode: shownMode,
                   suggestions: validation.data.items,
                 });
                 result = attachAiMeta(payload, {
-                  mode: adapterMode,
+                  mode: shownMode,
                   provider: telemetry.providerName,
                   model: telemetry.modelName,
                 });

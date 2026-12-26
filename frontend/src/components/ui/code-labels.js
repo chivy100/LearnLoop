@@ -20,6 +20,7 @@ export const IT_DOMAIN_LABELS = Object.freeze({
   AI_DATA: t('AI và dữ liệu'),
   CLOUD: t('Đám mây và hạ tầng'),
   CYBER_QA: t('An ninh mạng và kiểm thử'),
+  IT: t('Công nghệ thông tin'),
   NON_IT: t('Ngoài CNTT'),
 });
 export const CONFIDENCE_TIER_LABELS = Object.freeze({ HIGH: t('Độ tin cậy cao'), MEDIUM: t('Độ tin cậy trung bình'), LOW: t('Độ tin cậy thấp') });
