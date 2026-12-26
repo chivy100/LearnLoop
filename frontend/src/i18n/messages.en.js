@@ -506,6 +506,7 @@ export const EN = Object.freeze({
   'Kiểm duyệt viên nền tảng': 'Platform Moderator',
   'Quản trị viên nền tảng': 'Platform Admin',
   'Việt Nam (tại chỗ / hybrid)': 'Vietnam (on-site / hybrid)',
+  'Mục này đã có trong danh sách theo dõi.': 'This item is already in the watchlist.',
   'Từ xa (chấp nhận Việt Nam)': 'Remote (open to Vietnam)',
   'Quốc tế': 'International',
   'Chưa có': 'None',

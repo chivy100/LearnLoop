@@ -10,6 +10,13 @@ import {
 
 export { extractAiMeta };
 
+const GEOGRAPHY_LABELS_VI = Object.freeze({
+  vn_onsite_hybrid: 'Việt Nam (tại chỗ / hybrid)',
+  vn_eligible_remote: 'Từ xa (chấp nhận Việt Nam)',
+  international_labeled: 'Quốc tế',
+  all_v1_separated: 'Nhiều khu vực (thống kê gộp)',
+});
+
 const metricSchema = z.object({ label: z.string().trim().min(1).max(120), count: z.number().int().nonnegative(), ratioPct: z.string().max(16) }).strict();
 const snapshotSchema = z.object({
   reportPeriod: z.string().min(1).max(80), geography: z.string().min(1).max(80), itDomain: z.literal('IT_V1'),
@@ -137,7 +144,7 @@ export function createMockDeterministicAiUc02Adapter() {
         : ['Chưa có chỉ số tổng hợp hàng đầu (top metric) trong ảnh chụp báo cáo này.'];
       return Object.freeze({
         summaryParagraphs: [
-          `Đây là bản diễn giải chỉ đọc từ báo cáo thị trường IT cho giai đoạn ${snapshot.reportPeriod} tại phạm vi ${snapshot.geography}. Báo cáo ghi nhận ${snapshot.sampleSize} tin tuyển dụng trong mẫu dữ liệu.${sampleCaveat}`,
+          `Đây là bản diễn giải chỉ đọc từ báo cáo thị trường IT cho giai đoạn ${snapshot.reportPeriod} tại phạm vi ${GEOGRAPHY_LABELS_VI[snapshot.geography] ?? snapshot.geography}. Báo cáo ghi nhận ${snapshot.sampleSize} tin tuyển dụng trong mẫu dữ liệu.${sampleCaveat}`,
           `${HIRING_DISCLAIMER_VI}${snapshot.syntheticCount > 0 ? ` ${SYNTHETIC_WARNING_VI}` : ''}`,
         ],
         keyHighlights,

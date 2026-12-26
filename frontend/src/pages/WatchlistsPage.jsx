@@ -189,7 +189,7 @@ export default function WatchlistsPage() {
     if (busy || !target || !target.includes(':')) return;
     const [kind, targetId] = target.split(':');
     if (!targetId) return;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setNotice('');
     try {
       await marketApi.addWatchlistItem(
         id,

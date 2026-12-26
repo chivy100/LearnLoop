@@ -395,6 +395,9 @@ test('HTTP endpoints emit meta.ai and enforce provisional AI rate limits (429 RA
   assert.equal(b2.meta.ai.mode, 'fallback_deterministic');
   assert.equal(b2.meta.ai.fallbackReason, 'LOCAL_RUNTIME_UNAVAILABLE');
   assert.deepEqual(b2.data.metrics, report.metrics);
+  // The summary names the area in words, never by its stored code.
+  assert.match(JSON.stringify(b2.data.interpretation), /tại phạm vi Từ xa \(chấp nhận Việt Nam\)/);
+  assert.doesNotMatch(JSON.stringify(b2.data.interpretation), /vn_eligible_remote/);
 
   const r2Limited = await fetch(`${origin}/api/v1/market/reports/${REPORT_ID}/interpret`, { method: 'POST' });
   assert.equal(r2Limited.status, 429);
