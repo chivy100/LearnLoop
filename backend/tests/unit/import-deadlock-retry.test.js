@@ -14,7 +14,7 @@ import {
   runTransactionWithDeadlockRetry,
 } from '../../src/modules/trust-governance/authz-tx.js';
 
-const tlsFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'learnloop-tsk014-retry-'));
+const tlsFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'learnloop-import-retry-'));
 const tlsFixtureCaPath = path.join(tlsFixtureDirectory, 'test-ca.pem');
 fs.writeFileSync(tlsFixtureCaPath, tls.rootCertificates[1], 'utf8');
 after(() => fs.rmSync(tlsFixtureDirectory, { recursive: true, force: true }));

@@ -526,7 +526,7 @@ export function g5TestAppGrantGate(schema, migrationPlan) {
   if (schema?.name !== 'learnloop_test') return failResult('G5 app grant package is authorized for learnloop_test only.');
   if (!profile || profile.id !== G5_PROFILE_ID || profile.status !== 'PO_APPROVED' || profile.approved !== true
     || profile.profileSha256 !== G5_PROFILE_SHA256 || profile.manifestSha256 !== G5_MANIFEST_SHA256) {
-    return failResult('Exact PO-approved g5-foundation@2 profile and manifest hashes are not verified.');
+    return failResult('Exact owner-approved g5-foundation@2 profile and manifest hashes are not verified.');
   }
   const expectedIds = profile.migrationIds;
   if (!Array.isArray(expectedIds) || schema.migrations?.length !== expectedIds.length

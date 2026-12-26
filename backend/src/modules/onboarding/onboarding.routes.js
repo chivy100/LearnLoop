@@ -1,5 +1,5 @@
 import express from 'express';
-import { DEC_G5_03_JSON_BODY_LIMIT_BYTES } from '../../config/env.js';
+import { DEFAULT_JSON_BODY_LIMIT_BYTES } from '../../config/env.js';
 import { jsonParseErrorMapper, requireJsonContentType } from '../../http/error-handler.js';
 import { validate } from '../../http/middleware/validate.js';
 import {
@@ -11,7 +11,7 @@ import { onboardingRequests } from './onboarding.schemas.js';
 export function createOnboardingRouter({
   onboardingService,
   authenticateMiddleware,
-  jsonBodyLimit = DEC_G5_03_JSON_BODY_LIMIT_BYTES,
+  jsonBodyLimit = DEFAULT_JSON_BODY_LIMIT_BYTES,
   now = () => new Date(),
 } = {}) {
   if (!onboardingService || typeof onboardingService.active !== 'function' || typeof onboardingService.updateProgress !== 'function') {
@@ -40,7 +40,7 @@ export function createOnboardingRouter({
 export function createOnboardingContextualDismissalRouter({
   contextualDismissalService,
   authenticateMiddleware,
-  jsonBodyLimit = DEC_G5_03_JSON_BODY_LIMIT_BYTES,
+  jsonBodyLimit = DEFAULT_JSON_BODY_LIMIT_BYTES,
   now = () => new Date(),
 } = {}) {
   if (!contextualDismissalService || (typeof contextualDismissalService.dismiss !== 'function' && typeof contextualDismissalService.dismissContextualHint !== 'function')) {

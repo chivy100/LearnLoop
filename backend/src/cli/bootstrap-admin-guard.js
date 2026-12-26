@@ -29,7 +29,7 @@ export function validateAdminBootstrapPreflight({
     throw new AppError({
       statusCode: 403,
       code: 'BOOTSTRAP_PROD_BLOCKED',
-      message: 'CLI-ID-07 bootstrap is strictly blocked in production environments without explicit break-glass governance',
+      message: 'Admin bootstrap is strictly blocked in production environments without explicit break-glass governance',
     });
   }
 
@@ -38,7 +38,7 @@ export function validateAdminBootstrapPreflight({
     throw new AppError({
       statusCode: 422,
       code: 'VALIDATION_ERROR',
-      message: 'Invalid CLI-ID-07 bootstrap input',
+      message: 'Invalid admin bootstrap input',
       details: parsed.error.issues.map((issue) => ({
         field: issue.path.join('.') || '<input>',
         issue: 'VALIDATION_ERROR',

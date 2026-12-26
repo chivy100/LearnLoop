@@ -41,7 +41,7 @@ test('[PURE UNIT MOCK] fixture setup is synthetic and cleanup is bounded to owne
   assert.equal(fixture.actorUserId, 101);
   assert.equal(fixture.actorTokenVersion, '1');
   assert.equal(fixture.organizationPublicId, RUN_ID);
-  assert.equal(fixture.targetEmail, 'g5-tsk008-learner-' + RUN_ID + '@example.invalid');
+  assert.equal(fixture.targetEmail, 'g5-fixture-learner-' + RUN_ID + '@example.invalid');
   assert.deepEqual(fixture.trackedIdsByTable, {
     users: [101, 102],
     organizations: [201],
@@ -112,7 +112,7 @@ test('[PURE UNIT MOCK] cleanup rejects fixture IDs not created by this helper', 
       databaseName: 'learnloop_test',
       fixture: { trackedIdsByTable: { users: [42] } },
     }),
-    (error) => error.code === 'UNOWNED_TSK008_FIXTURE',
+    (error) => error.code === 'UNOWNED_FIXTURE',
   );
   assert.equal(calls, 0);
 });

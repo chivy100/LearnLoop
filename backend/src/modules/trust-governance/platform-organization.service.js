@@ -184,7 +184,7 @@ export function createPlatformOrganizationService({
     return resource;
   }
 
-  // D7: a privileged decision about an organization the actor belongs to goes to another Platform Admin.
+  // a privileged decision about an organization the actor belongs to goes to another Platform Admin.
   async function assertUnaffiliated(tx, organizationId, actorUserId) {
     if (await isAffiliated(tx, { organizationId, userId: actorUserId }, repository)) {
       return rejectAfterAuthorizedAudit(recusalRequired('You belong to this organization, so another Platform Admin has to decide'), {
@@ -250,7 +250,7 @@ export function createPlatformOrganizationService({
         const refused = await assertUnaffiliated(tx, organization.id, liveContext.user.id);
         if (refused) return refused;
         await assertNotPrivilegedPlatform(tx, targetUser.id, repository);
-        // D1: the other roles held in this organization are replaced, never added to. Other organizations are not touched.
+        // The other roles held in this organization are replaced, never added to. Other organizations are not touched.
         const replaced = roleRows.filter((role) => role.status === 'active' && role.role_code !== 'org_admin');
         const holdsThem = membership?.status === 'active' && replaced.length > 0;
         if (holdsThem && !replaceRoles) {

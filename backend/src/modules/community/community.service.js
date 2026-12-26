@@ -642,7 +642,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
               throw fail(403, 'FORBIDDEN', 'Another moderator has to decide a report about your own content');
             }
           }
-          // D7: a moderator who belongs to the organization steps aside for one who does not. With nobody
+          // a moderator who belongs to the organization steps aside for one who does not. With nobody
           // else, only hiding (protective, reversible) is left, and it is marked for a later review.
           let affiliated = false;
           if (platform) {

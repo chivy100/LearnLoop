@@ -295,7 +295,7 @@ test('[IN-MEMORY MOCK HTTP] Cookie CSRF guard isolates cookie routes from Bearer
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
-  // 1. CSRF-01: Missing X-CSRF-Protection on /auth/refresh -> 403 CSRF_HEADER_MISSING
+  // 1. Missing X-CSRF-Protection on /auth/refresh -> 403 CSRF_HEADER_MISSING
   const missingHeaderRes = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
     method: 'POST',
     headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
@@ -304,7 +304,7 @@ test('[IN-MEMORY MOCK HTTP] Cookie CSRF guard isolates cookie routes from Bearer
   assert.equal(missingHeaderRes.status, 403);
   assert.equal((await missingHeaderRes.json()).error.code, 'CSRF_HEADER_MISSING');
 
-  // 2. CSRF-01: Express 5 path variants (trailing slash, uppercase, query, logout-all) must NOT bypass CSRF
+  // 2. Express 5 path variants (trailing slash, uppercase, query, logout-all) must NOT bypass CSRF
   for (const variantPath of [
     '/api/v1/auth/refresh/',
     '/API/V1/AUTH/REFRESH',
@@ -332,7 +332,7 @@ test('[IN-MEMORY MOCK HTTP] Cookie CSRF guard isolates cookie routes from Bearer
     assert.equal(validVariantRes.status, 200, `Expected 200 on valid ${variantPath}`);
   }
 
-  // 3. CSRF-01: Wrong Origin on /auth/logout -> 403 CSRF_ORIGIN_MISMATCH
+  // 3. Wrong Origin on /auth/logout -> 403 CSRF_ORIGIN_MISMATCH
   const badOriginRes = await fetch(`${baseUrl}/api/v1/auth/logout`, {
     method: 'POST',
     headers: { origin: 'https://evil.example', 'x-csrf-protection': '1', 'content-type': 'application/json' },
@@ -341,7 +341,7 @@ test('[IN-MEMORY MOCK HTTP] Cookie CSRF guard isolates cookie routes from Bearer
   assert.equal(badOriginRes.status, 403);
   assert.equal((await badOriginRes.json()).error.code, 'CSRF_ORIGIN_MISMATCH');
 
-  // 4. CSRF-01: Valid Origin + X-CSRF-Protection: 1 on /refresh, /logout, /logout-all -> 200
+  // 4. Valid Origin + X-CSRF-Protection: 1 on /refresh, /logout, /logout-all -> 200
   for (const okPath of ['/api/v1/auth/refresh', '/api/v1/auth/logout', '/api/v1/auth/logout-all']) {
     const okRes = await fetch(`${baseUrl}${okPath}`, {
       method: 'POST',

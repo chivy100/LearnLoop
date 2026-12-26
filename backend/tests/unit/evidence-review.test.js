@@ -319,11 +319,11 @@ test('revokeEvidenceShare runs via coordinator, propagates audit rollback, and s
   assert.equal(dbFail.rollbacks, 1);
   assert.equal(dbFail.auditEvents.length, 0);
 
-  // A5: revoking last share on never-reviewed pending_review returns to unreviewed (editable)
+  // revoking last share on never-reviewed pending_review returns to unreviewed (editable)
   assert.equal(result.reviewStatus, 'unreviewed');
   assert.equal(ok.statements.some(({ sql }) => sql.includes("review_status = ?")), true);
 
-  // A5: revoking last share on resubmitted pending_review restores prior needs_revision outcome
+  // revoking last share on resubmitted pending_review restores prior needs_revision outcome
   const resubRevoke = createEvidenceHarness({ actorId: 7, actorRoles: ['learner'], evidenceStatus: 'pending_review', activeShareExists: true, priorReviewOutcome: 'needs_revision' });
   const resubResult = await resubRevoke.service.revokeEvidenceShare({ authContext: resubRevoke.authContext, userSkillId: '60', evidenceId: '50', payload: { orgId: ORG_A }, requestId: 'req-rev-2' });
   assert.equal(resubResult.visibility, 'private');
@@ -331,7 +331,7 @@ test('revokeEvidenceShare runs via coordinator, propagates audit rollback, and s
   const updateCall = resubRevoke.statements.find(({ sql }) => sql.startsWith("UPDATE skill_evidence SET visibility = 'private', review_status = ?"));
   assert.deepEqual(updateCall.params, ['needs_revision', '50', 7]);
 
-  // A5: approved evidence stays approved when share is revoked
+  // approved evidence stays approved when share is revoked
   const approvedRevoke = createEvidenceHarness({ actorId: 7, actorRoles: ['learner'], evidenceStatus: 'approved', activeShareExists: true });
   const approvedResult = await approvedRevoke.service.revokeEvidenceShare({ authContext: approvedRevoke.authContext, userSkillId: '60', evidenceId: '50', payload: { orgId: ORG_A }, requestId: 'req-rev-3' });
   assert.equal(approvedResult.visibility, 'private');

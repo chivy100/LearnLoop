@@ -45,12 +45,12 @@ test('[GATED MYSQL INTEGRATION] Support workflows: withdrawal race & org_admin r
 
   const insertUser = async (label, { verified = true, status = 'active' } = {}) => {
     const publicId = randomUUID();
-    const email = `b4-${label}-${publicId}@example.invalid`;
+    const email = `support-${label}-${publicId}@example.invalid`;
     const [res] = await exec(
       gatewayA,
       `INSERT INTO users (public_id, email_normalized, email_display, display_name, status, email_verified_at, token_version, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ${verified ? 'UTC_TIMESTAMP(3)' : 'NULL'}, 1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-      [publicId, email, email, `B4 ${label}`, status],
+      [publicId, email, email, `Support ${label}`, status],
     );
     return { id: String(res.insertId), publicId, email };
   };
@@ -60,7 +60,7 @@ test('[GATED MYSQL INTEGRATION] Support workflows: withdrawal race & org_admin r
     const [res] = await exec(
       gatewayA,
       "INSERT INTO organizations (public_id, slug, name, status, created_by_user_id, verified_by_user_id, verified_at, created_at, updated_at) VALUES (?, ?, ?, 'approved', ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))",
-      [publicId, `b4-${label}-${publicId}`, `B4 ${label}`, creatorId, creatorId],
+      [publicId, `support-${label}-${publicId}`, `Support ${label}`, creatorId, creatorId],
     );
     return { id: String(res.insertId), publicId };
   };
@@ -85,7 +85,7 @@ test('[GATED MYSQL INTEGRATION] Support workflows: withdrawal race & org_admin r
     const [fb] = await exec(
       gatewayA,
       `INSERT INTO feedback_submissions (public_id, organization_id, target_recipient_user_id, audience_scope, topic, body, display_period_bucket, created_at, updated_at)
-       VALUES (?, ?, ?, 'anonymous_mode', 'B4 topic', 'B4 anonymous feedback body', '2026-11', UTC_DATE(), UTC_DATE())`,
+       VALUES (?, ?, ?, 'anonymous_mode', 'Support topic', 'Anonymous feedback body', '2026-11', UTC_DATE(), UTC_DATE())`,
       [feedbackPub, orgId, targetRecipientId],
     );
     await exec(gatewayA, 'INSERT INTO feedback_sender_refs (feedback_id, sender_ref) VALUES (?, ?)', [fb.insertId, senderRef(senderId)]);

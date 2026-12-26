@@ -462,7 +462,7 @@ test('an owner whose account is no longer active is rejected at approval', async
   assert.equal(db.proposals[0].status, 'under_review');
 });
 
-test('D6: the author of a proposal cannot approve it, with or without a recorded author', async () => {
+test('the author of a proposal cannot approve it, with or without a recorded author', async () => {
   const db = createFakeProposalsDb();
   const service = createImprovementProposalsService({ dbGateway: db.dbGateway, auditWriter: db.auditWriter });
   const author = { userId: 1, tokenVersion: '1' };

@@ -1,5 +1,5 @@
 import express from 'express';
-import { DEC_G5_03_JSON_BODY_LIMIT_BYTES } from '../config/env.js';
+import { DEFAULT_JSON_BODY_LIMIT_BYTES } from '../config/env.js';
 import { requestIdMiddleware } from './middleware/request-id.js';
 import { createAccessLogMiddleware } from './middleware/access-log.js';
 import {
@@ -26,7 +26,7 @@ export function createFoundationApp({
   checkDatabase,
   accessLog = false,
 } = {}) {
-  const jsonBodyLimit = config?.JSON_BODY_LIMIT_BYTES ?? DEC_G5_03_JSON_BODY_LIMIT_BYTES;
+  const jsonBodyLimit = config?.JSON_BODY_LIMIT_BYTES ?? DEFAULT_JSON_BODY_LIMIT_BYTES;
 
   const app = express();
   app.disable('x-powered-by');

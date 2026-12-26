@@ -1,5 +1,5 @@
 import express from 'express';
-import { DEC_G5_03_JSON_BODY_LIMIT_BYTES } from '../../config/env.js';
+import { DEFAULT_JSON_BODY_LIMIT_BYTES } from '../../config/env.js';
 import { jsonParseErrorMapper, requireJsonContentType } from '../../http/error-handler.js';
 import { createDuplicateSubmissionGuard } from '../../http/middleware/duplicate-guard.js';
 import { AppError } from '../../shared/errors/app-error.js';
@@ -11,7 +11,7 @@ import { createOrgFeedbackController, UUID_PATTERN } from './support.controller.
 export function createOrgFeedbackRouter({
   feedbackService,
   authenticateMiddleware,
-  jsonBodyLimit = DEC_G5_03_JSON_BODY_LIMIT_BYTES,
+  jsonBodyLimit = DEFAULT_JSON_BODY_LIMIT_BYTES,
   now = () => new Date(),
 } = {}) {
   if (!feedbackService || typeof feedbackService.submit !== 'function') {

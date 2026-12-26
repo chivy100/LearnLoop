@@ -63,11 +63,11 @@ test('[GATED MYSQL INTEGRATION] live Education Intelligence N=10, primary/comple
 
     await gateway.withTransaction(async (tx) => {
       const createUser = async (tag) => {
-        const email = `tsk030-${tag}-${shortId}@test.learnloop.invalid`;
+        const email = `privacy-${tag}-${shortId}@test.learnloop.invalid`;
         const [r] = await tx.execute(
           `INSERT INTO users (public_id, email_normalized, email_display, display_name, status, email_verified_at)
            VALUES (?, ?, ?, ?, 'active', UTC_TIMESTAMP(3))`,
-          [randomUUID(), email, email, `TSK030 ${tag} ${shortId}`],
+          [randomUUID(), email, email, `Privacy ${tag} ${shortId}`],
         );
         return String(r.insertId);
       };
@@ -79,7 +79,7 @@ test('[GATED MYSQL INTEGRATION] live Education Intelligence N=10, primary/comple
       const [oRes] = await tx.execute(
         `INSERT INTO organizations (public_id, slug, name, description, status, created_by_user_id, verified_by_user_id, verified_at)
          VALUES (?, ?, ?, 'Synthetic org', 'approved', ?, ?, UTC_TIMESTAMP(3))`,
-        [orgPublicId, `tsk030-org-${shortId}`, `TSK030 Org ${shortId}`, adminUserId, adminUserId],
+        [orgPublicId, `privacy-org-${shortId}`, `Privacy Org ${shortId}`, adminUserId, adminUserId],
       );
       orgId = String(oRes.insertId);
 

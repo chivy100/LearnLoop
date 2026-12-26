@@ -1404,7 +1404,7 @@ test('[IN-MEMORY MOCK] REF-01 & REF-02: Login -> Protected /me/contexts -> Atomi
   // The legacy 'learner' grant is not a role and is no longer reported.
   assert.deepEqual(meBody.data.platformRoles, []);
 
-  // REF-01: Normal refresh T0 -> T1
+  // Normal refresh T0 -> T1
   ctx.dbGateway.lockTrace.length = 0;
   currentEpochMs += 5_000;
   const ref1Res = await fetch(`${ctx.baseUrl}/api/v1/auth/refresh`, {
@@ -1436,7 +1436,7 @@ test('[IN-MEMORY MOCK] REF-01 & REF-02: Login -> Protected /me/contexts -> Atomi
   const updateT0Idx = ctx.dbGateway.lockTrace.findIndex((e) => e.sql.startsWith("UPDATE auth_sessions SET status = 'rotated'"));
   assert.ok(insertT1Idx >= 0 && updateT0Idx > insertT1Idx);
 
-  // REF-02: Concurrent T0 hits within <= 2s and grace_hit_count < 2
+  // Concurrent T0 hits within <= 2s and grace_hit_count < 2
   currentEpochMs += 500;
   const graceHit1 = await fetch(`${ctx.baseUrl}/api/v1/auth/refresh`, {
     method: 'POST',
@@ -1640,7 +1640,7 @@ test('[IN-MEMORY MOCK] REF-07, REF-08, REF-05 Logout (Opt A) & Dual-Credential L
   });
   assert.equal(refBAfterLogoutAll.status, 401);
 
-  // REF-07: Idle (> 7d) & Absolute (> 30d ceiling)
+  // Idle (> 7d) & Absolute (> 30d ceiling)
   const expUser = await registerVerifyAndLogin(ctx, { email: 'expiry@example.com' });
   currentEpochMs += 7 * 24 * 60 * 60 * 1000 + 1000; // > 7d idle
   const idleExp = await fetch(`${ctx.baseUrl}/api/v1/auth/refresh`, {
@@ -1866,7 +1866,7 @@ test('[PURE UNIT] runAuthTransaction preserves rollback, mapping, and 1213 retry
   assert.deepEqual(exhaustedGateway.counts, { attempts: 3, rollbacks: 3, commits: 0, releases: 3 });
 });
 
-test('[IN-MEMORY MOCK] CSRF-01 cookie Origin/header guards, Login Origin exemption vs cookie presence, Rate Limit + TRUST_PROXY=false & zero secret leakage', async (t) => {
+test('[IN-MEMORY MOCK] Cookie Origin/header guards, Login Origin exemption vs cookie presence, Rate Limit + TRUST_PROXY=false & zero secret leakage', async (t) => {
   const ctx = await startTestHttpServer({
     rateLimitOverrides: {
       loginIpEmailLimit: 3,
@@ -2008,7 +2008,7 @@ test('[IN-MEMORY MOCK] REF-06, 30d absolute ceiling across rotations & /me/conte
   assert.equal(expiredAtAbs.status, 401);
   assert.equal((await expiredAtAbs.json()).error.code, 'SESSION_EXPIRED');
 
-  // REF-06: Suspended user OR stale token_version during refresh rejected + cookie cleared
+  // Suspended user OR stale token_version during refresh rejected + cookie cleared
   currentEpochMs = Date.parse('2026-12-01T00:00:00.000Z');
   const s2 = await registerVerifyAndLogin(ctx, { email: 'ref06@example.com' });
   const u2 = ctx.dbGateway.state.users.find((u) => u.id === s2.userId);
@@ -3390,7 +3390,7 @@ test('[IN-MEMORY MOCK] Lazy revocation audit covers inactive, stale, combined, z
   assert.equal(rollbackCtx.dbGateway.state.auditLogs.length, 0);
 });
 
-test('[PURE UNIT & IN-MEMORY MOCK HTTP] GROUP E2: Default 23 isolated stores including Personal Growth standard authenticated rate limit, approved Platform Admin and Account Closure separate IP/actor stores, real 60/15m /logout limit, unauth /me/contexts isolation, concurrent saturation & timer cleanup', async (t) => {
+test('[PURE UNIT & IN-MEMORY MOCK HTTP] Default 23 isolated stores including Personal Growth standard authenticated rate limit, approved Platform Admin and Account Closure separate IP/actor stores, real 60/15m /logout limit, unauth /me/contexts isolation, concurrent saturation & timer cleanup', async (t) => {
   // 1. Verify default createAuthRateLimiters creates 23 independent BoundedMemoryStores (10,000 maxEntries each)
   const defaultLimiters = createAuthRateLimiters();
   try {

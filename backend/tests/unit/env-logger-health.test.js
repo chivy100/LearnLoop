@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
-import { DEC_G5_03_JSON_BODY_LIMIT_BYTES, parseEnv } from '../../src/config/env.js';
+import { DEFAULT_JSON_BODY_LIMIT_BYTES, parseEnv } from '../../src/config/env.js';
 import { createFoundationApp } from '../../src/http/app.js';
 import { createLogger, redactValue } from '../../src/infra/logger.js';
 import {
@@ -80,7 +80,7 @@ test('[PURE UNIT] parseEnv fails fast on missing vars, wildcard CORS, origin pat
   const omittedLimitDev = validDevEnv();
   delete omittedLimitDev.JSON_BODY_LIMIT_BYTES;
   const devCfg = parseEnv(omittedLimitDev);
-  assert.equal(devCfg.JSON_BODY_LIMIT_BYTES, DEC_G5_03_JSON_BODY_LIMIT_BYTES);
+  assert.equal(devCfg.JSON_BODY_LIMIT_BYTES, DEFAULT_JSON_BODY_LIMIT_BYTES);
   assert.equal(devCfg.JSON_BODY_LIMIT_PROVISIONAL, false);
 
   const prodWithoutLimit = validDevEnv({
@@ -95,7 +95,7 @@ test('[PURE UNIT] parseEnv fails fast on missing vars, wildcard CORS, origin pat
     AI_PROVIDER_MODE: 'disabled',
   });
   delete prodWithoutLimit.JSON_BODY_LIMIT_BYTES;
-  assert.equal(parseEnv(prodWithoutLimit).JSON_BODY_LIMIT_BYTES, DEC_G5_03_JSON_BODY_LIMIT_BYTES);
+  assert.equal(parseEnv(prodWithoutLimit).JSON_BODY_LIMIT_BYTES, DEFAULT_JSON_BODY_LIMIT_BYTES);
   assert.throws(() => parseEnv(validDevEnv({ JSON_BODY_LIMIT_BYTES: '131072' })), /fixes JSON_BODY_LIMIT_BYTES at 262144/);
 
   const stagingExplicit = validDevEnv({
@@ -108,7 +108,7 @@ test('[PURE UNIT] parseEnv fails fast on missing vars, wildcard CORS, origin pat
     JSON_BODY_LIMIT_BYTES: '262144',
   });
   const stgCfg = parseEnv(stagingExplicit);
-  assert.equal(stgCfg.JSON_BODY_LIMIT_BYTES, DEC_G5_03_JSON_BODY_LIMIT_BYTES);
+  assert.equal(stgCfg.JSON_BODY_LIMIT_BYTES, DEFAULT_JSON_BODY_LIMIT_BYTES);
   assert.equal(stgCfg.JSON_BODY_LIMIT_PROVISIONAL, false);
   assert.equal(stgCfg.COOKIE_SECURE, true);
 

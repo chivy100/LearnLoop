@@ -1,7 +1,7 @@
 import express from 'express';
 import { AppError } from '../../shared/errors/app-error.js';
 import { jsonParseErrorMapper, requireJsonContentType } from '../../http/error-handler.js';
-import { DEC_G5_03_JSON_BODY_LIMIT_BYTES } from '../../config/env.js';
+import { DEFAULT_JSON_BODY_LIMIT_BYTES } from '../../config/env.js';
 import { NUMERIC_ID_PATTERN, UUID_PATTERN } from './org-assignment.schemas.js';
 import { createOrgAssignmentController } from './trust-governance.controller.js';
 
@@ -30,7 +30,7 @@ export function createOrgAssignmentRouter({
   orgAssignmentService,
   authenticateMiddleware,
   rateLimiters,
-  jsonBodyLimit = DEC_G5_03_JSON_BODY_LIMIT_BYTES,
+  jsonBodyLimit = DEFAULT_JSON_BODY_LIMIT_BYTES,
   now = () => new Date(),
 } = {}) {
   if (!orgAssignmentService || typeof orgAssignmentService.assignMember !== 'function') {

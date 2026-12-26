@@ -49,7 +49,7 @@ const SAFE_FAILURES = Object.freeze({
   MIGRATION_PROFILE_BASE_NOT_APPLIED: 'The approved base profile is not fully present in the target ledger; no incremental DDL was started.',
   MIGRATION_LEDGER_INVALID: 'The migration ledger is malformed or unreadable; no migration DDL was started.',
   MIGRATION_LEDGER_DUPLICATE_VERSION: 'The migration ledger contains duplicate version rows; no migration DDL was started.',
-  MIGRATION_PROFILE_NOT_APPROVED: 'The migration profile is pending explicit PO approval for its exact profile checksum; apply is refused.',
+  MIGRATION_PROFILE_NOT_APPROVED: 'The migration profile is pending explicit owner approval for its exact profile checksum; apply is refused.',
   MIGRATION_PROFILE_DEPENDENCY_MISSING: 'The selected profile is not dependency-closed; no DDL was started.',
   MIGRATION_PROFILE_ORDER_INVALID: 'The selected profile order violates a declared migration dependency; no DDL was started.',
   MIGRATION_MANIFEST_VERSION_CONFLICT: 'Versioned manifests disagree about a migration identity or checksum; no DDL was started.',
@@ -384,13 +384,13 @@ export function renderMigrationPlan(profileResult, targetDatabase) {
   const { profile, plan, profileSha256, approved } = profileResult;
   const lines = [
     `Migration plan for ${targetDatabase}, profile ${profile.id}@${profile.version} (offline; no database connection opened)`,
-    `Profile status: ${profile.status}${approved ? '' : ' — APPLY DISABLED pending PO approval'}`,
+    `Profile status: ${profile.status}${approved ? '' : ' — APPLY DISABLED pending owner approval'}`,
     `Profile SHA-256: ${profileSha256}`,
     `Profile migrations: ${plan.migrations.length}; manifest entries: ${plan.entries.length}; ACTIVE outside profile: ${plan.entries.filter((entry) => entry.kind === 'migration' && entry.status === 'ACTIVE' && !profile.migrationIds.includes(entry.id)).length}`,
     'Ledger state: NOT READ in plan mode.',
     approved
       ? 'Would run after apply-time identity, TLS, grants, ledger and lock preflight:'
-      : 'Candidate sequence only; no migration can run until PO approves this exact profile SHA-256:',
+      : 'Candidate sequence only; no migration can run until the owner approves this exact profile SHA-256:',
   ];
   for (const migration of plan.migrations) lines.push(`  APPLY ${migration.version} (${migration.statements.length} statements)`);
   const nonActive = plan.entries.filter((entry) => entry.kind !== 'migration' || entry.status !== 'ACTIVE'
@@ -413,7 +413,7 @@ export const MIGRATION_CLI_USAGE = [
   '',
   'A named profile is mandatory; the full ACTIVE set is never selected implicitly. Plan mode',
   'is the default and never opens a database connection. Apply refuses profiles not explicitly',
-  'PO-approved for the displayed profile SHA-256. Apply is forward-only and',
+  'owner-approved for the displayed profile SHA-256. Apply is forward-only and',
   'requires the exact database confirmation, local MySQL80_2 endpoint, strict TLS, the dedicated',
   'learnloop_migrator account, matching CURRENT_USER()/DATABASE(), and complete direct grants.',
   'MySQL DDL is not atomic; after any DDL failure stop and have an operator inspect the schema',

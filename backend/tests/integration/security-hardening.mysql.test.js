@@ -65,7 +65,7 @@ test('[GATED MYSQL INTEGRATION] race & token revocation', {
       gatewayA,
       `INSERT INTO users (public_id, email_normalized, email_display, display_name, status, email_verified_at, token_version, created_at, updated_at)
        VALUES (?, ?, ?, ?, 'active', ${verified ? 'UTC_TIMESTAMP(3)' : 'NULL'}, 1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-      [publicId, email, email, `B1 ${label}`],
+      [publicId, email, email, `Hardening ${label}`],
     );
     return { id: String(res.insertId), publicId, email };
   };

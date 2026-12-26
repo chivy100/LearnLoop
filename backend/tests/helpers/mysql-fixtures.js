@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { assertSafeDbTarget } from '../../../db/seeds/env-guard.js';
 import { cleanupTrackedFixtures } from './fixture-cleanup.js';
 
-const FIXTURE_OWNER = Symbol('tsk008.mysql.fixture.owner');
+const FIXTURE_OWNER = Symbol('mysql.fixture.owner');
 const FIXTURE_EMAIL_DOMAIN = 'example.invalid';
 
 function requireGateway(dbGateway) {
@@ -14,7 +14,7 @@ function requireGateway(dbGateway) {
 function validateRunId(runId) {
   if (typeof runId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(runId)) {
     const error = new Error('fixture run ID must be a UUID');
-    error.code = 'INVALID_TSK008_FIXTURE_RUN_ID';
+    error.code = 'INVALID_FIXTURE_RUN_ID';
     throw error;
   }
 }
@@ -41,10 +41,10 @@ export async function createTsk008Fixtures({
   assertSafeDbTarget({ appEnv, nodeEnv, databaseName, operation: 'test_run' });
   validateRunId(runId);
 
-  const actorEmail = 'g5-tsk008-admin-' + runId + '@' + FIXTURE_EMAIL_DOMAIN;
-  const targetEmail = 'g5-tsk008-learner-' + runId + '@' + FIXTURE_EMAIL_DOMAIN;
+  const actorEmail = 'g5-fixture-admin-' + runId + '@' + FIXTURE_EMAIL_DOMAIN;
+  const targetEmail = 'g5-fixture-learner-' + runId + '@' + FIXTURE_EMAIL_DOMAIN;
   const organizationPublicId = runId;
-  const organizationSlug = 'g5-tsk008-' + runId;
+  const organizationSlug = 'g5-fixture-' + runId;
   const tracked = {
     users: [],
     organizations: [],
@@ -62,7 +62,7 @@ export async function createTsk008Fixtures({
       const userId = Number(result?.insertId);
       if (!Number.isSafeInteger(userId) || userId <= 0) {
         const error = new Error('fixture user insert did not return a valid ID');
-        error.code = 'INVALID_TSK008_FIXTURE_INSERT_RESULT';
+        error.code = 'INVALID_FIXTURE_INSERT_RESULT';
         throw error;
       }
       tracked.users.push(userId);
@@ -80,7 +80,7 @@ export async function createTsk008Fixtures({
     const organizationId = Number(organizationResult?.insertId);
     if (!Number.isSafeInteger(organizationId) || organizationId <= 0) {
       const error = new Error('fixture organization insert did not return a valid ID');
-      error.code = 'INVALID_TSK008_FIXTURE_INSERT_RESULT';
+      error.code = 'INVALID_FIXTURE_INSERT_RESULT';
       throw error;
     }
     tracked.organizations.push(organizationId);
@@ -95,7 +95,7 @@ export async function createTsk008Fixtures({
       const membershipId = Number(result?.insertId);
       if (!Number.isSafeInteger(membershipId) || membershipId <= 0) {
         const error = new Error('fixture membership insert did not return a valid ID');
-        error.code = 'INVALID_TSK008_FIXTURE_INSERT_RESULT';
+        error.code = 'INVALID_FIXTURE_INSERT_RESULT';
         throw error;
       }
       tracked.org_memberships.push(membershipId);
@@ -114,7 +114,7 @@ export async function createTsk008Fixtures({
       const roleId = Number(result?.insertId);
       if (!Number.isSafeInteger(roleId) || roleId <= 0) {
         const error = new Error('fixture role insert did not return a valid ID');
-        error.code = 'INVALID_TSK008_FIXTURE_INSERT_RESULT';
+        error.code = 'INVALID_FIXTURE_INSERT_RESULT';
         throw error;
       }
       tracked.membership_roles.push(roleId);
@@ -129,7 +129,7 @@ export async function createTsk008Fixtures({
     const actorTokenVersion = actorRows?.[0]?.tokenVersion;
     if (typeof actorTokenVersion !== 'string' || !/^\d+$/.test(actorTokenVersion)) {
       const error = new Error('fixture actor token version could not be verified');
-      error.code = 'INVALID_TSK008_FIXTURE_INSERT_RESULT';
+      error.code = 'INVALID_FIXTURE_INSERT_RESULT';
       throw error;
     }
 
@@ -167,7 +167,7 @@ export async function cleanupTsk008Fixtures({
 } = {}) {
   if (!fixture || fixture[FIXTURE_OWNER] !== true) {
     const error = new Error('cleanup requires fixture ownership returned by createTsk008Fixtures');
-    error.code = 'UNOWNED_TSK008_FIXTURE';
+    error.code = 'UNOWNED_FIXTURE';
     throw error;
   }
   return cleanupTrackedFixtures({

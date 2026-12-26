@@ -158,7 +158,7 @@ test('Cohort A: registerLearner atomically inserts PENDING marker inside the sam
 });
 
 test('Cohort B: existing account with NO row or v1.0 COMPLETED never auto-starts or shows update prompt', async () => {
-  // B1: Existing account with NO onboarding progress row => NOT_APPLICABLE (NOT treated as new!)
+  // Existing account with NO onboarding progress row => NOT_APPLICABLE (NOT treated as new!)
   const noRow = statefulGateway({ progress: null });
   const b1 = await createOnboardingService({ dbGateway: noRow.dbGateway }).active({
     authContext: { userId: 7, tokenVersion: '3' },
@@ -170,7 +170,7 @@ test('Cohort B: existing account with NO row or v1.0 COMPLETED never auto-starts
   assert.equal(b1.shouldAutoStart, false);
   assert.equal(b1.resumeStepKey, null);
 
-  // B2: Existing account that completed v1.0 => COMPLETED, NO update prompt, v1.0 history preserved
+  // Existing account that completed v1.0 => COMPLETED, NO update prompt, v1.0 history preserved
   const v1Done = statefulGateway({
     progress: { id: 12, latestCompletedVersion: '1.0', dismissedMajorVersion: 1 },
     stepRows: [{ programVersion: '1.0', stepKey: 'tour.home', status: 'completed' }],

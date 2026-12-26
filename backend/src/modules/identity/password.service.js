@@ -36,7 +36,7 @@ export function isArgon2idPhcHash(encodedHash) {
 }
 
 /**
- * Check whether an existing Argon2id hash should be rehashed against current PO parameters.
+ * Check whether an existing Argon2id hash should be rehashed against current parameters.
  */
 export function needsPasswordRehash(encodedHash) {
   if (!isArgon2idPhcHash(encodedHash)) {

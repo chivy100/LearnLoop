@@ -380,7 +380,7 @@ export function resolveMigrationProfile(registry, profileId, plan, { manifestPla
     || typeof approval.decisionRef !== 'string' || approval.decisionRef.trim() === ''
     || typeof approval.approvedAt !== 'string' || Number.isNaN(Date.parse(approval.approvedAt))
     || approval.profileSha256 !== expectedDefinitionHash) {
-    throw createMigrationError('MIGRATION_PROFILE_INVALID', 'PO approval must identify and hash this exact migration profile');
+    throw createMigrationError('MIGRATION_PROFILE_INVALID', 'Owner approval must identify and hash this exact migration profile');
   }
   return Object.freeze({
     profile: Object.freeze(profile),
@@ -851,7 +851,7 @@ export async function runMigrations(options = {}) {
   }
   const profileResult = resolveMigrationProfile(registry, profileId, loadedPlan, { manifestPlans });
   if (!profileResult.approved) {
-    throw createMigrationError('MIGRATION_PROFILE_NOT_APPROVED', 'Migration profile is not PO-approved for its exact checksum');
+    throw createMigrationError('MIGRATION_PROFILE_NOT_APPROVED', 'Migration profile is not owner-approved for its exact checksum');
   }
   const selectedPlan = profileResult.plan;
   const { migrations, entries, blockedFiles } = selectedPlan;

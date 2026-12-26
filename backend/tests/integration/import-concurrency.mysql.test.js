@@ -89,7 +89,7 @@ test('[GATED MYSQL INTEGRATION] live import idempotency, 2-connection confirm co
       const [uRes] = await tx.execute(
         `INSERT INTO users (public_id, email_normalized, email_display, display_name, status, email_verified_at)
          VALUES (?, ?, ?, ?, 'active', UTC_TIMESTAMP(3))`,
-        [randomUUID(), `tsk014-admin-${shortId}@test.learnloop.invalid`, `tsk014-admin-${shortId}@test.learnloop.invalid`, `TSK014 Admin ${shortId}`],
+        [randomUUID(), `import-admin-${shortId}@test.learnloop.invalid`, `import-admin-${shortId}@test.learnloop.invalid`, `Import Admin ${shortId}`],
       );
       adminUserId = String(uRes.insertId);
       const [gRes] = await tx.execute(
@@ -102,7 +102,7 @@ test('[GATED MYSQL INTEGRATION] live import idempotency, 2-connection confirm co
       const [s1] = await tx.execute(
         `INSERT INTO data_sources (source_key, name, source_kind, geography_default, tos_legal_basis, status, created_by_user_id, verified_by_user_id, verified_at)
          VALUES (?, ?, 'synthetic', 'vn_eligible_remote', 'Synthetic live test fixture', 'verified_active', ?, ?, UTC_TIMESTAMP(3))`,
-        [`tsk014-src-a-${shortId}`, `TSK014 Source A ${shortId}`, adminUserId, adminUserId],
+        [`import-src-a-${shortId}`, `Import Source A ${shortId}`, adminUserId, adminUserId],
       );
       sourceId = String(s1.insertId);
       tracked.data_sources.push(Number(sourceId));
@@ -110,7 +110,7 @@ test('[GATED MYSQL INTEGRATION] live import idempotency, 2-connection confirm co
       const [s2] = await tx.execute(
         `INSERT INTO data_sources (source_key, name, source_kind, geography_default, tos_legal_basis, status, created_by_user_id, verified_by_user_id, verified_at)
          VALUES (?, ?, 'synthetic', 'vn_eligible_remote', 'Synthetic deadlock fixture', 'verified_active', ?, ?, UTC_TIMESTAMP(3))`,
-        [`tsk014-src-b-${shortId}`, `TSK014 Source B ${shortId}`, adminUserId, adminUserId],
+        [`import-src-b-${shortId}`, `Import Source B ${shortId}`, adminUserId, adminUserId],
       );
       secondSourceId = String(s2.insertId);
       tracked.data_sources.push(Number(secondSourceId));
@@ -119,7 +119,7 @@ test('[GATED MYSQL INTEGRATION] live import idempotency, 2-connection confirm co
     const repository = createMarketImportBatchRepository({ dbGateway: gateway });
     const service = createMarketImportBatchService({ repository, auditWriter: createAuditWriter() });
     const authContext = { userId: adminUserId };
-    const idempotencyKey = `tsk014-key-${runId}`;
+    const idempotencyKey = `import-key-${runId}`;
 
     // 1. Concurrent create() with identical idempotencyKey across 2 live calls.
     const createResults = await Promise.all([
@@ -148,7 +148,7 @@ test('[GATED MYSQL INTEGRATION] live import idempotency, 2-connection confirm co
       source_published_at: 'source_published_at',
       description: 'description',
     };
-    const jobUrl = `https://jobs.example.invalid/tsk014/${runId}/backend-dev`;
+    const jobUrl = `https://jobs.example.invalid/import/${runId}/backend-dev`;
     const csvImport = makeCsvImport({ sourceSlug: shortId, title: `Synthetic SE ${shortId}`, externalUrl: jobUrl, mapping });
     const previewResults = await Promise.all([
       service.preview({ authContext, batchId, idempotencyKey, csvImport }),

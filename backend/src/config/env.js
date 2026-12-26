@@ -10,7 +10,7 @@ import {
   validateLoopbackBaseUrl,
 } from '../modules/ai-governance-gateway/local-ollama-client.js';
 
-export const DEC_G5_03_JSON_BODY_LIMIT_BYTES = 262144;
+export const DEFAULT_JSON_BODY_LIMIT_BYTES = 262144;
 const PLACEHOLDER_TOKENS = ['REPLACE_WITH_', 'CHANGEME', 'TODO_SECRET'];
 
 function isPlaceholderSecret(value) {
@@ -219,11 +219,11 @@ export const envSchema = z
       });
     }
 
-    if (cfg.JSON_BODY_LIMIT_BYTES !== undefined && cfg.JSON_BODY_LIMIT_BYTES !== DEC_G5_03_JSON_BODY_LIMIT_BYTES) {
+    if (cfg.JSON_BODY_LIMIT_BYTES !== undefined && cfg.JSON_BODY_LIMIT_BYTES !== DEFAULT_JSON_BODY_LIMIT_BYTES) {
       ctx.addIssue({
         code: 'custom',
         path: ['JSON_BODY_LIMIT_BYTES'],
-        message: `V1 fixes JSON_BODY_LIMIT_BYTES at ${DEC_G5_03_JSON_BODY_LIMIT_BYTES}`,
+        message: `V1 fixes JSON_BODY_LIMIT_BYTES at ${DEFAULT_JSON_BODY_LIMIT_BYTES}`,
       });
     }
 
@@ -488,7 +488,7 @@ export function parseEnv(rawEnv = process.env, { now = () => new Date() } = {}) 
     JWT_PREVIOUS_KEY_VALID_UNTIL: normalizedPrevKeyValidUntilUtc,
     JWT_PREVIOUS_KEY_VALID_UNTIL_MS: prevKeyValidUntilMs,
     COOKIE_SECURE: effectiveCookieSecure,
-    JSON_BODY_LIMIT_BYTES: DEC_G5_03_JSON_BODY_LIMIT_BYTES,
+    JSON_BODY_LIMIT_BYTES: DEFAULT_JSON_BODY_LIMIT_BYTES,
     JSON_BODY_LIMIT_PROVISIONAL: false,
     AI_RUNTIME_PARAMS_PROVISIONAL: true,
     CORS_ALLOWED_ORIGINS: Object.freeze([...result.data.CORS_ALLOWED_ORIGINS]),

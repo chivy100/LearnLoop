@@ -69,7 +69,7 @@ function toProposalDto(row) {
     problemSummary: row.problem_summary,
     evidenceSummary: row.evidence_summary,
     status: row.status,
-    // D6: an older proposal with no recorded author needs two reviews before it can be approved.
+    // an older proposal with no recorded author needs two reviews before it can be approved.
     authorKnown: row.created_by_user_id !== null && row.created_by_user_id !== undefined,
     approvingReviews: Number(row.approving_reviews ?? 0),
     decisionReason: row.decision_reason ?? null,
@@ -409,7 +409,7 @@ export function createImprovementProposalsService({
       });
     },
 
-    /** D6: one person's recorded opinion on an older proposal whose author is unknown. */
+    /** One person's recorded opinion on an older proposal whose author is unknown. */
     async review({ authContext, organizationId, proposalId, payload = {}, requestId = null }) {
       const id = normalizePositiveId(proposalId, 'proposalId', AppError);
       const decision = payload?.decision;
@@ -539,7 +539,7 @@ export function createImprovementProposalsService({
           });
         }
 
-        // D6: nobody approves a proposal they wrote or are put in charge of. An older proposal with no
+        // nobody approves a proposal they wrote or are put in charge of. An older proposal with no
         // recorded author needs two independent reviews, and one of those reviewers approves it.
         if (nextStatus === 'approved') {
           const actor = String(auth.actorUserId);

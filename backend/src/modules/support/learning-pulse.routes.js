@@ -1,5 +1,5 @@
 import express from 'express';
-import { DEC_G5_03_JSON_BODY_LIMIT_BYTES } from '../../config/env.js';
+import { DEFAULT_JSON_BODY_LIMIT_BYTES } from '../../config/env.js';
 import { jsonParseErrorMapper, requireJsonContentType } from '../../http/error-handler.js';
 import { createDuplicateSubmissionGuard } from '../../http/middleware/duplicate-guard.js';
 import { createPulseSubmitLimiter } from '../../http/middleware/rate-limiter.js';
@@ -8,7 +8,7 @@ import { AppError } from '../../shared/errors/app-error.js';
 import { learningPulseRequest } from './learning-pulse.schemas.js';
 import { createLearningPulseController, UUID_PATTERN } from './support.controller.js';
 
-export function createLearningPulseRouter({ learningPulseService, authenticateMiddleware, jsonBodyLimit = DEC_G5_03_JSON_BODY_LIMIT_BYTES, now = () => new Date() } = {}) {
+export function createLearningPulseRouter({ learningPulseService, authenticateMiddleware, jsonBodyLimit = DEFAULT_JSON_BODY_LIMIT_BYTES, now = () => new Date() } = {}) {
   if (!learningPulseService || typeof learningPulseService.create !== 'function' || typeof learningPulseService.list !== 'function') {
     throw new Error('createLearningPulseRouter requires Learning Pulse service');
   }

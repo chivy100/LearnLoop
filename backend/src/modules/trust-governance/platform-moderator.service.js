@@ -113,7 +113,7 @@ export function createPlatformModeratorService({
         const active = target.moderatorGrants.find((grant) => grant.status === 'active');
         if (action === 'grant') {
           if (active) throw activeGrantConflict();
-          // D4: giving a platform role always takes two approvals, so it never happens on this route.
+          // giving a platform role always takes two approvals, so it never happens on this route.
           throw new AppError({ statusCode: 409, code: 'APPROVAL_REQUIRED', message: 'Granting a platform role needs a role request with two approvals' });
         } else {
           if (!active) throw inactiveGrantConflict();

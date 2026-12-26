@@ -10,7 +10,7 @@ import { createPersonalGrowthRouter } from '../../src/modules/growth/personal-gr
 const ORG_A = '00000000-0000-4000-8000-00000000000a';
 const EMPTY_PAGE = { items: [], pagination: { mode: 'cursor', limit: 20, hasNext: false, nextCursor: null } };
 
-const EXPECTED_RL_AUTH_STD_ROUTES = [
+const EXPECTED_AUTHENTICATED_ROUTES = [
   ['GET', '/profiles/:publicUserRef'],
   ['GET', '/growth/profile'],
   ['PATCH', '/growth/profile'],
@@ -52,7 +52,7 @@ const EXPECTED_RL_AUTH_STD_ROUTES = [
   ['POST', '/orgs/:orgId/evidence-reviews/:evidenceId/decision'],
 ];
 
-const EXPECTED_RL7_EXCLUDED_ROUTES = [];
+const EXPECTED_EXCLUDED_ROUTES = [];
 
 function createStubService() {
   return {
@@ -169,7 +169,7 @@ test('createPersonalGrowthRouter fails closed when standard authenticated rate l
   );
 });
 
-test('route classification and middleware ordering match canonical contract and PO (all 39 routes use standard authenticated rate limit)', (t) => {
+test('route classification and middleware ordering match canonical contract (all 39 routes use standard authenticated rate limit)', (t) => {
   const rateLimiters = createAuthRateLimiters();
   t.after(() => rateLimiters.shutdown());
   const auth = (_req, _res, next) => next();
@@ -191,11 +191,11 @@ test('route classification and middleware ordering match canonical contract and 
 
   assert.equal(
     registered.size,
-    EXPECTED_RL_AUTH_STD_ROUTES.length + EXPECTED_RL7_EXCLUDED_ROUTES.length,
+    EXPECTED_AUTHENTICATED_ROUTES.length + EXPECTED_EXCLUDED_ROUTES.length,
     'every personal-growth route must be explicitly classified',
   );
 
-  for (const [method, path] of EXPECTED_RL_AUTH_STD_ROUTES) {
+  for (const [method, path] of EXPECTED_AUTHENTICATED_ROUTES) {
     const handles = registered.get(`${method} ${path}`);
     assert.ok(handles, `missing expected route ${method} ${path}`);
     assert.equal(handles[0], rateLimiters.personalGrowthIp, `${method} ${path} must run personalGrowthIp first`);
@@ -203,7 +203,7 @@ test('route classification and middleware ordering match canonical contract and 
     assert.equal(handles[2], rateLimiters.personalGrowthUser, `${method} ${path} must run personalGrowthUser third`);
   }
 
-  for (const [method, path] of EXPECTED_RL7_EXCLUDED_ROUTES) {
+  for (const [method, path] of EXPECTED_EXCLUDED_ROUTES) {
     const handles = registered.get(`${method} ${path}`);
     assert.ok(handles, `missing expected route ${method} ${path}`);
     assert.equal(handles[0], auth, `${method} ${path} must start with authenticateMiddleware (not the rate limiter)`);

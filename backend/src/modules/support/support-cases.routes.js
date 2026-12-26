@@ -1,12 +1,12 @@
 import express from 'express';
-import { DEC_G5_03_JSON_BODY_LIMIT_BYTES } from '../../config/env.js';
+import { DEFAULT_JSON_BODY_LIMIT_BYTES } from '../../config/env.js';
 import { jsonParseErrorMapper, requireJsonContentType } from '../../http/error-handler.js';
 import { validate } from '../../http/middleware/validate.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { supportCaseRequests } from './support-case.schemas.js';
 import { CASE_REF_PATTERN, createSupportCasesController, UUID_PATTERN } from './support.controller.js';
 
-export function createSupportCasesRouter({ handlerService, senderService, authenticateMiddleware, jsonBodyLimit = DEC_G5_03_JSON_BODY_LIMIT_BYTES, now = () => new Date() } = {}) {
+export function createSupportCasesRouter({ handlerService, senderService, authenticateMiddleware, jsonBodyLimit = DEFAULT_JSON_BODY_LIMIT_BYTES, now = () => new Date() } = {}) {
   if (!handlerService || !senderService || typeof authenticateMiddleware !== 'function') throw new Error('Support case services and authentication are required');
   const router = express.Router();
   const controller = createSupportCasesController({ handlerService, senderService, now });

@@ -503,7 +503,7 @@ test('repository bulk projection and final ledger transition stay transaction-bo
     && sql.includes("status = 'validated' AND payload_fingerprint IS NOT NULL AND payload_fingerprint_version = 1")));
 });
 
-test('[C6] repository rejects short insertPostings affectedRows and exposes live DB validation_status in findStagedRows', async () => {
+test('repository rejects short insertPostings affectedRows and exposes live DB validation_status in findStagedRows', async () => {
   const shortInsertRepo = createMarketImportBatchRepository({
     dbGateway: { async withTransaction(callback) { return callback({}); } },
   });
@@ -601,7 +601,7 @@ test('Confirm converts valid UTC offsets with known freshness and rejects staged
   assert.equal(rolled.state.batches.get(second.batchId).status, 'validated');
 });
 
-test('[C1/C8] Confirm preserves non-null careerLevel, location, description, raw row, and leaves unmapped canonical fields NULL', async () => {
+test('Confirm preserves non-null careerLevel, location, description, raw row, and leaves unmapped canonical fields NULL', async () => {
   const { service, state } = setup();
   const created = await service.create(createPayload);
   await service.preview({
@@ -652,7 +652,7 @@ test('[C1/C8] Confirm preserves non-null careerLevel, location, description, raw
   ]);
 });
 
-test('[C3] cancelling a created or validated batch creates zero postings', async () => {
+test('cancelling a created or validated batch creates zero postings', async () => {
   const createdOnly = setup();
   const batchA = await createdOnly.service.create(createPayload);
   const cancelledA = await createdOnly.service.cancel({
@@ -680,7 +680,7 @@ test('[C3] cancelling a created or validated batch creates zero postings', async
   assert.equal(staged.state.postings.length, 0);
 });
 
-test('[C4] invalid preview rows, all-invalid confirm, and field-constraint confirm errors write zero postings', async () => {
+test('invalid preview rows, all-invalid confirm, and field-constraint confirm errors write zero postings', async () => {
   const allInvalid = setup();
   const batch1 = await allInvalid.service.create(createPayload);
   const preview1 = await allInvalid.service.preview({
@@ -741,7 +741,7 @@ test('[C4] invalid preview rows, all-invalid confirm, and field-constraint confi
   assert.equal(badFields.state.batches.get(batch2.batchId).status, 'validated');
 });
 
-test('[C6] mixed batch commits only new_eligible rows and preserves duplicate/invalid row statuses', async () => {
+test('mixed batch commits only new_eligible rows and preserves duplicate/invalid row statuses', async () => {
   const { service, state, auditCalls } = setup({
     existingPostings: [{
       dataSourceId: '17',
@@ -793,7 +793,7 @@ test('[C6] mixed batch commits only new_eligible rows and preserves duplicate/in
   });
 });
 
-test('[C7] a second active Platform Admin receives 404 on another admin batch without mutating postings', async () => {
+test('a second active Platform Admin receives 404 on another admin batch without mutating postings', async () => {
   const { service, state } = setup({ adminIds: ['7', '8'] });
   const created = await service.create(createPayload);
   await service.preview({
