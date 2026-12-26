@@ -170,6 +170,9 @@ export default function SkillsSection({
                                     <strong>{t('Phản hồi người duyệt:')}</strong> {item.latestReview.comment}
                                   </p>
                                 )}
+                                {!activeOrganizationPublicId && (
+                                  <p className="fine-print mt-3">{t('Muốn gửi minh chứng cho tổ chức duyệt, hãy chuyển sang không gian tổ chức ở đầu trang.')}</p>
+                                )}
                                 <div className="button-row mt-3">
                                   {activeOrganizationPublicId && item.reviewStatus === 'needs_revision' && isSharedWithCurrent && (
                                     <Button disabled={busy} onClick={() => submit({ preventDefault() {} }, () => growthApi.shareSkillEvidence(skill.id, item.id, activeOrganizationPublicId))}>

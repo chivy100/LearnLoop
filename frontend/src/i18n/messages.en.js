@@ -2215,4 +2215,5 @@ export const EN = Object.freeze({
   'Chưa nhập được vai trò và kỹ năng từ tệp:': 'Roles and skills cannot be imported from a file yet:',
   'Dòng có giá trị ở cột': 'A row with a value in the column',
   'sẽ bị đánh dấu không hợp lệ. Hãy để trống hai cột này.': 'is marked invalid. Leave these two columns empty.',
+  'Muốn gửi minh chứng cho tổ chức duyệt, hãy chuyển sang không gian tổ chức ở đầu trang.': 'To send evidence to your organization for review, switch to the organization space at the top of the page.',
 });
