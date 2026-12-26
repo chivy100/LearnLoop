@@ -1,8 +1,9 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import {
   SENSITIVE_KEY_PATTERN,
   containsSensitiveStringValue,
 } from '../../infra/logger.js';
+import { createTrustGovernanceRepository } from './trust-governance.repository.js';
 
 // Synchronize with logger sensitive keys plus body/verbatim content bans
 const AUDIT_EXTRA_FORBIDDEN_KEYS = /(?:^|_)body$|verbatim/i;
@@ -130,7 +131,7 @@ export function assertAuditMetadataSafe(metadata) {
  * Create a fail-closed Audit Writer interface binding to an active transaction executor.
  * Never truncates fields silently and never swallows DB write errors so the enclosing transaction rolls back on audit failure.
  */
-export function createAuditWriter() {
+export function createAuditWriter({ repository = createTrustGovernanceRepository() } = {}) {
   return Object.freeze({
     // An act by the sender of restricted feedback: no actor, no case, day precision.
     async recordAnonymous({ tx, organizationId = null, actionCode, outcome }) {
@@ -138,10 +139,7 @@ export function createAuditWriter() {
         throw new AppError({ statusCode: 500, code: 'INTERNAL_ERROR', message: 'AuditWriter requires a transaction and a valid outcome (fail-closed)' });
       }
       const safeActionCode = assertAuditFieldLength({ value: actionCode, fieldName: 'actionCode', maxLength: 80, requireAscii: true });
-      return tx.execute(
-        'INSERT INTO support_sender_events (organization_id, action_code, outcome, occurred_on) VALUES (?, ?, ?, UTC_DATE())',
-        [organizationId, safeActionCode, outcome],
-      );
+      return repository.insertAnonymousSenderEvent(tx, { organizationId, actionCode: safeActionCode, outcome });
     },
 
     async record({
@@ -218,20 +216,17 @@ export function createAuditWriter() {
       const safeMetadata = assertAuditMetadataSafe(metadata);
       const metadataJson = safeMetadata === null ? null : JSON.stringify(safeMetadata);
 
-      return tx.execute(
-        'INSERT INTO audit_logs (request_id, actor_user_id, organization_id, action_code, target_type, target_ref, outcome, reason_text, metadata_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          requestId ?? null,
-          actorUserId,
-          organizationId,
-          safeActionCode,
-          safeTargetType,
-          safeTargetRef,
-          outcome,
-          safeReasonText,
-          metadataJson,
-        ],
-      );
+      return repository.insertAuditLog(tx, {
+        requestId: requestId ?? null,
+        actorUserId,
+        organizationId,
+        actionCode: safeActionCode,
+        targetType: safeTargetType,
+        targetRef: safeTargetRef,
+        outcome,
+        reasonText: safeReasonText,
+        metadataJson,
+      });
     },
   });
 }

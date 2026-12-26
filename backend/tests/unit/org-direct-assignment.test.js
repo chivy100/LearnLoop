@@ -4,9 +4,9 @@ import test from 'node:test';
 import {
   createOrgAssignmentIpPreParserMiddleware,
   createOrgAssignmentRouter,
-} from '../../src/http/routes/org-assignment.routes.js';
+} from '../../src/modules/trust-governance/org-assignment.routes.js';
 import { createFoundationApp } from '../../src/http/app.js';
-import { AppError } from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
 import { createAuthzTransactionCoordinator } from '../../src/modules/trust-governance/authz-tx.js';
 import { createOrgAssignmentService } from '../../src/modules/trust-governance/org-assignment.service.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';

@@ -1,4 +1,4 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 
 // Routine missing, or not executable by the runtime account: the deployment has no identity boundary.
 const NOT_PROVISIONED = new Set(['ER_SP_DOES_NOT_EXIST', 'ER_PROCACCESS_DENIED_ERROR']);

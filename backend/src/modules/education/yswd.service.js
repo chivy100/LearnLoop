@@ -1,4 +1,4 @@
-import { parseListQuery, runListQuery, withPagination } from '../../shared/list-query.js';
+import { withPagination } from '../../shared/list-query.js';
 import { EducationError, fail } from './education-errors.js';
 import {
   assertInstructorCohortAssignmentsInTx,
@@ -12,11 +12,11 @@ import {
 import { assertNoBannedKeys } from './suppression-solver.js';
 import { SHARE_CODES, hasActiveShare } from '../trust-governance/share-grants.js';
 import { hasInternalOrgRole } from '../trust-governance/permission-policy.js';
+import { educationRepository } from './education.repository.js';
 
 /**
  * Exact 4-state ENUM matching db/migrations/010_selected_v1_progress_and_proposals.sql (you_said_we_did_items.status).
  */
-const LIST_SPEC = Object.freeze({ search: ['summary_headline', 'action_or_reason'], sorts: { publishedAt: 'published_at', updatedAt: 'updated_at', title: 'summary_headline' }, defaultSort: 'publishedAt', defaultOrder: 'desc', tiebreak: 'id' });
 
 export const YSWD_STATES = Object.freeze([
   'received',
@@ -63,22 +63,18 @@ function toYswdDto(row) {
   });
 }
 
-async function assertScopedReferences({ tx, organizationId, cohortId, improvementProposalId, ErrorClass }) {
+async function assertScopedReferences({ tx, organizationId, cohortId, improvementProposalId, repository, ErrorClass }) {
   if (cohortId !== null) {
-    const [cohortRows] = await tx.execute(
-      'SELECT id FROM cohorts WHERE id = ? AND organization_id = ? LIMIT 1 FOR SHARE',
-      [cohortId, organizationId],
-    );
-    if (!cohortRows?.[0]) {
+    const cohortRow = await repository.findCohortIdForShare(tx, { cohortId, organizationId });
+    if (!cohortRow) {
       fail(404, 'RESOURCE_NOT_FOUND', 'Cohort resource not found', undefined, ErrorClass);
     }
   }
   if (improvementProposalId !== null) {
-    const [proposalRows] = await tx.execute(
-      'SELECT id, cohort_id FROM improvement_proposals WHERE id = ? AND organization_id = ? LIMIT 1 FOR SHARE',
-      [improvementProposalId, organizationId],
-    );
-    const proposal = proposalRows?.[0] ?? null;
+    const proposal = await repository.findProposalScopeForShare(tx, {
+      proposalId: improvementProposalId,
+      organizationId,
+    });
     if (!proposal) {
       fail(404, 'RESOURCE_NOT_FOUND', 'Improvement proposal not found', undefined, ErrorClass);
     }
@@ -108,6 +104,7 @@ export function createYswdService({
   dbGateway = null,
   runInTransaction = null,
   auditWriter = null,
+  repository = educationRepository,
   AppError = EducationError,
 } = {}) {
   const withTx = createTransactionRunner({ dbGateway, runInTransaction });
@@ -129,6 +126,7 @@ export function createYswdService({
           organizationId,
           allowedRoles: LIST_ALLOWED_ROLES,
           isMutation: false,
+          repository,
           AppError,
         });
 
@@ -136,35 +134,19 @@ export function createYswdService({
           fail(403, 'REPORT_NOT_SHARED', 'The organization has not shared its published outcomes with you', undefined, AppError);
         }
 
-        const conditions = ['organization_id = ?'];
-        const params = [auth.organizationId];
-        if (statusFilter) {
-          conditions.push('status = ?');
-          params.push(statusFilter);
-        }
-        if (cohortFilter) {
-          conditions.push('cohort_id = ?');
-          params.push(cohortFilter);
-        }
-        if (!auth.roles.some((role) => ['instructor', 'mentor', 'org_admin'].includes(role))) {
-          conditions.push("(cohort_id IS NULL OR cohort_id IN (SELECT cohort_id FROM cohort_memberships WHERE org_membership_id = ? AND status = 'active'))");
-          params.push(auth.membershipId);
-        }
-        if (proposalFilter) {
-          conditions.push('improvement_proposal_id = ?');
-          params.push(proposalFilter);
-        }
+        const restrictToMemberCohortsForMembershipId = auth.roles.some((role) => ['instructor', 'mentor', 'org_admin'].includes(role))
+          ? null
+          : auth.membershipId;
 
-        const sql = `SELECT id, organization_id, cohort_id, improvement_proposal_id,
-                  summary_headline, status, action_or_reason,
-                  published_at, updated_at
-           FROM you_said_we_did_items
-           WHERE ${conditions.join(' AND ')}`;
-        const list = parseListQuery(query, LIST_SPEC);
-        const listed = list ? await runListQuery(tx, sql, params, list) : null;
-        const rows = listed ? listed.rows : (await tx.execute(`${sql}
-           ORDER BY published_at DESC, id DESC`, params))[0];
-        return Object.freeze(withPagination((rows ?? []).map(toYswdDto), listed?.pagination));
+        const { rows, pagination } = await repository.listYswdItems(tx, {
+          organizationId: auth.organizationId,
+          statusFilter,
+          cohortFilter,
+          proposalFilter,
+          restrictToMemberCohortsForMembershipId,
+          query,
+        });
+        return Object.freeze(withPagination(rows.map(toYswdDto), pagination));
       });
     },
 
@@ -202,6 +184,7 @@ export function createYswdService({
           allowedRoles: MUTATE_ALLOWED_ROLES,
           isMutation: true,
           requiredInstructorCohortIds: cohortId ? [cohortId] : null,
+          repository,
           AppError,
         });
 
@@ -210,29 +193,19 @@ export function createYswdService({
           organizationId: auth.organizationId,
           cohortId,
           improvementProposalId,
+          repository,
           ErrorClass: AppError,
         });
 
-        const [insertResult] = await tx.execute(
-          `INSERT INTO you_said_we_did_items (
-             organization_id, cohort_id, improvement_proposal_id,
-             summary_headline, status, action_or_reason,
-             published_by_user_id, updated_by_user_id,
-             published_at, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-          [
-            auth.organizationId,
-            cohortId,
-            improvementProposalId,
-            summaryHeadline,
-            status,
-            actionOrReason,
-            auth.actorUserId,
-            auth.actorUserId,
-          ],
-        );
-
-        const itemId = insertResult?.insertId !== undefined ? String(insertResult.insertId) : null;
+        const itemId = await repository.insertYswdItem(tx, {
+          organizationId: auth.organizationId,
+          cohortId,
+          improvementProposalId,
+          summaryHeadline,
+          status,
+          actionOrReason,
+          actorUserId: auth.actorUserId,
+        });
         if (!itemId) {
           fail(500, 'INTERNAL_ERROR', 'Failed to obtain created YSWD item identifier', undefined, AppError);
         }
@@ -280,19 +253,14 @@ export function createYswdService({
           organizationId,
           allowedRoles: MUTATE_ALLOWED_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        const [rows] = await tx.execute(
-          `SELECT id, organization_id, cohort_id, improvement_proposal_id,
-                  summary_headline, status, action_or_reason,
-                  published_at, updated_at
-           FROM you_said_we_did_items
-           WHERE id = ? AND organization_id = ?
-           LIMIT 1 FOR UPDATE`,
-          [id, auth.organizationId],
-        );
-        const current = rows?.[0] ?? null;
+        const current = await repository.findYswdItemForUpdate(tx, {
+          id,
+          organizationId: auth.organizationId,
+        });
         if (!current) {
           fail(404, 'RESOURCE_NOT_FOUND', 'You Said-We Did item not found', undefined, AppError);
         }
@@ -343,6 +311,7 @@ export function createYswdService({
             organizationId: auth.organizationId,
             actorUserId: auth.actorUserId,
             cohortIds: scopedCohorts,
+            repository,
             AppError,
           });
         }
@@ -362,30 +331,20 @@ export function createYswdService({
           organizationId: auth.organizationId,
           cohortId: nextCohortId,
           improvementProposalId: nextProposalId,
+          repository,
           ErrorClass: AppError,
         });
 
-        await tx.execute(
-          `UPDATE you_said_we_did_items
-           SET cohort_id = ?,
-               improvement_proposal_id = ?,
-               summary_headline = ?,
-               status = ?,
-               action_or_reason = ?,
-               updated_by_user_id = ?,
-               updated_at = UTC_TIMESTAMP(3)
-           WHERE id = ? AND organization_id = ?`,
-          [
-            nextCohortId,
-            nextProposalId,
-            nextHeadline,
-            nextStatus,
-            nextActionOrReason,
-            auth.actorUserId,
-            id,
-            auth.organizationId,
-          ],
-        );
+        await repository.updateYswdItem(tx, {
+          id,
+          organizationId: auth.organizationId,
+          cohortId: nextCohortId,
+          improvementProposalId: nextProposalId,
+          summaryHeadline: nextHeadline,
+          status: nextStatus,
+          actionOrReason: nextActionOrReason,
+          actorUserId: auth.actorUserId,
+        });
 
         await recordEducationAudit({
           auditWriter,

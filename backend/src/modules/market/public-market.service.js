@@ -1,7 +1,7 @@
 import { parseListQuery } from '../../shared/list-query.js';
-import { mapZodError } from '../../http/error-envelope.js';
+import { mapZodError } from '../../shared/errors/app-error.js';
 import { jobIdSchema, jobsSearchSchema, publicReportsQuerySchema, reportIdSchema } from './public-market.schemas.js';
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 
 function parse(schema, input) { const result = schema.safeParse(input); if (!result.success) throw mapZodError(result.error); return result.data; }
 function decodeCursor(cursor) {

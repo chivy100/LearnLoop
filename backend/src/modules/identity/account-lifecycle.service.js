@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
+import { createAccountLifecycleRepository } from './account-lifecycle.repository.js';
 import { normalizeTokenVersionDecimal } from './jwt.service.js';
 import { verifyTransactionalPasswordStepUp } from './transactional-password-step-up.js';
 
@@ -62,108 +63,72 @@ function mapUser(row) {
   return { id: String(row.id), publicId: row.public_id, status: row.status, tokenVersion: normalizeTokenVersionDecimal(row.token_version) };
 }
 
-async function loadUserAndRoles(tx, userId, lock = false) {
-  const [rows] = await tx.execute(
-    `SELECT id, public_id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
-    [userId],
-  );
-  const user = mapUser(rows[0]);
-  if (!user) return null;
-  const [roles] = await tx.execute(
-    `SELECT role_code FROM platform_role_grants WHERE user_id = ? AND status = 'active' ORDER BY role_code ASC${lock ? ' FOR UPDATE' : ''}`,
-    [user.id],
-  );
-  return { ...user, platformRoles: roles.map((row) => row.role_code) };
-}
-
-export function createAccountLifecycleService({ coordinator, verifyStepUp = verifyTransactionalPasswordStepUp } = {}) {
+export function createAccountLifecycleService({
+  coordinator,
+  verifyStepUp = verifyTransactionalPasswordStepUp,
+  repository = createAccountLifecycleRepository(),
+} = {}) {
   if (!coordinator || typeof coordinator.runAuthorizedTransaction !== 'function') throw new Error('Account lifecycle requires the shared authorization transaction coordinator');
   if (typeof verifyStepUp !== 'function') throw new Error('Account lifecycle requires transactional password step-up');
+  if (!repository || typeof repository.findUserById !== 'function') throw new Error('Account lifecycle requires a repository');
+
+  async function loadUserAndRoles(tx, userId, lock = false) {
+    const user = mapUser(await repository.findUserById(tx, userId, { lock }));
+    if (!user) return null;
+    const platformRoles = await repository.findActivePlatformRolesByUserId(tx, user.id, { lock });
+    return { ...user, platformRoles };
+  }
 
   async function verifyPassword(tx, userId, password) {
     if (typeof password !== 'string' || password.length === 0) throw invalidInput('Password confirmation is required');
-    if (await verifyStepUp({ tx, userId, password }) !== true) {
+    const stepUpInput = verifyStepUp === verifyTransactionalPasswordStepUp
+      ? { tx, userId, password, repository }
+      : { tx, userId, password };
+    if (await verifyStepUp(stepUpInput) !== true) {
       throw new AppError({ statusCode: 401, code: 'STEP_UP_REQUIRED', message: 'Password confirmation is required' });
     }
   }
 
   async function resolveResources(tx, targetUserId, targetUserPublicId) {
-    const [targetRows] = targetUserPublicId
-      ? await tx.execute('SELECT id, public_id FROM users WHERE public_id = ? LIMIT 1', [targetUserPublicId])
-      : await tx.execute('SELECT id, public_id FROM users WHERE id = ? LIMIT 1', [targetUserId]);
-    const target = targetRows[0] ?? null;
+    const target = targetUserPublicId
+      ? await repository.findUserRefByPublicId(tx, targetUserPublicId)
+      : await repository.findUserRefById(tx, targetUserId);
     if (!target) return { target: null, organizationIds: [], relatedUserIds: [], platformAdminIds: [] };
-    const [orgRows] = await tx.execute(
-      `SELECT DISTINCT om.organization_id FROM org_memberships om
-       JOIN membership_roles mr ON mr.org_membership_id = om.id
-       WHERE om.user_id = ? AND om.status = 'active' AND mr.role_code = 'org_admin' AND mr.status = 'active'
-       ORDER BY om.organization_id ASC`,
-      [target.id],
-    );
-    const organizationIds = orgRows.map((row) => String(row.organization_id));
-    let relatedUserIds = [];
-    if (organizationIds.length) {
-      const [memberRows] = await tx.execute(
-        `SELECT DISTINCT user_id FROM org_memberships WHERE organization_id IN (${organizationIds.map(() => '?').join(', ')}) AND status = 'active' ORDER BY user_id ASC`,
-        organizationIds,
-      );
-      relatedUserIds = memberRows.map((row) => String(row.user_id));
-    }
-    const [platformRows] = await tx.execute(
-      "SELECT DISTINCT user_id FROM platform_role_grants WHERE role_code = 'platform_admin' AND status = 'active' ORDER BY user_id ASC",
-    );
-    return { target, organizationIds, relatedUserIds, platformAdminIds: platformRows.map((row) => String(row.user_id)) };
+    const organizationIds = await repository.findActiveOrgAdminOrganizationIdsByUserId(tx, target.id);
+    const relatedUserIds = organizationIds.length
+      ? await repository.findActiveMemberUserIdsByOrganizationIds(tx, organizationIds)
+      : [];
+    const platformAdminIds = await repository.findActivePlatformAdminUserIds(tx);
+    return { target, organizationIds, relatedUserIds, platformAdminIds };
   }
 
   async function lockResources(tx, actorUserId, resources) {
-    let organizations = [];
-    if (resources.organizationIds.length) {
-      const [rows] = await tx.execute(
-        `SELECT id, public_id, status FROM organizations WHERE id IN (${resources.organizationIds.map(() => '?').join(', ')}) ORDER BY id ASC FOR UPDATE`,
-        resources.organizationIds,
-      );
-      organizations = rows;
-    }
+    const organizations = resources.organizationIds.length
+      ? await repository.lockOrganizationsByIds(tx, resources.organizationIds)
+      : [];
     const userIds = [...new Set([String(actorUserId), String(resources.target.id), ...resources.relatedUserIds, ...resources.platformAdminIds])].sort(compareIds);
-    const [userRows] = await tx.execute(
-      `SELECT id, public_id, status, email_verified_at, CAST(token_version AS CHAR) AS token_version FROM users WHERE id IN (${userIds.map(() => '?').join(', ')}) ORDER BY id ASC FOR UPDATE`,
-      userIds,
-    );
+    const userRows = await repository.lockUsersByIds(tx, userIds);
     const users = new Map(userRows.map((row) => [String(row.id), row]));
     const orgMemberships = [];
     const orgRoles = [];
     if (resources.organizationIds.length) {
-      const [membershipRows] = await tx.execute(
-        `SELECT id, user_id, organization_id, status FROM org_memberships WHERE organization_id IN (${resources.organizationIds.map(() => '?').join(', ')}) AND status = 'active' ORDER BY id ASC FOR UPDATE`,
-        resources.organizationIds,
-      );
+      const membershipRows = await repository.lockActiveOrgMembershipsByOrganizationIds(tx, resources.organizationIds);
       orgMemberships.push(...membershipRows);
       if (membershipRows.length) {
         const ids = membershipRows.map((row) => String(row.id));
-        const [roleRows] = await tx.execute(
-          `SELECT id, org_membership_id, role_code, status FROM membership_roles WHERE org_membership_id IN (${ids.map(() => '?').join(', ')}) ORDER BY id ASC FOR UPDATE`,
-          ids,
-        );
+        const roleRows = await repository.lockMembershipRolesByMembershipIds(tx, ids);
         orgRoles.push(...roleRows);
       }
     }
     // Re-check active Org Admin memberships under lock after locking users.
     // If a concurrent assignOrgAdmin committed after unlocked resolveResources, abort cleanly
     // before any mutation so Last Active Org Admin protection can never be bypassed.
-    const [currentAdminOrgRows] = await tx.execute(
-      `SELECT DISTINCT om.organization_id FROM org_memberships om
-       JOIN membership_roles mr ON mr.org_membership_id = om.id
-       WHERE om.user_id = ? AND om.status = 'active' AND mr.role_code = 'org_admin' AND mr.status = 'active'
-       ORDER BY om.organization_id ASC FOR SHARE`,
-      [resources.target.id],
-    );
+    const currentAdminOrgIds = await repository.findActiveOrgAdminOrganizationIdsByUserId(tx, resources.target.id, { lockShare: true });
     const resolvedOrgIds = new Set(resources.organizationIds.map(String));
-    if (currentAdminOrgRows.some((row) => !resolvedOrgIds.has(String(row.organization_id)))) {
+    if (currentAdminOrgIds.some((orgId) => !resolvedOrgIds.has(orgId))) {
       throw conflict('RESOURCE_CONFLICT', 'Account organization administrator scope changed concurrently; please retry');
     }
-    const [platformRoles] = await tx.execute(
-      "SELECT id, user_id, role_code, status FROM platform_role_grants WHERE role_code = 'platform_admin' ORDER BY user_id ASC, id ASC FOR UPDATE",
-    );
+    const platformRoles = await repository.lockPlatformAdminRoleGrants(tx);
     return {
       actor: await loadUserAndRoles(tx, actorUserId, true),
       target: mapUser(users.get(String(resources.target.id))),
@@ -204,74 +169,27 @@ export function createAccountLifecycleService({ coordinator, verifyStepUp = veri
     }
   }
 
-  async function revokeSessions(tx, userId, { deleteRows = false } = {}) {
-    if (deleteRows) {
-      // Move rows out of the `rotated` state before clearing its required self-FK pointer.
-      await tx.execute("UPDATE auth_sessions SET status = 'revoked', revoked_at = COALESCE(revoked_at, UTC_TIMESTAMP(3)), revoke_reason = 'account_closed' WHERE user_id = ? AND status IN ('active', 'rotated')", [userId]);
-      await tx.execute('UPDATE auth_sessions SET replaced_by_session_id = NULL WHERE user_id = ?', [userId]);
-      await tx.execute('DELETE FROM auth_sessions WHERE user_id = ?', [userId]);
-    } else {
-      await tx.execute("UPDATE auth_sessions SET status = 'revoked', revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'account_status_change' WHERE user_id = ? AND status IN ('active', 'rotated')", [userId]);
-    }
-  }
-
-  async function redactPersonalData(tx, userId) {
-    await tx.execute("UPDATE consent_records SET status = 'revoked', revoked_at = COALESCE(revoked_at, UTC_TIMESTAMP(3)) WHERE (owner_user_id = ? OR grantee_user_id = ?) AND status = 'active'", [userId, userId]);
-    await tx.execute('DELETE FROM learning_journals WHERE owner_user_id = ?', [userId]);
-    await tx.execute('DELETE FROM watchlists WHERE owner_user_id = ?', [userId]);
-    await tx.execute('DELETE FROM roadmaps WHERE owner_user_id = ?', [userId]);
-    await tx.execute('DELETE FROM career_goals WHERE owner_user_id = ?', [userId]);
-    await tx.execute('DELETE FROM learner_profiles WHERE user_id = ?', [userId]);
-    await tx.execute('DELETE FROM user_contextual_dismissals WHERE user_id = ?', [userId]);
-    await tx.execute('DELETE FROM user_onboarding_progress WHERE user_id = ?', [userId]);
-    await tx.execute('UPDATE learning_pulses SET notes = NULL WHERE user_id = ?', [userId]);
-    await tx.execute('UPDATE membership_scoped_shares SET share_status = \'revoked\', revoked_at = COALESCE(revoked_at, UTC_TIMESTAMP(3)) WHERE owner_user_id = ? AND share_status = \'active\'', [userId]);
-    await tx.execute('UPDATE skill_evidence_reviews SET evidence_url_snapshot = NULL, snapshot_redacted_at = UTC_TIMESTAMP(3) WHERE owner_user_id = ? AND evidence_url_snapshot IS NOT NULL', [userId]);
-    await tx.execute(
-      `UPDATE skill_evidence se SET evidence_url = NULL, redaction_state = 'redacted', redacted_at = UTC_TIMESTAMP(3),
-       redaction_reason = 'account_closed', status = 'withdrawn', withdrawn_at = COALESCE(withdrawn_at, UTC_TIMESTAMP(3))
-       WHERE se.owner_user_id = ? AND EXISTS (SELECT 1 FROM skill_evidence_reviews r WHERE r.skill_evidence_id = se.id)`,
-      [userId],
-    );
-    await tx.execute(
-      `DELETE FROM skill_evidence WHERE owner_user_id = ?
-       AND NOT EXISTS (SELECT 1 FROM skill_evidence_reviews r WHERE r.skill_evidence_id = skill_evidence.id)`,
-      [userId],
-    );
-    await tx.execute('DELETE FROM skill_check_attempts WHERE owner_user_id = ?', [userId]);
-    await tx.execute(
-      `DELETE FROM user_skills WHERE owner_user_id = ?
-       AND NOT EXISTS (SELECT 1 FROM skill_evidence e WHERE e.user_skill_id = user_skills.id)
-       AND NOT EXISTS (SELECT 1 FROM skill_check_attempts a WHERE a.user_skill_id = user_skills.id)`,
-      [userId],
-    );
-  }
-
   async function finalClose(tx, { target, actorUserId, reason, requestId, deletionSource }) {
-    await revokeSessions(tx, target.id, { deleteRows: true });
-    await tx.execute('DELETE FROM user_security_tokens WHERE user_id = ?', [target.id]);
-    await tx.execute('DELETE FROM credentials WHERE user_id = ?', [target.id]);
-    await redactPersonalData(tx, target.id);
-    await tx.execute("UPDATE org_memberships SET status = 'revoked', permission_version = permission_version + 1, revoked_by_user_id = ?, revoked_at = UTC_TIMESTAMP(3), revoke_reason = ?, updated_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND status = 'active'", [actorUserId, reason, target.id]);
-    await tx.execute(
-      `UPDATE membership_roles mr
-       JOIN org_memberships om ON om.id = mr.org_membership_id
-       SET mr.status = 'revoked', mr.revoked_by_user_id = ?, mr.revoked_at = UTC_TIMESTAMP(3), mr.updated_at = UTC_TIMESTAMP(3)
-       WHERE om.user_id = ? AND mr.status = 'active'`,
-      [actorUserId, target.id],
-    );
-    await tx.execute("UPDATE platform_role_grants SET status = 'revoked', revoked_by_user_id = ?, revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND status = 'active'", [actorUserId, target.id]);
-    await tx.execute(
-      `UPDATE users SET email_normalized = ?, email_display = '[Deleted]', display_name = '[Deleted User]',
-       status = 'disabled_pseudonymized', token_version = token_version + 1,
-       pseudonymized_at = UTC_TIMESTAMP(3), deletion_source = ?, updated_at = UTC_TIMESTAMP(3) WHERE id = ?`,
-      [`deleted_${target.publicId}@invalid.local`, deletionSource, target.id],
-    );
-    await tx.execute(
-      `INSERT INTO account_status_history (user_id, previous_status, new_status, actor_user_id, reason_text, request_id)
-       VALUES (?, ?, 'disabled_pseudonymized', ?, ?, ?)`,
-      [target.id, target.status, actorUserId, reason, requestId],
-    );
+    await repository.revokeAndDeleteSessions(tx, target.id);
+    await repository.deleteUserSecurityTokens(tx, target.id);
+    await repository.deleteCredentials(tx, target.id);
+    await repository.redactPersonalData(tx, target.id);
+    await repository.revokeActiveOrgMemberships(tx, { actorUserId, reason, userId: target.id });
+    await repository.revokeActiveMembershipRolesByUserId(tx, { actorUserId, userId: target.id });
+    await repository.revokeActivePlatformRoleGrantsByUserId(tx, { actorUserId, userId: target.id });
+    await repository.pseudonymizeUser(tx, {
+      emailNormalized: `deleted_${target.publicId}@invalid.local`,
+      deletionSource,
+      userId: target.id,
+    });
+    await repository.insertAccountStatusHistory(tx, {
+      userId: target.id,
+      previousStatus: target.status,
+      newStatus: 'disabled_pseudonymized',
+      actorUserId,
+      reason,
+      requestId,
+    });
   }
 
   const holdsAdminRole = (locked, userId) => locked.platformRoles.some((row) => String(row.user_id) === String(userId) && row.status === 'active');
@@ -309,16 +227,26 @@ export function createAccountLifecycleService({ coordinator, verifyStepUp = veri
         const incident = typeof incidentRef === 'string' ? incidentRef.trim() : '';
         if (lockingAdmin) {
           if (incident.length < 3 || incident.length > 100) throw conflict('SECURITY_INCIDENT_REQUIRED', 'A security incident number is required to lock a Platform Admin');
-          await tx.execute(
-            'INSERT INTO account_security_incidents (public_id, user_id, incident_ref, reason, opened_by_user_id, opened_at) VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3))',
-            [randomUUID(), target.id, incident, cleanReason, liveContext.user.id],
-          );
+          await repository.insertAccountSecurityIncident(tx, {
+            publicId: randomUUID(),
+            userId: target.id,
+            incidentRef: incident,
+            reason: cleanReason,
+            openedByUserId: liveContext.user.id,
+          });
         }
         if (closing) await finalClose(tx, { target, actorUserId: liveContext.user.id, reason: cleanReason, requestId: eventId, deletionSource: 'platform_admin' });
         else {
-          await revokeSessions(tx, target.id);
-          await tx.execute("UPDATE users SET status = ?, suspended_at = CASE WHEN ? = 'suspended' THEN UTC_TIMESTAMP(3) ELSE NULL END, token_version = token_version + 1, updated_at = UTC_TIMESTAMP(3) WHERE id = ?", [status, status, target.id]);
-          await tx.execute('INSERT INTO account_status_history (user_id, previous_status, new_status, actor_user_id, reason_text, request_id) VALUES (?, ?, ?, ?, ?, ?)', [target.id, target.status, status, liveContext.user.id, cleanReason, requestId]);
+          await repository.revokeActiveAndRotatedSessions(tx, target.id);
+          await repository.updateUserStatus(tx, { status, userId: target.id });
+          await repository.insertAccountStatusHistory(tx, {
+            userId: target.id,
+            previousStatus: target.status,
+            newStatus: status,
+            actorUserId: liveContext.user.id,
+            reason: cleanReason,
+            requestId,
+          });
         }
         return { statusCode: 200, data: { userId: target.publicId, status }, accountClosureTransition: closing, accountClosure: closing ? { userId: target.id } : undefined, auditOverrides: { targetType: 'user', targetRef: target.publicId, reasonText: null, metadata: { previousStatus: target.status, status } } };
       },

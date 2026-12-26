@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import test from 'node:test';
 import { createAuthRateLimiters } from '../../src/http/middleware/rate-limiter.js';
-import { createAccountOwnerIpPreParserMiddleware } from '../../src/http/routes/account-owner.routes.js';
-import { createPlatformAdminIpPreParserMiddleware } from '../../src/http/routes/platform-admin.routes.js';
+import { createAccountOwnerIpPreParserMiddleware } from '../../src/modules/identity/account-owner.routes.js';
+import { createPlatformAdminIpPreParserMiddleware } from '../../src/modules/trust-governance/platform-admin.routes.js';
 
 function invoke(middleware, req = {}) {
   return new Promise((resolve) => middleware({

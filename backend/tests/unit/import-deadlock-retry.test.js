@@ -5,7 +5,7 @@ import path from 'node:path';
 import tls from 'node:tls';
 import test, { after } from 'node:test';
 import { createDbGateway } from '../../src/db/gateway.js';
-import { AppError } from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
 import { createMarketImportBatchRepository } from '../../src/modules/market/import-batch.repository.js';
 import { createMarketImportBatchService } from '../../src/modules/market/import-batch.service.js';
 import { createAuditWriter } from '../../src/modules/trust-governance/audit-writer.js';

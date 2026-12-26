@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
-import { AppError } from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
 import { createFoundationApp } from '../../src/http/app.js';
 import { createAuthRateLimiters, resolveNormalizedIpKey } from '../../src/http/middleware/rate-limiter.js';
-import { createOrgAssignmentRuntime } from '../../src/http/org-assignment-runtime.js';
+import { createAppRuntime } from '../../src/runtime/create-app-runtime.js';
 import {
   createOrgAssignmentIpPreParserMiddleware,
   createOrgAssignmentRouter,
-} from '../../src/http/routes/org-assignment.routes.js';
+} from '../../src/modules/trust-governance/org-assignment.routes.js';
 
 const ORG_A = '11111111-1111-4111-8111-111111111111';
 const ORG_B = '22222222-2222-4222-8222-222222222222';
@@ -271,11 +271,11 @@ test('[PURE UNIT] direct-assignment store expiry and shutdown release entries an
 
 test('[PURE UNIT] default RL-7 composition refuses unapproved trust-proxy and non-development environments', () => {
   assert.throws(
-    () => createOrgAssignmentRuntime({ config: { APP_ENV: 'production', TRUST_PROXY: false } }),
+    () => createAppRuntime({ config: { APP_ENV: 'production', TRUST_PROXY: false } }),
     /only for Development\/Academic-Demo/,
   );
   assert.throws(
-    () => createOrgAssignmentRuntime({ config: { APP_ENV: 'development', TRUST_PROXY: true } }),
+    () => createAppRuntime({ config: { APP_ENV: 'development', TRUST_PROXY: true } }),
     /only for Development\/Academic-Demo/,
   );
 });

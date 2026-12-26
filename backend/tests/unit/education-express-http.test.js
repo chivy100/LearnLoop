@@ -2,15 +2,11 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import express from 'express';
-import {
-  AppError,
-  createGlobalErrorHandler,
-  jsonParseErrorMapper,
-  notFoundHandler,
-} from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
+import { createGlobalErrorHandler, jsonParseErrorMapper, notFoundHandler } from '../../src/http/error-handler.js';
 import { createRequestIdMiddleware } from '../../src/http/middleware/request-id.js';
-import { createEducationRouter } from '../../src/http/routes/education.routes.js';
-import { createOrgAssignmentRuntime } from '../../src/http/org-assignment-runtime.js';
+import { createEducationRouter } from '../../src/modules/education/education.routes.js';
+import { createAppRuntime } from '../../src/runtime/create-app-runtime.js';
 import { createEducationAnalyticsService } from '../../src/modules/education/analytics.service.js';
 import { createLearningSupportAggregatePort } from '../../src/modules/education/learning-support-aggregate.port.js';
 import { createImprovementProposalsService } from '../../src/modules/education/proposals.service.js';
@@ -777,7 +773,7 @@ test('Express 5 HTTP runtime covers all 10 routes end-to-end with zero live MySQ
 });
 
 test('createOrgAssignmentRuntime composes education router cleanly with lazy DbGateway (no MySQL connection)', async (t) => {
-  const runtime = createOrgAssignmentRuntime({
+  const runtime = createAppRuntime({
     config: {
       APP_ENV: 'test',
       TRUST_PROXY: false,

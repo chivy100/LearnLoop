@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
-import { AppError } from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
 import { createFoundationApp } from '../../src/http/app.js';
-import { createTaxonomyProposalsRouter } from '../../src/http/routes/taxonomy.routes.js';
+import { createTaxonomyProposalsRouter } from '../../src/modules/market/taxonomy.routes.js';
 import { createTaxonomyService } from '../../src/modules/market/taxonomy.service.js';
 import {
   createAiUc01Gateway,

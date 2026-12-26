@@ -1,5 +1,5 @@
 import { z, ZodError } from 'zod';
-import { mapZodError } from '../../http/error-envelope.js';
+import { mapZodError } from '../../shared/errors/app-error.js';
 import {
   validateLoginPasswordInput,
   validateNewPasswordPolicy,
@@ -141,6 +141,11 @@ export function createPasswordChangeBodySchema(accountContext = {}) {
 }
 
 export const passwordChangeBodySchema = createPasswordChangeBodySchema();
+
+export const accountCloseBodySchema = z.object({
+  confirmation: z.literal(true),
+  currentPassword: z.string().min(1).max(128),
+}).strict();
 
 export function parseStrictDto(schema, payload) {
   try {

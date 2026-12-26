@@ -1,4 +1,4 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { parseMysqlUtcDatetime3, toMysqlUtcDatetime3 } from '../../shared/date-helpers.js';
 
 export const DEFAULT_PAGE_SIZE = 20;

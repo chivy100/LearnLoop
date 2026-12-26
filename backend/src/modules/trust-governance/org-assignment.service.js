@@ -1,11 +1,14 @@
-import { parseListQuery, runListQuery } from '../../shared/list-query.js';
-import { AppError } from '../../http/error-envelope.js';
+import { parseListQuery } from '../../shared/list-query.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
 import { assertOrgAdminAssignableRoles } from './permission-policy.js';
 import { assertNotOwnAppointer, assertOrgRoleSet } from './role-policy.js';
 import { parseOrgDirectAssignmentBody, parseOrgMembershipRevocationBody, parseOrgMembershipRolesUpdateBody, parseOrgShareBody } from './org-assignment.schemas.js';
 import { revokeAllShares } from './share-grants.js';
 import { rejectAfterAuthorizedAudit } from './authz-tx.js';
+import { createTrustGovernanceRepository } from './trust-governance.repository.js';
+
+const defaultRepository = createTrustGovernanceRepository();
 
 function notFound() {
   return new AppError({
@@ -49,40 +52,19 @@ function toOrganizationScope({ organization, user, membership, roles, organizati
   };
 }
 
-async function loadUnLockedActorContext(exec, { actorUserId, organizationPublicId }) {
-  const [organizationRows] = await exec.execute(
-    'SELECT id, public_id, status FROM organizations WHERE public_id = ? LIMIT 1',
-    [organizationPublicId],
-  );
-  const organization = organizationRows[0] ?? null;
-  const [userRows] = await exec.execute(
-    'SELECT id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? LIMIT 1',
-    [actorUserId],
-  );
-  const user = userRows[0] ?? null;
+async function loadUnLockedActorContext(exec, { actorUserId, organizationPublicId }, repository) {
+  const organization = await repository.findOrganizationByPublicId(exec, organizationPublicId);
+  const user = await repository.findUserAuthById(exec, actorUserId);
   if (!organization) {
     return toOrganizationScope({ organization: null, user, membership: null, roles: [], organizationPublicId });
   }
-
   if (!user) {
     return toOrganizationScope({ organization, user: null, membership: null, roles: [], organizationPublicId });
   }
-
-  const [membershipRows] = await exec.execute(
-    `SELECT id, organization_id, user_id, status,
-            CAST(permission_version AS CHAR) AS permission_version
-     FROM org_memberships WHERE organization_id = ? AND user_id = ? LIMIT 1`,
-    [organization.id, actorUserId],
-  );
-  const membership = membershipRows[0] ?? null;
-  let roles = [];
-  if (membership) {
-    const [roleRows] = await exec.execute(
-      "SELECT role_code FROM membership_roles WHERE org_membership_id = ? AND status = 'active' ORDER BY role_code ASC",
-      [membership.id],
-    );
-    roles = roleRows.map((row) => row.role_code);
-  }
+  const membership = await repository.findOrgMembership(exec, organization.id, actorUserId);
+  const roles = membership
+    ? (await repository.findActiveMembershipRoles(exec, membership.id)).map((row) => row.role_code)
+    : [];
   return toOrganizationScope({ organization, user, membership, roles, organizationPublicId });
 }
 
@@ -91,13 +73,9 @@ async function loadLockedAssignmentContext(exec, {
   organizationPublicId,
   initialContext,
   authorizedResources,
-}) {
+}, repository) {
   const organizationId = initialContext.orgScope?.requestedOrgId;
-  const [organizationRows] = await exec.execute(
-    'SELECT id, public_id, status FROM organizations WHERE id = ? AND public_id = ? FOR SHARE',
-    [organizationId, organizationPublicId],
-  );
-  const organization = organizationRows[0] ?? null;
+  const organization = await repository.lockOrganizationByIdAndPublicId(exec, organizationId, organizationPublicId, 'FOR SHARE');
   if (!organization) {
     return {
       ...toOrganizationScope({ organization: null, user: null, membership: null, roles: [], organizationPublicId }),
@@ -107,36 +85,18 @@ async function loadLockedAssignmentContext(exec, {
 
   const targetUserId = authorizedResources?.targetUserId ?? null;
   const userIds = Array.from(new Set([actorUserId, targetUserId].filter((id) => id !== null && id !== undefined)));
-  const placeholders = userIds.map(() => '?').join(', ');
-  const [userRows] = await exec.execute(
-    `SELECT id, public_id, status, CAST(token_version AS CHAR) AS token_version,
-            email_normalized, email_verified_at
-     FROM users WHERE id IN (${placeholders}) ORDER BY id ASC FOR SHARE`,
-    userIds,
-  );
+  const userRows = await repository.lockUsersByIds(exec, userIds, { includeEmail: true, lock: 'FOR SHARE' });
   const userById = new Map(userRows.map((row) => [String(row.id), row]));
   const actor = userById.get(String(actorUserId)) ?? null;
   const target = targetUserId === null ? null : (userById.get(String(targetUserId)) ?? null);
 
-  const [membershipCandidates] = await exec.execute(
-    `SELECT id, user_id, organization_id, status,
-            CAST(permission_version AS CHAR) AS permission_version
-     FROM org_memberships
-     WHERE organization_id = ? AND user_id IN (${placeholders})
-     ORDER BY id ASC`,
-    [organization.id, ...userIds],
-  );
+  const membershipCandidates = await repository.listOrgMembershipCandidatesByUserIds(exec, organization.id, userIds);
   const membershipRows = [];
   for (const candidate of membershipCandidates) {
     const isActorMembership = String(candidate.user_id) === String(actorUserId);
     const lockMode = isActorMembership ? 'FOR SHARE' : 'FOR UPDATE';
-    const [lockedRows] = await exec.execute(
-      `SELECT id, user_id, organization_id, status,
-              CAST(permission_version AS CHAR) AS permission_version
-       FROM org_memberships WHERE id = ? ${lockMode}`,
-      [candidate.id],
-    );
-    if (lockedRows[0]) membershipRows.push(lockedRows[0]);
+    const lockedRow = await repository.lockOrgMembershipById(exec, candidate.id, lockMode);
+    if (lockedRow) membershipRows.push(lockedRow);
   }
 
   // Lock an absent target membership's unique-key gap after existing rows. A concurrent insert
@@ -144,28 +104,14 @@ async function loadLockedAssignmentContext(exec, {
   if (targetUserId !== null && String(targetUserId) !== String(actorUserId)) {
     const targetWasListed = membershipCandidates.some((row) => String(row.user_id) === String(targetUserId));
     if (!targetWasListed) {
-      const [currentTargetRows] = await exec.execute(
-        `SELECT id, user_id, organization_id, status,
-                CAST(permission_version AS CHAR) AS permission_version
-         FROM org_memberships WHERE organization_id = ? AND user_id = ? FOR UPDATE`,
-        [organization.id, targetUserId],
-      );
-      if (currentTargetRows[0]) membershipRows.push(currentTargetRows[0]);
+      const currentTarget = await repository.lockTargetOrgMembershipForUpdate(exec, organization.id, targetUserId);
+      if (currentTarget) membershipRows.push(currentTarget);
     }
   }
 
   const membershipByUserId = new Map(membershipRows.map((row) => [String(row.user_id), row]));
   const membershipIds = membershipRows.map((row) => row.id);
-  let roleRows = [];
-  if (membershipIds.length > 0) {
-    const membershipPlaceholders = membershipIds.map(() => '?').join(', ');
-    [roleRows] = await exec.execute(
-      `SELECT id, org_membership_id, role_code, status
-       FROM membership_roles WHERE org_membership_id IN (${membershipPlaceholders})
-       ORDER BY id ASC FOR UPDATE`,
-      membershipIds,
-    );
-  }
+  const roleRows = await repository.lockMembershipRolesByMembershipIds(exec, membershipIds);
 
   const actorMembership = membershipByUserId.get(String(actorUserId)) ?? null;
   const actorRoles = actorMembership
@@ -214,40 +160,22 @@ function lastOrgAdminProtected() {
   return new AppError({ statusCode: 409, code: 'LAST_ORG_ADMIN_PROTECTED', message: 'The last active organization administrator cannot be revoked' });
 }
 
-async function loadLockedRevocationContext(exec, { actorUserId, organizationPublicId, organizationId, membershipId, targetUserId }) {
+async function loadLockedRevocationContext(exec, { actorUserId, organizationPublicId, organizationId, membershipId, targetUserId }, repository) {
   // Exclusive organization lock serializes this revoke with member/role writes that use the
   // organization share lock, closing the last-admin and authorization TOCTOU window.
-  const [organizationRows] = await exec.execute(
-    'SELECT id, public_id, status FROM organizations WHERE id = ? AND public_id = ? FOR UPDATE',
-    [organizationId, organizationPublicId],
-  );
-  const organization = organizationRows[0] ?? null;
+  const organization = await repository.lockOrganizationByIdAndPublicId(exec, organizationId, organizationPublicId, 'FOR UPDATE');
   if (!organization) return { ...toOrganizationScope({ organization: null, user: null, membership: null, roles: [], organizationPublicId }), target: null };
 
   const userIds = [...new Set([String(actorUserId), String(targetUserId)])].sort((a, b) => BigInt(a) < BigInt(b) ? -1 : 1);
-  const [userRows] = await exec.execute(
-    `SELECT id, public_id, status, CAST(token_version AS CHAR) AS token_version
-     FROM users WHERE id IN (${userIds.map(() => '?').join(', ')}) ORDER BY id ASC FOR SHARE`,
-    userIds,
-  );
+  const userRows = await repository.lockUsersByIds(exec, userIds, { lock: 'FOR SHARE' });
   const userById = new Map(userRows.map((row) => [String(row.id), row]));
   const actor = userById.get(String(actorUserId)) ?? null;
   const target = userById.get(String(targetUserId)) ?? null;
-  const [allOrgMembershipRows] = await exec.execute(
-    `SELECT id, user_id, organization_id, status, CAST(permission_version AS CHAR) AS permission_version
-     FROM org_memberships WHERE organization_id = ? ORDER BY id ASC FOR UPDATE`,
-    [organization.id],
-  );
+  const allOrgMembershipRows = await repository.lockAllOrgMembershipsForUpdate(exec, organization.id);
   const membership = allOrgMembershipRows.find((row) => String(row.id) === String(membershipId)) ?? null;
   if (!membership) return { ...toOrganizationScope({ organization, user: actor, membership: null, roles: [], organizationPublicId }), target: null };
   const memberIds = allOrgMembershipRows.map((row) => row.id);
-  const [roleRows] = memberIds.length
-    ? await exec.execute(
-      `SELECT id, org_membership_id, role_code, status FROM membership_roles
-       WHERE org_membership_id IN (${memberIds.map(() => '?').join(', ')}) ORDER BY id ASC FOR UPDATE`,
-      memberIds,
-    )
-    : [[]];
+  const roleRows = await repository.lockMembershipRolesByMembershipIds(exec, memberIds);
   const actorMembership = allOrgMembershipRows.find((row) => String(row.user_id) === String(actorUserId)) ?? null;
   const actorRoles = actorMembership
     ? roleRows.filter((row) => String(row.org_membership_id) === String(actorMembership.id) && row.status === 'active').map((row) => row.role_code)
@@ -266,29 +194,30 @@ const MEMBER_LIST = Object.freeze({ search: ['displayName', 'email'], sorts: { n
 
 // A role that is removed must not leave its duties behind: class assignments, journal consents and
 // handled cases would otherwise come back silently if the role were granted again.
-export async function releaseRemovedRoleDuties(tx, { organizationId, membershipId, userId, actorUserId, removed, remaining, reason }) {
+export async function releaseRemovedRoleDuties(tx, { organizationId, membershipId, userId, actorUserId, removed, remaining, reason }, repository = defaultRepository) {
   for (const role of removed) {
-    if (role === 'employer') await revokeAllShares(tx, { membershipId, actorUserId });
+    if (role === 'employer') await revokeAllShares(tx, { membershipId, actorUserId }, repository);
     if (role === 'instructor' || role === 'mentor') {
-      await tx.execute("UPDATE instructor_assignments SET status = 'revoked', revoked_at = UTC_TIMESTAMP(3) WHERE org_membership_id = ? AND role_scope = ? AND status = 'active'", [membershipId, role]);
+      await repository.revokeInstructorAssignmentByRole(tx, { membershipId, role });
     }
     if (role === 'learner') {
-      await tx.execute("UPDATE cohort_memberships SET status = 'revoked', revoked_at = UTC_TIMESTAMP(3) WHERE org_membership_id = ? AND status = 'active'", [membershipId]);
+      await repository.revokeAllCohortMemberships(tx, membershipId);
     }
   }
   const lostReviewer = removed.some((role) => role === 'instructor' || role === 'mentor')
     && !remaining.has('instructor') && !remaining.has('mentor');
   if (!lostReviewer) return;
-  await tx.execute("UPDATE consent_records SET status = 'revoked', revoked_at = UTC_TIMESTAMP(3) WHERE org_scope_id = ? AND grantee_user_id = ? AND status = 'active'", [organizationId, userId]);
-  const [cases] = await tx.execute('SELECT id, status FROM support_cases WHERE organization_id = ? AND assigned_handler_user_id = ? ORDER BY id FOR UPDATE', [organizationId, userId]);
-  await tx.execute('UPDATE support_cases SET assigned_handler_user_id = NULL, updated_at = UTC_TIMESTAMP(3) WHERE organization_id = ? AND assigned_handler_user_id = ?', [organizationId, userId]);
+  await repository.revokeGranteeConsents(tx, { organizationId, userId });
+  const cases = await repository.lockSupportCasesForHandler(tx, { organizationId, userId });
+  await repository.unassignSupportCasesForHandler(tx, { organizationId, userId });
   for (const supportCase of cases) {
-    await tx.execute(
-      `INSERT INTO case_status_history
-         (support_case_id, from_status, to_status, changed_by_user_id, actor_role_label, reason_text, created_at)
-       VALUES (?, ?, ?, ?, 'org_admin', ?, UTC_TIMESTAMP(3))`,
-      [supportCase.id, supportCase.status, supportCase.status, actorUserId, reason],
-    );
+    await repository.insertCaseStatusHistory(tx, {
+      supportCaseId: supportCase.id,
+      fromStatus: supportCase.status,
+      toStatus: supportCase.status,
+      changedByUserId: actorUserId,
+      reason,
+    });
   }
 }
 
@@ -296,86 +225,38 @@ export async function releaseRemovedRoleDuties(tx, { organizationId, membershipI
  * Ends one membership and everything that hung on it, inside the caller's transaction.
  * Used when an admin removes a member, a member leaves, and a Platform Admin removes a last-role admin.
  */
-export async function releaseMembership(tx, { orgId, targetId, memberId, actorUserId, reason }) {
-  const [shares] = await tx.execute(
-    'SELECT id FROM membership_scoped_shares WHERE org_membership_id = ? AND share_status = \'active\' ORDER BY id FOR UPDATE',
-    [memberId],
-  );
-  const [consents] = await tx.execute(
-    `SELECT id FROM consent_records
-     WHERE org_scope_id = ? AND status = 'active' AND (owner_user_id = ? OR grantee_user_id = ?)
-     ORDER BY id FOR UPDATE`,
-    [orgId, targetId, targetId],
-  );
-  const [cases] = await tx.execute(
-    `SELECT id, status FROM support_cases
-     WHERE organization_id = ? AND assigned_handler_user_id = ? ORDER BY id FOR UPDATE`,
-    [orgId, targetId],
-  );
-  const [proposals] = await tx.execute(
-    `SELECT id FROM improvement_proposals
-     WHERE organization_id = ? AND owner_user_id = ? ORDER BY id FOR UPDATE`,
-    [orgId, targetId],
-  );
-  await tx.execute('SELECT id FROM cohort_memberships WHERE org_membership_id = ? ORDER BY id FOR UPDATE', [memberId]);
-  await tx.execute('SELECT id FROM instructor_assignments WHERE org_membership_id = ? ORDER BY id FOR UPDATE', [memberId]);
-  await tx.execute(
-    `SELECT gm.id FROM group_memberships gm
-     INNER JOIN study_groups sg ON sg.id = gm.study_group_id
-     WHERE gm.user_id = ? AND sg.organization_id = ? AND sg.visibility = 'org_restricted'
-     ORDER BY gm.id FOR UPDATE`,
-    [targetId, orgId],
-  );
+export async function releaseMembership(tx, { orgId, targetId, memberId, actorUserId, reason }, repository = defaultRepository) {
+  const shares = await repository.lockActiveScopedShares(tx, memberId);
+  const consents = await repository.lockActiveOrgConsents(tx, { organizationId: orgId, userId: targetId });
+  const cases = await repository.lockSupportCasesForHandler(tx, { organizationId: orgId, userId: targetId });
+  const proposals = await repository.lockImprovementProposalsForOwner(tx, { organizationId: orgId, userId: targetId });
+  await repository.lockCohortMembershipsByMembership(tx, memberId);
+  await repository.lockInstructorAssignmentsByMembership(tx, memberId);
+  await repository.lockOrgRestrictedGroupMemberships(tx, { organizationId: orgId, userId: targetId });
 
-  await tx.execute(
-    `UPDATE membership_scoped_shares SET share_status = 'revoked', revoked_at = UTC_TIMESTAMP(3)
-     WHERE org_membership_id = ? AND share_status = 'active'`,
-    [memberId],
-  );
-  await tx.execute(
-    `UPDATE consent_records SET status = 'revoked', revoked_at = UTC_TIMESTAMP(3)
-     WHERE org_scope_id = ? AND status = 'active' AND (owner_user_id = ? OR grantee_user_id = ?)`,
-    [orgId, targetId, targetId],
-  );
-  await tx.execute(
-    `UPDATE support_cases SET assigned_handler_user_id = NULL, updated_at = UTC_TIMESTAMP(3)
-     WHERE organization_id = ? AND assigned_handler_user_id = ?`,
-    [orgId, targetId],
-  );
+  await repository.revokeActiveScopedShares(tx, memberId);
+  await repository.revokeOrgConsents(tx, { organizationId: orgId, userId: targetId });
+  await repository.unassignSupportCasesForHandler(tx, { organizationId: orgId, userId: targetId });
   for (const supportCase of cases) {
-    await tx.execute(
-      `INSERT INTO case_status_history
-         (support_case_id, from_status, to_status, changed_by_user_id, actor_role_label, reason_text, created_at)
-       VALUES (?, ?, ?, ?, 'org_admin', ?, UTC_TIMESTAMP(3))`,
-      [supportCase.id, supportCase.status, supportCase.status, actorUserId, reason],
-    );
+    await repository.insertCaseStatusHistory(tx, {
+      supportCaseId: supportCase.id,
+      fromStatus: supportCase.status,
+      toStatus: supportCase.status,
+      changedByUserId: actorUserId,
+      reason,
+    });
   }
-  await revokeAllShares(tx, { membershipId: memberId, actorUserId: actorUserId });
-  await tx.execute('UPDATE improvement_proposals SET owner_user_id = NULL, updated_at = UTC_TIMESTAMP(3) WHERE organization_id = ? AND owner_user_id = ?', [orgId, targetId]);
-  await tx.execute("UPDATE cohort_memberships SET status = 'revoked', revoked_at = UTC_TIMESTAMP(3) WHERE org_membership_id = ? AND status = 'active'", [memberId]);
-  await tx.execute("UPDATE instructor_assignments SET status = 'revoked', revoked_at = UTC_TIMESTAMP(3) WHERE org_membership_id = ? AND status = 'active'", [memberId]);
-  await tx.execute(
-    `UPDATE group_memberships gm INNER JOIN study_groups sg ON sg.id = gm.study_group_id
-     SET gm.status = 'removed', gm.updated_at = UTC_TIMESTAMP(3)
-     WHERE gm.user_id = ? AND sg.organization_id = ? AND sg.visibility = 'org_restricted' AND gm.status IN ('pending', 'active')`,
-    [targetId, orgId],
-  );
-  await tx.execute(
-    `UPDATE membership_roles SET status = 'revoked', revoked_by_user_id = ?, revoked_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3)
-     WHERE org_membership_id = ? AND status = 'active'`,
-    [actorUserId, memberId],
-  );
-  await tx.execute(
-    `UPDATE org_memberships
-     SET status = 'revoked', permission_version = permission_version + 1,
-         revoked_by_user_id = ?, revoked_at = UTC_TIMESTAMP(3), revoke_reason = ?, updated_at = UTC_TIMESTAMP(3)
-     WHERE id = ? AND organization_id = ? AND status = 'active'`,
-    [actorUserId, reason, memberId, orgId],
-  );
+  await revokeAllShares(tx, { membershipId: memberId, actorUserId }, repository);
+  await repository.clearImprovementProposalOwners(tx, { organizationId: orgId, userId: targetId });
+  await repository.revokeAllCohortMemberships(tx, memberId);
+  await repository.revokeAllInstructorAssignments(tx, memberId);
+  await repository.removeOrgRestrictedGroupMemberships(tx, { organizationId: orgId, userId: targetId });
+  await repository.revokeAllActiveMembershipRoles(tx, { membershipId: memberId, actorUserId });
+  await repository.revokeOrgMembership(tx, { membershipId: memberId, organizationId: orgId, actorUserId, reason });
   return { shares, consents, cases, proposals };
 }
 
-export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
+export function createOrgAssignmentService({ dbGateway, coordinator, repository = createTrustGovernanceRepository() } = {}) {
   if (!dbGateway || typeof dbGateway.withTransaction !== 'function' || typeof dbGateway.withConnection !== 'function') {
     throw new Error('createOrgAssignmentService requires dbGateway');
   }
@@ -392,7 +273,7 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
         loadContext: (tx) => loadUnLockedActorContext(tx, {
           actorUserId: authContext.userId,
           organizationPublicId,
-        }),
+        }, repository),
         authzCriteria: {
           expectedTokenVersion: authContext.tokenVersion,
           requiredOrgRoles: ['org_admin'],
@@ -417,43 +298,33 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
       }
       const list = parseListQuery(query, MEMBER_LIST);
       return coordinator.runAuthorizedTransaction({
-        loadContext: (tx) => loadUnLockedActorContext(tx, { actorUserId: authContext.userId, organizationPublicId }),
+        loadContext: (tx) => loadUnLockedActorContext(tx, { actorUserId: authContext.userId, organizationPublicId }, repository),
         authzCriteria: { expectedTokenVersion: authContext.tokenVersion, requiredOrgRoles: ['org_admin'], isMutation: false },
         action: async ({ tx, liveContext }) => {
           const orgId = liveContext?.orgScope?.requestedOrgId;
           if (orgId === null || orgId === undefined) throw notFound();
-          const select = `SELECT om.id AS membershipId, u.public_id AS userPublicId, u.display_name AS displayName, u.email_display AS email
-             FROM org_memberships om JOIN users u ON u.id = om.user_id
-             WHERE om.organization_id = ? AND om.status = 'active'`;
-          const found = list ? await runListQuery(tx, select, [orgId], list) : null;
-          const [counts] = await tx.execute("SELECT COUNT(*) AS total FROM org_memberships WHERE organization_id = ? AND status = 'active'", [orgId]);
-          const members = found ? found.rows : (await tx.execute(`${select}
-             ORDER BY u.display_name ASC, om.id ASC LIMIT ? OFFSET ?`, [orgId, limit, offset]))[0];
-          const ids = members.map((member) => member.membershipId);
-          const [roleRows] = ids.length
-            ? await tx.execute(`SELECT org_membership_id, role_code FROM membership_roles WHERE status = 'active' AND org_membership_id IN (${ids.map(() => '?').join(', ')}) ORDER BY org_membership_id ASC, role_code ASC`, ids)
-            : [[]];
-          const rolesByMembership = new Map();
-          for (const row of roleRows) {
-            const key = String(row.org_membership_id);
-            rolesByMembership.set(key, [...(rolesByMembership.get(key) ?? []), row.role_code]);
-          }
-          const employerIds = members.map((member) => member.membershipId).filter((id) => rolesByMembership.get(String(id))?.includes('employer'));
-          const [shareRows] = employerIds.length
-            ? await tx.execute(`SELECT org_membership_id, share_code FROM org_share_grants WHERE status = 'active' AND org_membership_id IN (${employerIds.map(() => '?').join(', ')}) ORDER BY org_membership_id ASC, share_code ASC`, employerIds)
-            : [[]];
+          const { members, rolesByMembership, employerIds, shareRows, total, foundPagination, totals } = await repository.listOrgMembers(tx, {
+            organizationId: orgId,
+            limit,
+            offset,
+            list,
+            includeRoleCounts,
+          });
           const sharesByMembership = new Map();
           for (const row of shareRows) {
             const key = String(row.org_membership_id);
             sharesByMembership.set(key, [...(sharesByMembership.get(key) ?? []), row.share_code]);
           }
-          const [totals] = includeRoleCounts
-            ? await tx.execute(`SELECT mr.role_code, COUNT(*) AS total FROM membership_roles mr JOIN org_memberships om ON om.id = mr.org_membership_id
-               WHERE om.organization_id = ? AND om.status = 'active' AND mr.status = 'active' GROUP BY mr.role_code`, [orgId])
-            : [null];
           return {
-            items: members.map((member) => ({ membershipId: String(member.membershipId), userPublicId: member.userPublicId, displayName: member.displayName, email: member.email, roles: rolesByMembership.get(String(member.membershipId)) ?? [], ...(employerIds.includes(member.membershipId) ? { shares: sharesByMembership.get(String(member.membershipId)) ?? [] } : {}) })),
-            pagination: found?.pagination ?? { limit, offset, total: Number(counts[0]?.total ?? 0) },
+            items: members.map((member) => ({
+              membershipId: String(member.membershipId),
+              userPublicId: member.userPublicId,
+              displayName: member.displayName,
+              email: member.email,
+              roles: rolesByMembership.get(String(member.membershipId)) ?? [],
+              ...(employerIds.includes(member.membershipId) ? { shares: sharesByMembership.get(String(member.membershipId)) ?? [] } : {}),
+            })),
+            pagination: foundPagination ?? { limit, offset, total },
             ...(totals ? { roleCounts: Object.fromEntries(totals.map((row) => [row.role_code, Number(row.total)])) } : {}),
           };
         },
@@ -465,7 +336,7 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
       if (!/^[1-9]\d{0,19}$/u.test(String(membershipId))) throw notFound();
       const dto = parseOrgMembershipRolesUpdateBody(payload);
       return coordinator.runAuthorizedTransaction({
-        loadContext: (tx) => loadUnLockedActorContext(tx, { actorUserId: authContext.userId, organizationPublicId }),
+        loadContext: (tx) => loadUnLockedActorContext(tx, { actorUserId: authContext.userId, organizationPublicId }, repository),
         authzCriteria: { expectedTokenVersion: authContext.tokenVersion, requiredOrgRoles: ['org_admin'], isMutation: true },
         resolveAuthorizedResources: async ({ tx, liveContext }) => {
           const organizationId = liveContext?.orgScope?.requestedOrgId;
@@ -477,13 +348,13 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
             throw error;
           }
           if (roles === undefined) throw notFound();
-          const [rows] = await tx.execute('SELECT user_id FROM org_memberships WHERE id = ? AND organization_id = ? LIMIT 1', [membershipId, organizationId]);
+          const rows = await repository.findOrgMembershipUserIdById(tx, membershipId, organizationId);
           if (rows.length === 0) throw notFound();
           return { targetUserId: rows[0].user_id, roles };
         },
         lockAuthorizedResources: ({ tx, liveContext, authorizedResources }) => loadLockedAssignmentContext(tx, {
           actorUserId: authContext.userId, organizationPublicId, initialContext: liveContext, authorizedResources,
-        }),
+        }, repository),
         action: async ({ tx, liveContext, authorizedResources }) => {
           if (authorizedResources?.rejection) return rejectAfterAuthorizedAudit(authorizedResources.rejection, {
             outcome: 'denied', targetType: 'organization', targetRef: organizationPublicId,
@@ -519,17 +390,17 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
           if (toAdd.length === 0 && toRemove.length === 0) return { statusCode: 200, data: { membershipId: String(membership.id), roles: activeAssignable } };
           // Removing extra roles from an administrator is allowed even when older data holds a forbidden set.
           if (toAdd.length > 0 || !keepsOrgAdmin) assertOrgRoleSet(keepsOrgAdmin ? [...roles, 'org_admin'] : roles);
-          if (toAdd.length > 0) await assertNotOwnAppointer(tx, { organizationId: liveContext.orgScope.requestedOrgId, actorUserId: authContext.userId, targetUserId: target.user.id });
+          if (toAdd.length > 0) await assertNotOwnAppointer(tx, { organizationId: liveContext.orgScope.requestedOrgId, actorUserId: authContext.userId, targetUserId: target.user.id }, repository);
 
           const roleRows = new Map(target.roleRows.map((row) => [row.role_code, row]));
           for (const role of toRemove) {
             const row = roleRows.get(role);
-            await tx.execute("UPDATE membership_roles SET status = 'revoked', revoked_by_user_id = ?, revoked_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3) WHERE id = ? AND status = 'active'", [authContext.userId, row.id]);
+            await repository.revokeMembershipRoleById(tx, { roleId: row.id, actorUserId: authContext.userId });
           }
           for (const role of toAdd) {
             const old = roleRows.get(role);
-            if (old) await tx.execute("UPDATE membership_roles SET status = 'active', assigned_by_user_id = ?, revoked_by_user_id = NULL, revoked_at = NULL, updated_at = UTC_TIMESTAMP(3) WHERE id = ? AND status = 'revoked'", [authContext.userId, old.id]);
-            else await tx.execute("INSERT INTO membership_roles (org_membership_id, role_code, status, assigned_by_user_id, created_at, updated_at) VALUES (?, ?, 'active', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))", [membership.id, role, authContext.userId]);
+            if (old) await repository.reactivateMembershipRoleById(tx, { roleId: old.id, actorUserId: authContext.userId });
+            else await repository.insertMembershipRole(tx, { membershipId: membership.id, roleCode: role, assignedByUserId: authContext.userId });
           }
           await releaseRemovedRoleDuties(tx, {
             organizationId: liveContext.orgScope.requestedOrgId,
@@ -539,9 +410,23 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
             removed: toRemove,
             remaining: nextSet,
             reason: dto.reason,
-          });
-          await tx.execute('UPDATE org_memberships SET permission_version = permission_version + 1, updated_at = UTC_TIMESTAMP(3) WHERE id = ? AND status = \'active\'', [membership.id]);
-          return { statusCode: 200, data: { membershipId: String(membership.id), roles }, auditOverrides: { targetType: 'org_membership', targetRef: String(membership.id), reasonText: dto.reason, metadata: { rolesBefore: [...currentSet, ...(keepsOrgAdmin ? ['org_admin'] : [])], rolesAfter: [...roles, ...(keepsOrgAdmin ? ['org_admin'] : [])], rolesAdded: toAdd, rolesRemoved: toRemove } } };
+          }, repository);
+          await repository.incrementOrgMembershipPermissionVersion(tx, { membershipId: membership.id, requireActive: true });
+          return {
+            statusCode: 200,
+            data: { membershipId: String(membership.id), roles },
+            auditOverrides: {
+              targetType: 'org_membership',
+              targetRef: String(membership.id),
+              reasonText: dto.reason,
+              metadata: {
+                rolesBefore: [...currentSet, ...(keepsOrgAdmin ? ['org_admin'] : [])],
+                rolesAfter: [...roles, ...(keepsOrgAdmin ? ['org_admin'] : [])],
+                rolesAdded: toAdd,
+                rolesRemoved: toRemove,
+              },
+            },
+          };
         },
         auditEvent: { requestId: requestId ?? null, actionCode: 'ORG_MEMBER_ROLES_UPDATED', targetType: 'org_membership', targetRef: String(membershipId), outcome: 'success', reasonText: dto.reason },
         retrySafe: true,
@@ -559,7 +444,7 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
           loadContext: (tx) => loadUnLockedActorContext(tx, {
             actorUserId: authContext.userId,
             organizationPublicId,
-          }),
+          }, repository),
           authzCriteria: {
             expectedTokenVersion: authContext.tokenVersion,
             requiredOrgRoles: ['org_admin'],
@@ -576,21 +461,16 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
               throw error;
             }
 
-            const [targetRows] = await tx.execute(
-              `SELECT id FROM users
-               WHERE email_normalized = ? AND status = 'active' AND email_verified_at IS NOT NULL
-               LIMIT 1`,
-              [dto.email],
-            );
-            if (targetRows.length === 0) throw notFound();
-            return { targetUserId: targetRows[0].id, roles };
+            const targetUserId = await repository.findActiveVerifiedUserIdByEmail(tx, dto.email);
+            if (targetUserId === null) throw notFound();
+            return { targetUserId, roles };
           },
           lockAuthorizedResources: ({ tx, liveContext, authorizedResources }) => loadLockedAssignmentContext(tx, {
             actorUserId: authContext.userId,
             organizationPublicId,
             initialContext: liveContext,
             authorizedResources,
-          }),
+          }, repository),
           action: async ({ tx, liveContext, authorizedResources }) => {
             if (authorizedResources?.rejection) {
               return rejectAfterAuthorizedAudit(authorizedResources.rejection, {
@@ -638,77 +518,58 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
               : [];
             if (membershipWasActive && rolesToActivate.length === 0) throw duplicateAssignment();
             assertOrgRoleSet([...(membershipWasActive ? activeRoles : []), ...requestedRoles]);
-            await assertNotOwnAppointer(tx, { organizationId: liveContext.orgScope.requestedOrgId, actorUserId: authContext.userId, targetUserId: target.id });
+            await assertNotOwnAppointer(tx, { organizationId: liveContext.orgScope.requestedOrgId, actorUserId: authContext.userId, targetUserId: target.id }, repository);
 
             let membershipAction;
             if (!membership) {
-              const [insertResult] = await tx.execute(
-                `INSERT INTO org_memberships
-                   (user_id, organization_id, status, permission_version, assigned_by_user_id, created_at, updated_at)
-                 VALUES (?, ?, 'active', 1, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-                [target.id, liveContext.orgScope.requestedOrgId, authContext.userId],
-              );
+              const insertResult = await repository.insertOrgMembership(tx, {
+                userId: target.id,
+                organizationId: liveContext.orgScope.requestedOrgId,
+                assignedByUserId: authContext.userId,
+                explicitDefaults: true,
+              });
               membership = { id: insertResult.insertId, status: 'active' };
               membershipAction = 'created';
             } else if (membership.status === 'revoked') {
-              await tx.execute(
-                `UPDATE org_memberships
-                 SET status = 'active', permission_version = permission_version + 1,
-                     assigned_by_user_id = ?, revoked_by_user_id = NULL, revoked_at = NULL,
-                     revoke_reason = NULL, updated_at = UTC_TIMESTAMP(3)
-                 WHERE id = ? AND organization_id = ? AND user_id = ? AND status = 'revoked'`,
-                [authContext.userId, membership.id, liveContext.orgScope.requestedOrgId, target.id],
-              );
+              await repository.reactivateOrgMembership(tx, {
+                membershipId: membership.id,
+                organizationId: liveContext.orgScope.requestedOrgId,
+                userId: target.id,
+                assignedByUserId: authContext.userId,
+              });
               membershipAction = 'reactivated';
             } else {
               membershipAction = rolesToActivate.length > 0 ? 'roles_added' : 'unchanged';
             }
 
-            if (rolesToActivate.includes('employer')) await revokeAllShares(tx, { membershipId: membership.id, actorUserId: authContext.userId });
+            if (rolesToActivate.includes('employer')) await revokeAllShares(tx, { membershipId: membership.id, actorUserId: authContext.userId }, repository);
             const existingRolesByCode = new Map(existingRoleRows.map((row) => [row.role_code, row]));
             for (const roleRow of rolesToDeactivate) {
-              await tx.execute(
-                `UPDATE membership_roles
-                 SET status = 'revoked', revoked_by_user_id = ?, revoked_at = UTC_TIMESTAMP(3),
-                     updated_at = UTC_TIMESTAMP(3)
-                 WHERE id = ? AND status = 'active'`,
-                [authContext.userId, roleRow.id],
-              );
+              await repository.revokeMembershipRoleById(tx, { roleId: roleRow.id, actorUserId: authContext.userId });
             }
             for (const role of rolesToActivate) {
               const existingRole = existingRolesByCode.get(role);
               if (existingRole) {
-                await tx.execute(
-                  `UPDATE membership_roles
-                   SET status = 'active', assigned_by_user_id = ?, revoked_by_user_id = NULL,
-                       revoked_at = NULL, updated_at = UTC_TIMESTAMP(3)
-                   WHERE id = ? AND status = 'revoked'`,
-                  [authContext.userId, existingRole.id],
-                );
+                await repository.reactivateMembershipRoleById(tx, { roleId: existingRole.id, actorUserId: authContext.userId });
               } else {
-                await tx.execute(
-                  `INSERT INTO membership_roles
-                     (org_membership_id, role_code, status, assigned_by_user_id, created_at, updated_at)
-                   VALUES (?, ?, 'active', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-                  [membership.id, role, authContext.userId],
-                );
+                await repository.insertMembershipRole(tx, {
+                  membershipId: membership.id,
+                  roleCode: role,
+                  assignedByUserId: authContext.userId,
+                });
               }
-              await tx.execute(
-                `INSERT INTO user_onboarding_progress
-                   (user_id, program_key, latest_completed_version, dismissed_major_version, created_at, updated_at)
-                 VALUES (?, ?, NULL, NULL, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
-                 ON DUPLICATE KEY UPDATE updated_at = updated_at`,
-                [target.id, `learnloop-core:org:${liveContext.orgScope.requestedOrgId}:${role}`],
-              );
+              await repository.ensureOnboardingProgress(tx, {
+                userId: target.id,
+                programKey: `learnloop-core:org:${liveContext.orgScope.requestedOrgId}:${role}`,
+              });
             }
 
             if (membership && membership.status === 'active' && rolesToActivate.length > 0 && membershipWasActive) {
-              await tx.execute(
-                `UPDATE org_memberships
-                 SET permission_version = permission_version + 1, updated_at = UTC_TIMESTAMP(3)
-                 WHERE id = ? AND organization_id = ? AND user_id = ? AND status = 'active'`,
-                [membership.id, liveContext.orgScope.requestedOrgId, target.id],
-              );
+              await repository.incrementOrgMembershipPermissionVersion(tx, {
+                membershipId: membership.id,
+                organizationId: liveContext.orgScope.requestedOrgId,
+                userId: target.id,
+              });
             }
 
             return {
@@ -747,6 +608,7 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
         throw error;
       }
     },
+
     async leaveOrganization({ authContext, organizationPublicId, payload, requestId }) {
       return this.revokeMember({ authContext, organizationPublicId, payload, requestId, selfLeave: true });
     },
@@ -757,30 +619,31 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
       if (!/^[1-9]\d{0,19}$/u.test(String(membershipId))) throw notFound();
       const dto = parseOrgShareBody(payload);
       return coordinator.runAuthorizedTransaction({
-        loadContext: (tx) => loadUnLockedActorContext(tx, { actorUserId: authContext.userId, organizationPublicId }),
+        loadContext: (tx) => loadUnLockedActorContext(tx, { actorUserId: authContext.userId, organizationPublicId }, repository),
         authzCriteria: { expectedTokenVersion: authContext.tokenVersion, requiredOrgRoles: ['org_admin'], isMutation: true },
         action: async ({ tx, liveContext }) => {
           const organizationId = liveContext?.orgScope?.requestedOrgId;
           if (organizationId === null || organizationId === undefined) throw notFound();
-          const [members] = await tx.execute("SELECT id, user_id FROM org_memberships WHERE id = ? AND organization_id = ? AND status = 'active' FOR UPDATE", [membershipId, organizationId]);
+          const members = await repository.findActiveOrgMembershipForShareUpdate(tx, { membershipId, organizationId });
           if (!members[0]) throw notFound();
-          const [roles] = await tx.execute("SELECT role_code FROM membership_roles WHERE org_membership_id = ? AND status = 'active' FOR SHARE", [membershipId]);
+          const roles = await repository.findActiveMembershipRolesUnorderedForShare(tx, membershipId);
           if (!roles.some((row) => row.role_code === 'employer')) {
             throw new AppError({ statusCode: 409, code: 'STATE_CONFLICT', message: 'Sharing applies to members with the employer role' });
           }
           if (share) {
-            await assertNotOwnAppointer(tx, { organizationId, actorUserId: authContext.userId, targetUserId: members[0].user_id });
-            await tx.execute(
-              `INSERT INTO org_share_grants (organization_id, org_membership_id, share_code, status, granted_by_user_id, granted_at)
-               VALUES (?, ?, ?, 'active', ?, UTC_TIMESTAMP(3))
-               ON DUPLICATE KEY UPDATE status = 'active', granted_by_user_id = VALUES(granted_by_user_id), granted_at = VALUES(granted_at), revoked_by_user_id = NULL, revoked_at = NULL`,
-              [organizationId, membershipId, dto.shareCode, authContext.userId],
-            );
+            await assertNotOwnAppointer(tx, { organizationId, actorUserId: authContext.userId, targetUserId: members[0].user_id }, repository);
+            await repository.grantShare(tx, {
+              organizationId,
+              membershipId,
+              shareCode: dto.shareCode,
+              actorUserId: authContext.userId,
+            });
           } else {
-            await tx.execute(
-              "UPDATE org_share_grants SET status = 'revoked', revoked_by_user_id = ?, revoked_at = UTC_TIMESTAMP(3) WHERE org_membership_id = ? AND share_code = ? AND status = 'active'",
-              [authContext.userId, membershipId, dto.shareCode],
-            );
+            await repository.revokeShare(tx, {
+              membershipId,
+              shareCode: dto.shareCode,
+              actorUserId: authContext.userId,
+            });
           }
           return {
             statusCode: 200,
@@ -800,7 +663,7 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
       const dto = parseOrgMembershipRevocationBody(payload);
       if (!selfLeave && !/^[1-9]\d{0,19}$/u.test(String(membershipId))) throw notFound();
       return coordinator.runAuthorizedTransaction({
-        loadContext: (tx) => loadUnLockedActorContext(tx, { actorUserId: authContext.userId, organizationPublicId }),
+        loadContext: (tx) => loadUnLockedActorContext(tx, { actorUserId: authContext.userId, organizationPublicId }, repository),
         authzCriteria: {
           expectedTokenVersion: authContext.tokenVersion,
           ...(selfLeave ? {} : { requiredOrgRoles: ['org_admin'] }),
@@ -809,11 +672,11 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
         resolveAuthorizedResources: async ({ tx, liveContext }) => {
           const organizationId = liveContext?.orgScope?.requestedOrgId;
           if (organizationId === null || organizationId === undefined) throw notFound();
-          const [rows] = await tx.execute(
-            `SELECT id, user_id FROM org_memberships
-             WHERE ${selfLeave ? 'user_id' : 'id'} = ? AND organization_id = ? LIMIT 1`,
-            [selfLeave ? authContext.userId : membershipId, organizationId],
-          );
+          const rows = await repository.findOrgMembershipForRevoke(tx, {
+            organizationId,
+            lookupId: selfLeave ? authContext.userId : membershipId,
+            selfLeave,
+          });
           if (!rows[0]) throw notFound();
           return { organizationId, membershipId: rows[0].id, targetUserId: rows[0].user_id };
         },
@@ -821,7 +684,7 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
           actorUserId: authContext.userId,
           organizationPublicId,
           ...authorizedResources,
-        }),
+        }, repository),
         action: async ({ tx, liveContext }) => {
           const target = liveContext.target;
           if (!target || !target.user || String(target.membership.organization_id) !== String(liveContext.orgScope.requestedOrgId)) throw notFound();
@@ -844,7 +707,13 @@ export function createOrgAssignmentService({ dbGateway, coordinator } = {}) {
           const orgId = liveContext.orgScope.requestedOrgId;
           const targetId = target.user.id;
           const memberId = target.membership.id;
-          const { shares, consents, cases, proposals } = await releaseMembership(tx, { orgId, targetId, memberId, actorUserId: authContext.userId, reason: dto.reason });
+          const { shares, consents, cases, proposals } = await releaseMembership(tx, {
+            orgId,
+            targetId,
+            memberId,
+            actorUserId: authContext.userId,
+            reason: dto.reason,
+          }, repository);
           return {
             statusCode: 200,
             data: { organizationId: organizationPublicId, membershipId: String(memberId), membershipStatus: 'revoked', invalidatedShares: shares.length, revokedOrgConsents: consents.length, unassignedCases: cases.length, returnedProposalsToQueue: proposals.length },

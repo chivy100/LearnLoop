@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parseContentReport, parseModerationAction, parsePageOffset } from '../../src/modules/community/community.schemas.js';
 import { createCommunityService } from '../../src/modules/community/community.service.js';
-import { createCommunityRouter, createPlatformModerationRouter } from '../../src/http/routes/community.routes.js';
+import { createCommunityRouter, createPlatformModerationRouter } from '../../src/modules/community/community.routes.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
 
 const AUTH = Object.freeze({ userId: 7, tokenVersion: '1' });

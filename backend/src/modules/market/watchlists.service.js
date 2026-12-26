@@ -1,5 +1,5 @@
 import { parseListQuery, runListQuery, withPagination } from '../../shared/list-query.js';
-import { AppError, mapZodError } from '../../http/error-envelope.js';
+import { AppError, mapZodError } from '../../shared/errors/app-error.js';
 import { watchlistCreateSchema, watchlistIdSchema, watchlistItemSchema, watchlistListQuerySchema, watchlistUpdateSchema } from './watchlists.schemas.js';
 
 function parse(schema, value) { const result = schema.safeParse(value); if (!result.success) throw mapZodError(result.error); return result.data; }

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createPlatformAdminReadService } from '../../src/modules/trust-governance/platform-admin-read.service.js';
 import { createAuthzTransactionCoordinator } from '../../src/modules/trust-governance/authz-tx.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
-import { createLivePlatformAdminActorLimiter } from '../../src/http/routes/platform-admin.routes.js';
+import { createLivePlatformAdminActorLimiter } from '../../src/modules/trust-governance/platform-admin.routes.js';
 
 function serviceFor({ actorRoles = ['platform_admin'], execute }) {
   const tx = { execute };

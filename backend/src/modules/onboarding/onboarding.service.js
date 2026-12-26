@@ -1,4 +1,4 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
 import { evaluateAuthorization } from '../trust-governance/permission-policy.js';
 import {
@@ -8,6 +8,7 @@ import {
   ONBOARDING_PROGRAM_KEY,
   ONBOARDING_PROGRAM_VERSION,
 } from './onboarding.catalog.js';
+import { createOnboardingRepository } from './onboarding.repository.js';
 import { parseOnboardingProgressBody } from './onboarding.schemas.js';
 import { parseContextualDismissalBody } from './contextual-dismissal.schemas.js';
 
@@ -55,12 +56,8 @@ function selectPrimaryPlatformRole(platformRoleCodes, requestedRole = null) {
   return null;
 }
 
-async function loadContext(tx, authContext, { contextType = 'personal', organizationPublicId = null, groupPublicId = null, requestedRole = null } = {}) {
-  const [users] = await tx.execute(
-    'SELECT id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? LIMIT 1',
-    [authContext.userId],
-  );
-  const userRow = users[0] ?? null;
+async function loadContext(repository, tx, authContext, { contextType = 'personal', organizationPublicId = null, groupPublicId = null, requestedRole = null } = {}) {
+  const userRow = await repository.findUserById(tx, authContext.userId);
   if (!userRow) {
     return {
       user: null,
@@ -74,11 +71,7 @@ async function loadContext(tx, authContext, { contextType = 'personal', organiza
       effectiveRole: null,
     };
   }
-  const [platformRows] = await tx.execute(
-    "SELECT role_code FROM platform_role_grants WHERE user_id = ? AND status = 'active' ORDER BY role_code ASC",
-    [authContext.userId],
-  );
-  const platformRoles = platformRows.map((row) => row.role_code);
+  const platformRoles = await repository.findActivePlatformRoles(tx, authContext.userId);
   const user = {
     id: userRow.id,
     status: userRow.status,
@@ -86,22 +79,12 @@ async function loadContext(tx, authContext, { contextType = 'personal', organiza
     platformRoles,
   };
 
-  // Context 4: Community Group Moderation
   if (contextType === 'group' && groupPublicId) {
-    const [groups] = await tx.execute(
-      'SELECT id, public_id, status FROM study_groups WHERE public_id = ? LIMIT 1',
-      [groupPublicId],
-    );
-    const group = groups[0] ?? null;
+    const group = await repository.findGroupByPublicId(tx, groupPublicId);
     if (!group || group.status !== 'active') {
       throw new AppError({ statusCode: 404, code: 'RESOURCE_NOT_FOUND', message: 'Nhóm cộng đồng không tồn tại hoặc không còn hoạt động.' });
     }
-    const [memberships] = await tx.execute(
-      `SELECT role_code, status FROM group_memberships
-       WHERE study_group_id = ? AND user_id = ? LIMIT 1`,
-      [group.id, authContext.userId],
-    );
-    const membership = memberships[0] ?? null;
+    const membership = await repository.findGroupMembership(tx, group.id, authContext.userId);
     if (!membership || membership.status !== 'active' || !['group_owner', 'group_moderator'].includes(membership.role_code)) {
       throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Bạn không có quyền điều phối nhóm này.' });
     }
@@ -116,7 +99,6 @@ async function loadContext(tx, authContext, { contextType = 'personal', organiza
     };
   }
 
-  // Context 3: Platform Administration (Platform Admin / Platform Moderator)
   if (contextType === 'platform') {
     const effectivePlatformRole = selectPrimaryPlatformRole(platformRoles, requestedRole);
     if (!effectivePlatformRole) {
@@ -133,27 +115,19 @@ async function loadContext(tx, authContext, { contextType = 'personal', organiza
     };
   }
 
-  // Context 1: Personal Workspace
   if (contextType === 'personal' || !organizationPublicId) {
-    // Every registered account has a personal workspace. 'learner' here only picks its guided tour.
-    const personalRoles = ['learner'];
     return {
       user,
       orgScope: null,
       contextType: 'personal',
       contextId: null,
       groupPublicId: null,
-      roles: personalRoles,
+      roles: ['learner'],
       effectiveRole: 'learner',
     };
   }
 
-  // Context 2: Organization Workspace (strictly scoped to active org role — NO learner union bloat!)
-  const [orgs] = await tx.execute(
-    'SELECT id, public_id, status FROM organizations WHERE public_id = ? LIMIT 1',
-    [organizationPublicId],
-  );
-  const organization = orgs[0] ?? null;
+  const organization = await repository.findOrganizationByPublicId(tx, organizationPublicId);
   if (!organization) {
     return {
       user,
@@ -165,19 +139,8 @@ async function loadContext(tx, authContext, { contextType = 'personal', organiza
       effectiveRole: null,
     };
   }
-  const [memberships] = await tx.execute(
-    `SELECT id, organization_id, user_id, status, CAST(permission_version AS CHAR) AS permission_version
-     FROM org_memberships WHERE organization_id = ? AND user_id = ? LIMIT 1`,
-    [organization.id, authContext.userId],
-  );
-  const membership = memberships[0] ?? null;
-  const [roleRows] = membership
-    ? await tx.execute(
-        "SELECT role_code FROM membership_roles WHERE org_membership_id = ? AND status = 'active' ORDER BY role_code ASC",
-        [membership.id],
-      )
-    : [[]];
-  const orgRoleCodes = roleRows.map((row) => row.role_code);
+  const membership = await repository.findOrgMembership(tx, organization.id, authContext.userId);
+  const orgRoleCodes = membership ? await repository.findActiveOrgRoles(tx, membership.id) : [];
   const primaryOrgRole = selectPrimaryOrgRole(orgRoleCodes, requestedRole);
   if (requestedRole && !primaryOrgRole) {
     throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Bạn không có vai trò được yêu cầu trong tổ chức này.' });
@@ -215,17 +178,10 @@ function authorize(context, authContext, isMutation) {
   });
 }
 
-/**
- * No product update / version announcement may EVER be shown in LearnLoop.
- */
 export function shouldShowMajorUpdatePrompt() {
   return false;
 }
 
-/**
- * Authoritative cohort & context-aware onboarding lifecycle computation.
- * NEVER infers "new user" solely from a missing DB row.
- */
 export function computeOnboardingLifecycle({
   progress = null,
   tourSteps = [],
@@ -346,7 +302,11 @@ function normalizeScopeArgs({ contextType = null, organizationPublicId = null, g
   };
 }
 
-export function createOnboardingService({ dbGateway, catalog = createOnboardingCatalogPort() } = {}) {
+export function createOnboardingService({
+  dbGateway,
+  repository = createOnboardingRepository(),
+  catalog = createOnboardingCatalogPort(),
+} = {}) {
   if (typeof dbGateway?.withTransaction !== 'function') {
     throw new Error('Onboarding service requires a transaction-capable DbGateway');
   }
@@ -363,7 +323,7 @@ export function createOnboardingService({ dbGateway, catalog = createOnboardingC
       }
       const scope = normalizeScopeArgs({ contextType, organizationPublicId, groupPublicId, requestedRole });
       return dbGateway.withTransaction(async (tx) => {
-        const context = await loadContext(tx, authContext, scope);
+        const context = await loadContext(repository, tx, authContext, scope);
         authorize(context, authContext, false);
         const programKey = buildOnboardingProgramKey({
           contextType: context.contextType,
@@ -372,36 +332,14 @@ export function createOnboardingService({ dbGateway, catalog = createOnboardingC
           effectiveRole: context.effectiveRole,
         });
         const steps = catalog.listForRoles(context.roles);
-        const [progressRows] = await tx.execute(
-          `SELECT id, latest_completed_version AS latestCompletedVersion,
-              dismissed_major_version AS dismissedMajorVersion
-           FROM user_onboarding_progress WHERE user_id = ? AND program_key = ? LIMIT 1`,
-          [authContext.userId, programKey],
-        );
-        const progress = progressRows[0] ?? null;
-        const stepProgress = progress
-          ? await tx.execute(
-              `SELECT program_version AS programVersion, step_key AS stepKey, status, completed_at AS completedAt
-               FROM user_onboarding_step_progress WHERE user_onboarding_progress_id = ?
-               ORDER BY program_version ASC, step_key ASC`,
-              [progress.id],
-            )
-          : [[]];
-        const stepMap = new Map(stepProgress[0].map((row) => [`${row.programVersion}:${row.stepKey}`, row.status]));
+        const progress = await repository.findProgress(tx, authContext.userId, programKey);
+        const stepRows = progress ? await repository.listStepProgress(tx, progress.id) : [];
+        const stepMap = new Map(stepRows.map((row) => [`${row.programVersion}:${row.stepKey}`, row.status]));
         const hintSteps = steps.filter((step) => step.kind === 'hint');
         const dismissalKeys = hintSteps.map((hint) =>
           scopedContextKey({ organizationId: context.orgScope?.requestedOrgId ?? null, contextKey: hint.contextKey }),
         );
-        let dismissals = [];
-        if (dismissalKeys.length) {
-          const placeholders = dismissalKeys.map(() => '?').join(', ');
-          const [rows] = await tx.execute(
-            `SELECT context_key AS contextKey FROM user_contextual_dismissals
-             WHERE user_id = ? AND context_key IN (${placeholders})`,
-            [authContext.userId, ...dismissalKeys],
-          );
-          dismissals = rows.map((row) => row.contextKey);
-        }
+        const dismissals = await repository.listContextualDismissals(tx, authContext.userId, dismissalKeys);
         const visibleSteps = steps.map((step) => ({
           ...step,
           ...(step.kind === 'tour' || step.kind === 'checklist'
@@ -479,7 +417,7 @@ export function createOnboardingService({ dbGateway, catalog = createOnboardingC
 
       if (input.action === 'replay') {
         await dbGateway.withTransaction(async (tx) => {
-          const snapshot = await loadContext(tx, authContext, scope);
+          const snapshot = await loadContext(repository, tx, authContext, scope);
           authorize(snapshot, authContext, false);
           return snapshot;
         });
@@ -487,7 +425,7 @@ export function createOnboardingService({ dbGateway, catalog = createOnboardingC
       }
 
       return dbGateway.withTransaction(async (tx) => {
-        const context = await loadContext(tx, authContext, scope);
+        const context = await loadContext(repository, tx, authContext, scope);
         authorize(context, authContext, true);
         const programKey = buildOnboardingProgramKey({
           contextType: context.contextType,
@@ -505,24 +443,13 @@ export function createOnboardingService({ dbGateway, catalog = createOnboardingC
           throw invalidOnboardingRequest('Bước hướng dẫn này không khả dụng trong ngữ cảnh hiện tại.');
         }
 
-        await tx.execute(
-          `INSERT INTO user_onboarding_progress (user_id, program_key, created_at, updated_at)
-           VALUES (?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
-           ON DUPLICATE KEY UPDATE updated_at = updated_at`,
-          [authContext.userId, programKey],
-        );
-        const [progressRows] = await tx.execute(
-          `SELECT id, latest_completed_version AS latestCompletedVersion,
-              dismissed_major_version AS dismissedMajorVersion
-           FROM user_onboarding_progress WHERE user_id = ? AND program_key = ? LIMIT 1 FOR UPDATE`,
-          [authContext.userId, programKey],
-        );
-        const progress = progressRows[0];
+        const progress = await repository.ensureAndLockProgress(tx, authContext.userId, programKey);
         if (!progress) {
           throw new AppError({ statusCode: 500, code: 'INTERNAL_ERROR', message: 'Chưa thể tải tiến độ hướng dẫn. Vui lòng thử lại.' });
         }
 
         const tourSteps = availableSteps.filter((entry) => entry.kind === 'tour');
+        const tourKeys = tourSteps.map((entry) => entry.key);
         let onboardingStatus =
           typeof progress.latestCompletedVersion === 'string' && progress.latestCompletedVersion.trim() !== ''
             ? 'COMPLETED'
@@ -530,58 +457,26 @@ export function createOnboardingService({ dbGateway, catalog = createOnboardingC
 
         if (input.action === 'start_tour' || input.action === 'pause_tour') {
           if (onboardingStatus !== 'COMPLETED') {
-            const keys = tourSteps.map((entry) => entry.key);
-            if (keys.length) {
-              const placeholders = keys.map(() => '?').join(', ');
-              const [recorded] = await tx.execute(
-                `SELECT step_key FROM user_onboarding_step_progress
-                 WHERE user_onboarding_progress_id = ? AND program_version = ? AND status IN ('completed', 'skipped') AND step_key IN (${placeholders})`,
-                [progress.id, input.programVersion, ...keys],
-              );
-              onboardingStatus = recorded.length > 0 ? 'IN_PROGRESS' : 'PENDING';
-            }
+            const recorded = await repository.listRecordedStepKeys(tx, progress.id, input.programVersion, tourKeys);
+            onboardingStatus = recorded.length > 0 ? 'IN_PROGRESS' : 'PENDING';
           }
         } else if (input.action === 'complete_step' || input.action === 'skip_step') {
           const status = input.action === 'complete_step' ? 'completed' : 'skipped';
-          await tx.execute(
-            `INSERT INTO user_onboarding_step_progress (user_onboarding_progress_id, program_version, step_key, status, completed_at, created_at, updated_at)
-             VALUES (?, ?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
-             ON DUPLICATE KEY UPDATE status = VALUES(status), completed_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3)`,
-            [progress.id, input.programVersion, input.stepKey, status],
-          );
-          if (step.kind === 'tour') {
-            const keys = tourSteps.map((entry) => entry.key);
-            if (keys.length) {
-              const placeholders = keys.map(() => '?').join(', ');
-              const [recorded] = await tx.execute(
-                `SELECT step_key FROM user_onboarding_step_progress
-                 WHERE user_onboarding_progress_id = ? AND program_version = ? AND status IN ('completed', 'skipped') AND step_key IN (${placeholders})`,
-                [progress.id, input.programVersion, ...keys],
-              );
-              if (recorded.length === keys.length) {
-                await tx.execute(
-                  `UPDATE user_onboarding_progress SET latest_completed_version = ?, updated_at = UTC_TIMESTAMP(3) WHERE id = ?`,
-                  [input.programVersion, progress.id],
-                );
-                onboardingStatus = 'COMPLETED';
-              } else {
-                onboardingStatus = 'IN_PROGRESS';
-              }
+          await repository.upsertStepStatus(tx, progress.id, input.programVersion, input.stepKey, status);
+          if (step.kind === 'tour' && tourKeys.length) {
+            const recorded = await repository.listRecordedStepKeys(tx, progress.id, input.programVersion, tourKeys);
+            if (recorded.length === tourKeys.length) {
+              await repository.markCompletedVersion(tx, progress.id, input.programVersion);
+              onboardingStatus = 'COMPLETED';
+            } else {
+              onboardingStatus = 'IN_PROGRESS';
             }
           }
         } else if (input.action === 'dismiss_major_tour') {
           for (const tourStep of tourSteps) {
-            await tx.execute(
-              `INSERT INTO user_onboarding_step_progress (user_onboarding_progress_id, program_version, step_key, status, completed_at, created_at, updated_at)
-               VALUES (?, ?, ?, 'skipped', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
-               ON DUPLICATE KEY UPDATE status = IF(status = 'completed', status, 'skipped'), updated_at = UTC_TIMESTAMP(3)`,
-              [progress.id, input.programVersion, tourStep.key],
-            );
+            await repository.skipTourStepIfUnset(tx, progress.id, input.programVersion, tourStep.key);
           }
-          await tx.execute(
-            `UPDATE user_onboarding_progress SET latest_completed_version = ?, dismissed_major_version = GREATEST(COALESCE(dismissed_major_version, 0), ?), updated_at = UTC_TIMESTAMP(3) WHERE id = ?`,
-            [input.programVersion, currentMajor, progress.id],
-          );
+          await repository.markMajorTourDismissed(tx, progress.id, input.programVersion, currentMajor);
           onboardingStatus = 'COMPLETED';
         }
 
@@ -601,7 +496,7 @@ export function createOnboardingService({ dbGateway, catalog = createOnboardingC
       }
       const { contextKey } = parseContextualDismissalBody(payload);
       return dbGateway.withTransaction(async (tx) => {
-        const context = await loadContext(tx, authContext, {
+        const context = await loadContext(repository, tx, authContext, {
           contextType: organizationPublicId ? 'organization' : 'personal',
           organizationPublicId,
         });
@@ -609,12 +504,7 @@ export function createOnboardingService({ dbGateway, catalog = createOnboardingC
         const hint = catalog.listForRoles(context.roles).find((entry) => entry.kind === 'hint' && entry.contextKey === contextKey);
         if (!hint) throw invalidOnboardingRequest('Gợi ý này không khả dụng trong ngữ cảnh hiện tại.');
         const persistedKey = scopedContextKey({ organizationId: context.orgScope?.requestedOrgId ?? null, contextKey });
-        await tx.execute(
-          `INSERT INTO user_contextual_dismissals (user_id, context_key, dismissed_at, created_at, updated_at)
-           VALUES (?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
-           ON DUPLICATE KEY UPDATE dismissed_at = dismissed_at`,
-          [authContext.userId, persistedKey],
-        );
+        await repository.insertContextualDismissalIfMissing(tx, authContext.userId, persistedKey);
         return { contextKey, dismissed: true };
       });
     },

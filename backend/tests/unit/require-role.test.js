@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { requireRole } from '../../src/http/middleware/require-role.js';
-import { createMarketSourceRouter } from '../../src/http/routes/market-source.routes.js';
-import { createPlatformModerationRouter } from '../../src/http/routes/community.routes.js';
+import { createMarketSourceRouter } from '../../src/modules/market/market-source.routes.js';
+import { createPlatformModerationRouter } from '../../src/modules/community/community.routes.js';
 
 const run = (middleware, auth) => {
   let outcome;

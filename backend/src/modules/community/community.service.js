@@ -1,9 +1,9 @@
-import { policyParameters } from '../../config/policy-parameters.js';
 import { rejectAfterAuthorizedAudit } from '../trust-governance/authz-tx.js';
-import { parseListQuery, runListQuery, withPagination } from '../../shared/list-query.js';
+import { parseListQuery, withPagination } from '../../shared/list-query.js';
 import { randomUUID } from 'node:crypto';
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { evaluateAuthorization, hasInternalOrgRole } from '../trust-governance/permission-policy.js';
+import { createCommunityRepository } from './community.repository.js';
 import {
   parseCharterGatedAction,
   parseComment,
@@ -24,11 +24,6 @@ const MY_GROUP_LIST = Object.freeze({ search: ['name', 'topic', 'description'], 
 const GROUP_MEMBER_LIST = Object.freeze({ search: ['displayName'], sorts: { name: 'displayName', role: 'roleCode' }, filters: { role: 'roleCode' }, defaultSort: 'name', defaultOrder: 'asc', tiebreak: 'publicId', ownsPaging: false });
 const THREAD_LIST = Object.freeze({ search: ['title', 'body', 'authorDisplayName'], sorts: { createdAt: 'createdAt', title: 'title' }, filters: { postType: 'postType' }, defaultSort: 'createdAt', defaultOrder: 'desc', tiebreak: 'id', ownsPaging: false });
 const QUEUE_LIST = Object.freeze({ search: ['contentTitle', 'contentBody', 'authorDisplayName'], sorts: { priority: 'priority', createdAt: 'createdAt', reason: 'reasonCategory' }, filters: { targetType: 'targetType', reason: 'reasonCategory' }, defaultSort: 'createdAt', defaultOrder: 'asc', tiebreak: 'reportId', ownsPaging: false });
-
-// Content a platform moderator hid or removed can only be restored at platform level.
-const PLATFORM_HELD = `EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.post_id <=> cr.post_id AND ma.comment_id <=> cr.comment_id
-            AND ma.moderator_scope IN ('platform_moderator', 'platform_admin') AND ma.action_type IN ('hide_content', 'remove_content'))`;
-const STILL_HIDDEN = "cr.status = 'resolved' AND COALESCE(p.visibility_status, c.visibility_status) IN ('hidden_by_mod', 'removed_by_mod')";
 
 export const COMMUNITY_CHARTER_VERSION = '1.0';
 export const COMMUNITY_CHARTER = Object.freeze({
@@ -63,28 +58,20 @@ function normalizeViewerReaction(value) {
   return VALID_VIEWER_REACTIONS.has(normalized) ? normalized : null;
 }
 function isOwner(context) { return context.community?.groupMembership?.status === 'active' && context.community.groupMembership.role_code === 'group_owner'; }
-function reactionCountJson(prefix = 'r') {
-  return `JSON_OBJECT('like', COUNT(IF(${prefix}.reaction_type = 'like', 1, NULL)),
-          'helpful', COUNT(IF(${prefix}.reaction_type = 'helpful', 1, NULL)),
-          'insightful', COUNT(IF(${prefix}.reaction_type = 'insightful', 1, NULL)),
-          'thanks', COUNT(IF(${prefix}.reaction_type = 'thanks', 1, NULL)))`;
-}
 // Every organisation scope in this module guards organisation-only space, so an outside partner
 // is treated as a non-member. A revoked membership keeps its own error code.
 function outsiderAsNonMember(membership, roles) {
   return membership?.status === 'active' && !hasInternalOrgRole(roles) ? null : membership;
 }
-async function loadCommunityContext(tx, { userId, groupPublicId = null, organizationPublicId = null, includePlatformRoles = false }) {
+
+async function loadCommunityContext(repository, tx, { userId, groupPublicId = null, organizationPublicId = null, includePlatformRoles = false }) {
   if (!userId) return { user: null, orgScope: null, community: { group: null, groupMembership: null } };
-  const [users] = await tx.execute('SELECT id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? LIMIT 1', [userId]);
-  const [platformRoleRows] = includePlatformRoles
-    ? await tx.execute("SELECT role_code FROM platform_role_grants WHERE user_id = ? AND status = 'active' ORDER BY role_code ASC", [userId])
-    : [[]];
-  const user = users[0] ? { id: users[0].id, status: users[0].status, tokenVersion: users[0].token_version, platformRoles: platformRoleRows.map((row) => row.role_code) } : null;
+  const userRow = await repository.findUserById(tx, userId);
+  const platformRoles = includePlatformRoles ? await repository.findActivePlatformRoles(tx, userId) : [];
+  const user = userRow ? { id: userRow.id, status: userRow.status, tokenVersion: userRow.token_version, platformRoles } : null;
   let group = null;
   if (groupPublicId) {
-    const [groups] = await tx.execute('SELECT id, public_id, visibility, organization_id, name, topic, description, created_at, status FROM study_groups WHERE public_id = ? LIMIT 1', [groupPublicId]);
-    group = groups[0] ?? null;
+    group = await repository.findGroupByPublicId(tx, groupPublicId);
     if (!group) throw notFound();
   }
   const requestedOrgPublicId = group?.organization_id ? null : organizationPublicId;
@@ -92,16 +79,13 @@ async function loadCommunityContext(tx, { userId, groupPublicId = null, organiza
   let membership = null;
   let roles = [];
   if (group?.organization_id || requestedOrgPublicId) {
-    const [orgs] = group?.organization_id
-      ? await tx.execute('SELECT id, public_id, status FROM organizations WHERE id = ? LIMIT 1', [group.organization_id])
-      : await tx.execute('SELECT id, public_id, status FROM organizations WHERE public_id = ? LIMIT 1', [requestedOrgPublicId]);
-    organization = orgs[0] ?? null;
+    organization = group?.organization_id
+      ? await repository.findOrganizationById(tx, group.organization_id)
+      : await repository.findOrganizationByPublicId(tx, requestedOrgPublicId);
     if (organization) {
-      const [memberships] = await tx.execute('SELECT id, user_id, organization_id, status, CAST(permission_version AS CHAR) AS permission_version FROM org_memberships WHERE organization_id = ? AND user_id = ? LIMIT 1', [organization.id, userId]);
-      membership = memberships[0] ?? null;
+      membership = await repository.findOrgMembership(tx, organization.id, userId);
       if (membership) {
-        const [roleRows] = await tx.execute("SELECT role_code FROM membership_roles WHERE org_membership_id = ? AND status = 'active' ORDER BY role_code ASC", [membership.id]);
-        roles = roleRows.map((row) => row.role_code);
+        roles = await repository.findActiveOrgRoles(tx, membership.id);
       }
     }
   }
@@ -120,45 +104,36 @@ async function loadCommunityContext(tx, { userId, groupPublicId = null, organiza
   } : null;
   let groupMembership = null;
   if (group) {
-    const [rows] = await tx.execute('SELECT id, study_group_id, user_id, role_code, status FROM group_memberships WHERE study_group_id = ? AND user_id = ? LIMIT 1', [group.id, userId]);
-    groupMembership = rows[0] ?? null;
+    groupMembership = await repository.findGroupMembership(tx, group.id, userId);
   }
   return { user, orgScope, community: { group, groupMembership } };
 }
 
 // Read-only actions share the group lock so that readers of one group do not queue behind each other;
 // every writer still takes it exclusively.
-async function lockCommunityContext(tx, context, userId, { includePlatformRoles = false, readOnly = false } = {}) {
-  const groupLock = readOnly ? 'FOR SHARE' : 'FOR UPDATE';
+async function lockCommunityContext(repository, tx, context, userId, { includePlatformRoles = false, readOnly = false } = {}) {
   let organization = context.orgScope?.organization ?? null;
   let orgMembership = context.orgScope?.membership ?? null;
   let group = context.community?.group ?? null;
   let groupMembership = context.community?.groupMembership ?? null;
   if (organization) {
-    const [rows] = await tx.execute('SELECT id, public_id, status FROM organizations WHERE id = ? FOR SHARE', [organization.id]);
-    organization = rows[0] ?? null;
+    organization = await repository.findOrganizationByIdForShare(tx, organization.id);
   }
-  const [userRows] = await tx.execute('SELECT id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? FOR SHARE', [userId]);
-  const [platformRoleRows] = includePlatformRoles
-    ? await tx.execute("SELECT role_code FROM platform_role_grants WHERE user_id = ? AND status = 'active' ORDER BY role_code ASC FOR SHARE", [userId])
-    : [[]];
-  const user = userRows[0] ? { id: userRows[0].id, status: userRows[0].status, tokenVersion: userRows[0].token_version, platformRoles: platformRoleRows.map((row) => row.role_code) } : null;
+  const userRow = await repository.findUserByIdForShare(tx, userId);
+  const platformRoles = includePlatformRoles ? await repository.findActivePlatformRolesForShare(tx, userId) : [];
+  const user = userRow ? { id: userRow.id, status: userRow.status, tokenVersion: userRow.token_version, platformRoles } : null;
   if (orgMembership) {
-    const [rows] = await tx.execute('SELECT id, user_id, organization_id, status, CAST(permission_version AS CHAR) AS permission_version FROM org_memberships WHERE organization_id = ? AND user_id = ? FOR SHARE', [orgMembership.organizationId, orgMembership.userId]);
-    orgMembership = rows[0] ?? null;
+    orgMembership = await repository.findOrgMembershipForShare(tx, orgMembership.organizationId, orgMembership.userId);
   }
   let roles = [];
   if (orgMembership) {
-    const [roleRows] = await tx.execute("SELECT role_code FROM membership_roles WHERE org_membership_id = ? AND status = 'active' ORDER BY role_code ASC", [orgMembership.id]);
-    roles = roleRows.map((row) => row.role_code);
+    roles = await repository.findActiveOrgRoles(tx, orgMembership.id);
   }
   orgMembership = outsiderAsNonMember(orgMembership, roles);
   if (group) {
-    const [rows] = await tx.execute(`SELECT id, public_id, visibility, organization_id, name, topic, description, created_at, status FROM study_groups WHERE id = ? ${groupLock}`, [group.id]);
-    group = rows[0] ?? null;
+    group = await repository.findGroupByIdWithLock(tx, group.id, { readOnly });
     if (!group) throw notFound();
-    const [memberRows] = await tx.execute(`SELECT id, study_group_id, user_id, role_code, status FROM group_memberships WHERE study_group_id = ? AND user_id = ? LIMIT 1 ${groupLock}`, [group.id, userId]);
-    groupMembership = memberRows[0] ?? null;
+    groupMembership = await repository.findGroupMembershipWithLock(tx, group.id, userId, { readOnly });
   }
   const orgScope = context.orgScope ? {
     ...context.orgScope,
@@ -174,37 +149,26 @@ async function lockCommunityContext(tx, context, userId, { includePlatformRoles 
   return { user, orgScope, community: { group, groupMembership } };
 }
 
-async function lockPlatformGroupContext(tx, context, userId) {
+async function lockPlatformGroupContext(repository, tx, context, userId) {
   let group = context.community?.group ?? null;
   if (!group) throw notFound();
   let organization = null;
   if (group.organization_id) {
-    const [orgRows] = await tx.execute('SELECT id, public_id, status FROM organizations WHERE id = ? FOR SHARE', [group.organization_id]);
-    organization = orgRows[0] ?? null;
+    organization = await repository.findOrganizationByIdForShare(tx, group.organization_id);
     if (!organization || organization.status !== 'approved') throw fail(403, organization?.status === 'suspended' ? 'ORG_SUSPENDED' : 'FORBIDDEN', 'Organization-scoped moderation is unavailable for this organization');
   }
-  const [userRows] = await tx.execute('SELECT id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? FOR SHARE', [userId]);
-  const [roleRows] = await tx.execute("SELECT role_code FROM platform_role_grants WHERE user_id = ? AND status = 'active' ORDER BY role_code ASC FOR SHARE", [userId]);
-  const [groupRows] = await tx.execute('SELECT id, public_id, visibility, organization_id, name, topic, description, created_at, status FROM study_groups WHERE id = ? FOR UPDATE', [group.id]);
-  group = groupRows[0] ?? null;
+  const userRow = await repository.findUserByIdForShare(tx, userId);
+  const platformRoles = await repository.findActivePlatformRolesForShare(tx, userId);
+  group = await repository.findGroupByIdWithLock(tx, group.id, { readOnly: false });
   if (!group || group.status !== 'active') throw notFound();
   return {
-    user: userRows[0] ? { id: userRows[0].id, status: userRows[0].status, tokenVersion: userRows[0].token_version, platformRoles: roleRows.map((row) => row.role_code) } : null,
+    user: userRow ? { id: userRow.id, status: userRow.status, tokenVersion: userRow.token_version, platformRoles } : null,
     orgScope: null,
     community: { group, groupMembership: null },
   };
 }
 
-async function countOverdue(tx, where, params) {
-  const [rows] = await tx.execute(
-    `SELECT COUNT(*) AS total FROM content_reports cr JOIN study_groups sg ON sg.id = cr.study_group_id
-      WHERE ${where} AND COALESCE(cr.escalated_at, cr.created_at) <= DATE_SUB(UTC_TIMESTAMP(3), INTERVAL IF(cr.severity = 'high', ${policyParameters.reportOverdueHighHours}, ${policyParameters.reportOverdueNormalHours}) HOUR)`,
-    params,
-  );
-  return Number(rows[0]?.total ?? 0);
-}
-
-export function createCommunityService({ dbGateway, coordinator, auditWriter }) {
+export function createCommunityService({ dbGateway, coordinator, auditWriter, repository = createCommunityRepository() }) {
   if (!dbGateway || typeof dbGateway.withTransaction !== 'function') throw new Error('Community requires DbGateway');
   if (!coordinator || typeof coordinator.runAuthorizedTransaction !== 'function') throw new Error('Community requires the shared trust-governance transaction coordinator');
   if (!auditWriter || typeof auditWriter.record !== 'function') throw new Error('Community requires the shared audit writer');
@@ -213,12 +177,12 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
     if (!authContext?.userId) throw unauthorized();
     return coordinator.runAuthorizedTransaction({
       loadContext: async (tx) => {
-        const context = await loadCommunityContext(tx, { userId: authContext.userId, groupPublicId, organizationPublicId, includePlatformRoles: Boolean(requiredPlatformRoles) });
+        const context = await loadCommunityContext(repository, tx, { userId: authContext.userId, groupPublicId, organizationPublicId, includePlatformRoles: Boolean(requiredPlatformRoles) });
         return platformGroupScope ? { ...context, orgScope: null } : context;
       },
       lockAuthorizedResources: ({ tx, liveContext }) => platformGroupScope
-        ? lockPlatformGroupContext(tx, liveContext, authContext.userId)
-        : lockCommunityContext(tx, liveContext, authContext.userId, { includePlatformRoles: Boolean(requiredPlatformRoles), readOnly }),
+        ? lockPlatformGroupContext(repository, tx, liveContext, authContext.userId)
+        : lockCommunityContext(repository, tx, liveContext, authContext.userId, { includePlatformRoles: Boolean(requiredPlatformRoles), readOnly }),
       authzCriteria: { expectedTokenVersion: authContext.tokenVersion, ...(requiredPlatformRoles ? { requiredPlatformRoles } : {}) },
       auditEvent,
       action,
@@ -236,52 +200,24 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
       const pageSize = parsePageSize(limit === undefined ? undefined : String(limit));
       const pageOffset = Number.isSafeInteger(Number(offset)) && Number(offset) >= 0 ? Number(offset) : 0;
       const viewerId = authContext?.userId ?? null;
-      const viewerColumns = viewerId
-        ? `,
-          (SELECT gm.role_code FROM group_memberships gm WHERE gm.study_group_id = sg.id AND gm.user_id = ? AND gm.status = 'active') AS viewerRoleCode,
-          (SELECT gm.status FROM group_memberships gm WHERE gm.study_group_id = sg.id AND gm.user_id = ?) AS membershipStatus`
-        : '';
-      const visible = viewerId
-        ? `(sg.visibility IN ('public', 'restricted') OR (sg.visibility = 'org_restricted' AND EXISTS (
-            SELECT 1 FROM org_memberships om JOIN organizations o ON o.id = om.organization_id
-            WHERE om.organization_id = sg.organization_id AND om.user_id = ? AND om.status = 'active' AND o.status = 'approved'
-              AND EXISTS (SELECT 1 FROM membership_roles mr WHERE mr.org_membership_id = om.id AND mr.status = 'active' AND mr.role_code IN ('learner', 'instructor', 'mentor', 'org_admin')))))`
-        : "sg.visibility = 'public'";
-      const params = viewerId ? [viewerId, viewerId, viewerId] : [];
-      const select = `SELECT sg.public_id AS publicId, sg.name, sg.topic, sg.description, sg.visibility,
-          sg.created_at AS createdAt, (SELECT COUNT(*) FROM group_memberships gm WHERE gm.study_group_id = sg.id AND gm.status = 'active') AS memberCount${viewerColumns}
-        FROM study_groups sg WHERE sg.status = 'active' AND ${visible}`;
       if (list) {
-        const found = await dbGateway.withConnection((tx) => runListQuery(tx, select, params, list));
+        const found = await dbGateway.withConnection((tx) => repository.listPublicGroups(tx, { viewerId, pageSize, pageOffset, list }));
         return withPagination(found.rows, found.pagination);
       }
-      const [rows] = await dbGateway.withConnection((tx) => tx.execute(`${select}
-        ORDER BY sg.created_at DESC, sg.id DESC LIMIT ? OFFSET ?`, [...params, pageSize, pageOffset]));
-      return rows;
+      return dbGateway.withConnection((tx) => repository.listPublicGroups(tx, { viewerId, pageSize, pageOffset, list: null }));
     },
 
     async myGroups({ authContext, query = undefined }) {
       const list = parseListQuery(query, MY_GROUP_LIST);
       if (!authContext?.userId) throw unauthorized();
       return dbGateway.withTransaction(async (tx) => {
-        const context = await loadCommunityContext(tx, { userId: authContext.userId });
+        const context = await loadCommunityContext(repository, tx, { userId: authContext.userId });
         evaluateAuthorization({ user: context.user, expectedTokenVersion: authContext.tokenVersion, isMutation: false });
-        const select = `SELECT sg.public_id AS publicId, sg.name, sg.topic, sg.description, sg.visibility,
-            sg.created_at AS createdAt, gm.role_code AS roleCode, gm.status AS membershipStatus,
-            (SELECT COUNT(*) FROM group_memberships all_gm WHERE all_gm.study_group_id = sg.id AND all_gm.status = 'active') AS memberCount
-          FROM group_memberships gm JOIN study_groups sg ON sg.id = gm.study_group_id
-          LEFT JOIN organizations o ON o.id = sg.organization_id
-          LEFT JOIN org_memberships om ON om.organization_id = sg.organization_id AND om.user_id = gm.user_id
-          WHERE gm.user_id = ? AND gm.status IN ('active', 'pending') AND sg.status = 'active'
-            AND (sg.visibility <> 'org_restricted' OR (o.status = 'approved' AND om.status = 'active'
-              AND EXISTS (SELECT 1 FROM membership_roles mr WHERE mr.org_membership_id = om.id AND mr.status = 'active' AND mr.role_code IN ('learner', 'instructor', 'mentor', 'org_admin'))))`;
         if (list) {
-          const found = await runListQuery(tx, select, [authContext.userId], list);
+          const found = await repository.listMyGroups(tx, { userId: authContext.userId, list });
           return withPagination(found.rows, found.pagination);
         }
-        const [rows] = await tx.execute(`${select}
-          ORDER BY sg.created_at DESC, sg.id DESC`, [authContext.userId]);
-        return rows;
+        return repository.listMyGroups(tx, { userId: authContext.userId, list: null });
       });
     },
 
@@ -295,11 +231,18 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
         action: async ({ tx, liveContext }) => {
           evaluateAuthorization({ user: liveContext.user, expectedTokenVersion: authContext.tokenVersion, orgScope: liveContext.orgScope });
           if (input.visibility === 'org_restricted' && !liveContext.orgScope?.membership) throw fail(404, 'RESOURCE_NOT_FOUND', 'Organization resource not found');
-          await tx.execute(`INSERT INTO study_groups (public_id, visibility, organization_id, name, topic, description, created_by_user_id, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'active')`, [publicId, input.visibility, input.visibility === 'org_restricted' ? liveContext.orgScope.requestedOrgId : null, input.name, input.topic, input.description, authContext.userId]);
-          const [groups] = await tx.execute('SELECT id FROM study_groups WHERE public_id = ? LIMIT 1', [publicId]);
-          if (!groups[0]) throw fail(500, 'INTERNAL_ERROR', 'Study group could not be created');
-          await tx.execute("INSERT INTO group_memberships (study_group_id, user_id, role_code, status) VALUES (?, ?, 'group_owner', 'active')", [groups[0].id, authContext.userId]);
+          await repository.insertStudyGroup(tx, {
+            publicId,
+            visibility: input.visibility,
+            organizationId: input.visibility === 'org_restricted' ? liveContext.orgScope.requestedOrgId : null,
+            name: input.name,
+            topic: input.topic,
+            description: input.description,
+            createdByUserId: authContext.userId,
+          });
+          const group = await repository.findStudyGroupIdByPublicId(tx, publicId);
+          if (!group) throw fail(500, 'INTERNAL_ERROR', 'Study group could not be created');
+          await repository.insertGroupOwnerMembership(tx, group.id, authContext.userId);
           return { statusCode: 201, data: { publicId, name: input.name, topic: input.topic, description: input.description, visibility: input.visibility, roleCode: 'group_owner', membershipStatus: 'active' } };
         },
       });
@@ -317,12 +260,10 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
           const status = group.visibility === 'restricted' ? 'pending' : 'active';
           const current = liveContext.community.groupMembership;
           if (!current || ['left', 'removed'].includes(current.status)) {
-            await tx.execute(`INSERT INTO group_memberships (study_group_id, user_id, role_code, status)
-              VALUES (?, ?, 'member', ?)
-              ON DUPLICATE KEY UPDATE role_code = 'member', status = VALUES(status), updated_at = UTC_TIMESTAMP(3)`, [group.id, authContext.userId, status]);
+            await repository.upsertJoinMembership(tx, group.id, authContext.userId, status);
           }
-          const [rows] = await tx.execute('SELECT role_code AS roleCode, status AS membershipStatus FROM group_memberships WHERE study_group_id = ? AND user_id = ? LIMIT 1', [group.id, authContext.userId]);
-          return { statusCode: 200, data: rows[0] ?? null };
+          const summary = await repository.findGroupMembershipSummary(tx, group.id, authContext.userId);
+          return { statusCode: 200, data: summary };
         },
       });
     },
@@ -336,7 +277,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
           requireActiveGroup(liveContext);
           const member = requireMember(liveContext);
           if (member.role_code === 'group_owner') throw fail(409, 'LAST_GROUP_OWNER_PROTECTED', 'The Group Owner cannot leave. Hand the group to another member first, or archive it');
-          await tx.execute("UPDATE group_memberships SET status = 'left', role_code = 'member', updated_at = UTC_TIMESTAMP(3) WHERE id = ?", [member.id]);
+          await repository.markMembershipLeft(tx, member.id);
           return { statusCode: 200, data: { membershipStatus: 'left' } };
         },
       });
@@ -350,19 +291,13 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
         action: async ({ tx, liveContext }) => {
           const group = requireActiveGroup(liveContext);
           if (!isOwner(liveContext)) throw fail(403, 'FORBIDDEN', 'Only this study group’s owner can hand it over');
-          const [users] = await tx.execute("SELECT id FROM users WHERE public_id = ? AND status = 'active' LIMIT 1", [userPublicId]);
-          const [members] = users[0] ? await tx.execute('SELECT id, role_code, status FROM group_memberships WHERE study_group_id = ? AND user_id = ? LIMIT 1 FOR UPDATE', [group.id, users[0].id]) : [[]];
-          if (!members[0] || members[0].status !== 'active' || members[0].role_code === 'group_owner') throw notFound();
+          const targetUser = await repository.findActiveUserIdByPublicId(tx, userPublicId);
+          const targetMember = targetUser ? await repository.findMembershipForUpdate(tx, group.id, targetUser.id) : null;
+          if (!targetMember || targetMember.status !== 'active' || targetMember.role_code === 'group_owner') throw notFound();
           // Both rows change in this transaction, so the group is never left without an owner.
-          await tx.execute("UPDATE group_memberships SET role_code = 'group_owner', updated_at = UTC_TIMESTAMP(3) WHERE id = ?", [members[0].id]);
-          await tx.execute("UPDATE group_memberships SET role_code = 'group_moderator', updated_at = UTC_TIMESTAMP(3) WHERE id = ?", [liveContext.community.groupMembership.id]);
-          await tx.execute(
-            `INSERT INTO user_onboarding_progress
-               (user_id, program_key, latest_completed_version, dismissed_major_version, created_at, updated_at)
-             VALUES (?, ?, NULL, NULL, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
-             ON DUPLICATE KEY UPDATE updated_at = updated_at`,
-            [users[0].id, `learnloop-core:group:${group.id}:group_moderator`],
-          );
+          await repository.promoteMembershipToOwner(tx, targetMember.id);
+          await repository.demoteMembershipToModerator(tx, liveContext.community.groupMembership.id);
+          await repository.seedGroupModeratorOnboarding(tx, targetUser.id, group.id);
           return { statusCode: 200, data: { userPublicId, roleCode: 'group_owner' } };
         },
       });
@@ -377,9 +312,9 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
           const group = requireActiveGroup(liveContext);
           if (!isOwner(liveContext)) throw fail(403, 'FORBIDDEN', 'Only this study group’s owner can archive it');
           // An archived group can no longer be moderated, so nothing may still be waiting.
-          const [pending] = await tx.execute("SELECT COUNT(*) AS total FROM content_reports WHERE study_group_id = ? AND status IN ('open', 'under_review', 'escalated')", [group.id]);
-          if (Number(pending[0]?.total)) throw fail(409, 'STATE_CONFLICT', 'Handle the pending reports before archiving this group');
-          await tx.execute("UPDATE study_groups SET status = 'archived', updated_at = UTC_TIMESTAMP(3) WHERE id = ?", [group.id]);
+          const pendingTotal = await repository.countPendingReportsForGroup(tx, group.id);
+          if (pendingTotal) throw fail(409, 'STATE_CONFLICT', 'Handle the pending reports before archiving this group');
+          await repository.archiveStudyGroup(tx, group.id);
           return { statusCode: 200, data: { publicId: groupPublicId, status: 'archived' } };
         },
       });
@@ -393,18 +328,12 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
         action: async ({ tx, liveContext }) => {
           requireActiveGroup(liveContext);
           if (!isOwner(liveContext)) throw fail(403, 'FORBIDDEN', 'Only this study group’s owner can manage its moderator');
-          const [users] = await tx.execute('SELECT id FROM users WHERE public_id = ? LIMIT 1', [userPublicId]);
-          const [members] = users[0] ? await tx.execute("SELECT id, role_code, status FROM group_memberships WHERE study_group_id = ? AND user_id = ? LIMIT 1 FOR UPDATE", [liveContext.community.group.id, users[0].id]) : [[]];
-          if (!members[0] || members[0].status !== 'active' || members[0].role_code === 'group_owner') throw notFound();
-          await tx.execute('UPDATE group_memberships SET role_code = ?, updated_at = UTC_TIMESTAMP(3) WHERE id = ?', [roleCode, members[0].id]);
+          const targetUser = await repository.findUserIdByPublicId(tx, userPublicId);
+          const targetMember = targetUser ? await repository.findMembershipForUpdate(tx, liveContext.community.group.id, targetUser.id) : null;
+          if (!targetMember || targetMember.status !== 'active' || targetMember.role_code === 'group_owner') throw notFound();
+          await repository.updateMembershipRole(tx, targetMember.id, roleCode);
           if (roleCode === 'group_moderator') {
-            await tx.execute(
-              `INSERT INTO user_onboarding_progress
-                 (user_id, program_key, latest_completed_version, dismissed_major_version, created_at, updated_at)
-               VALUES (?, ?, NULL, NULL, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
-               ON DUPLICATE KEY UPDATE updated_at = updated_at`,
-              [users[0].id, `learnloop-core:group:${liveContext.community.group.id}:group_moderator`],
-            );
+            await repository.seedGroupModeratorOnboarding(tx, targetUser.id, liveContext.community.group.id);
           }
           return { statusCode: 200, data: { userPublicId, roleCode } };
         },
@@ -419,9 +348,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
         action: async ({ tx, liveContext }) => {
           requireActiveGroup(liveContext);
           if (!isOwner(liveContext)) throw fail(403, 'FORBIDDEN', 'Only this study group’s owner can update it');
-          const fields = Object.keys(input);
-          const assignments = fields.map((field) => `${field} = ?`).join(', ');
-          await tx.execute(`UPDATE study_groups SET ${assignments}, updated_at = UTC_TIMESTAMP(3) WHERE id = ?`, [...fields.map((field) => input[field]), liveContext.community.group.id]);
+          await repository.updateStudyGroup(tx, liveContext.community.group.id, input);
           return { statusCode: 200, data: { ...publicGroup({ ...liveContext.community.group, ...input }), publicId: groupPublicId } };
         },
       });
@@ -436,12 +363,12 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
           requireActiveGroup(liveContext);
           if (!isOwner(liveContext)) throw fail(403, 'FORBIDDEN', 'Only this study group’s owner can decide membership requests');
           if (liveContext.community.group.visibility !== 'restricted') throw fail(409, 'STATE_CONFLICT', 'Membership approval applies only to Restricted groups');
-          const [users] = await tx.execute('SELECT id FROM users WHERE public_id = ? LIMIT 1', [userPublicId]);
-          if (!users[0]) throw notFound();
-          const [members] = await tx.execute("SELECT id, status FROM group_memberships WHERE study_group_id = ? AND user_id = ? LIMIT 1 FOR UPDATE", [liveContext.community.group.id, users[0].id]);
-          if (!members[0] || members[0].status !== 'pending') throw fail(409, 'STATE_CONFLICT', 'This membership request is no longer pending');
+          const targetUser = await repository.findUserIdByPublicId(tx, userPublicId);
+          if (!targetUser) throw notFound();
+          const member = await repository.findMembershipStatusForUpdate(tx, liveContext.community.group.id, targetUser.id);
+          if (!member || member.status !== 'pending') throw fail(409, 'STATE_CONFLICT', 'This membership request is no longer pending');
           const nextStatus = decision === 'approve' ? 'active' : 'removed';
-          await tx.execute('UPDATE group_memberships SET status = ?, updated_at = UTC_TIMESTAMP(3) WHERE id = ?', [nextStatus, members[0].id]);
+          await repository.updateMembershipStatus(tx, member.id, nextStatus);
           return { statusCode: 200, data: { userPublicId, membershipStatus: nextStatus } };
         },
       });
@@ -449,18 +376,16 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
 
     async getGroup({ authContext = null, groupPublicId }) {
       if (!authContext?.userId) {
-        const [rows] = await dbGateway.withConnection((tx) => tx.execute(`SELECT sg.public_id AS publicId, sg.name, sg.topic, sg.description, sg.visibility, sg.created_at AS createdAt,
-            (SELECT COUNT(*) FROM group_memberships gm WHERE gm.study_group_id = sg.id AND gm.status = 'active') AS memberCount
-          FROM study_groups sg WHERE sg.public_id = ? AND sg.visibility = 'public' AND sg.status = 'active' LIMIT 1`, [groupPublicId]));
-        if (!rows[0]) throw notFound();
-        return rows[0];
+        const group = await dbGateway.withConnection((tx) => repository.findPublicGroupDetail(tx, groupPublicId));
+        if (!group) throw notFound();
+        return group;
       }
       return transact({ authContext, groupPublicId, readOnly: true, action: async ({ tx, liveContext }) => {
         const group = liveContext.community.group;
         if (group.status !== 'active') throw notFound();
         if (group.visibility !== 'public' && (!liveContext.community.groupMembership || liveContext.community.groupMembership.status !== 'active')) throw notFound();
-        const [rows] = await tx.execute("SELECT COUNT(*) AS memberCount FROM group_memberships WHERE study_group_id = ? AND status = 'active'", [group.id]);
-        return { ...publicGroup(group), memberCount: rows[0]?.memberCount ?? 0, viewerRoleCode: liveContext.community.groupMembership?.status === 'active' ? liveContext.community.groupMembership.role_code : null };
+        const memberCount = await repository.countActiveMembers(tx, group.id);
+        return { ...publicGroup(group), memberCount, viewerRoleCode: liveContext.community.groupMembership?.status === 'active' ? liveContext.community.groupMembership.role_code : null };
       } });
     },
 
@@ -471,20 +396,11 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
       return transact({ authContext, groupPublicId, readOnly: true, action: async ({ tx, liveContext }) => {
         requireActiveGroup(liveContext);
         requireMember(liveContext);
-        const select = `SELECT u.public_id AS publicId,
-            CASE WHEN u.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE u.display_name END AS displayName,
-            gm.role_code AS roleCode
-          FROM group_memberships gm JOIN users u ON u.id = gm.user_id
-          WHERE gm.study_group_id = ? AND gm.status = 'active'`;
         if (list) {
-          const found = await runListQuery(tx, select, [liveContext.community.group.id], list);
+          const found = await repository.listGroupMembers(tx, { groupId: liveContext.community.group.id, pageSize, pageOffset, list });
           return { items: found.rows, pagination: found.pagination };
         }
-        const [rows] = await tx.execute(`${select}
-          ORDER BY CASE gm.role_code WHEN 'group_owner' THEN 0 WHEN 'group_moderator' THEN 1 ELSE 2 END,
-            CASE WHEN u.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE u.display_name END ASC,
-            gm.id ASC
-          LIMIT ? OFFSET ?`, [liveContext.community.group.id, pageSize + 1, pageOffset]);
+        const rows = await repository.listGroupMembers(tx, { groupId: liveContext.community.group.id, pageSize, pageOffset, list: null });
         const hasMore = rows.length > pageSize;
         const items = hasMore ? rows.slice(0, pageSize) : rows;
         return { items, pagination: { limit: pageSize, offset: pageOffset, hasMore } };
@@ -500,11 +416,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
         requireActiveGroup(liveContext);
         if (!isOwner(liveContext)) throw fail(403, 'FORBIDDEN', 'Only this study group’s owner can see membership requests');
         if (liveContext.community.group.visibility !== 'restricted') throw fail(409, 'STATE_CONFLICT', 'Membership approval applies only to Restricted groups');
-        const [rows] = await tx.execute(`SELECT u.public_id AS publicId, u.display_name AS displayName, gm.updated_at AS requestedAt
-          FROM group_memberships gm JOIN users u ON u.id = gm.user_id
-          WHERE gm.study_group_id = ? AND gm.status = 'pending' AND u.status = 'active'
-          ORDER BY gm.updated_at ASC, gm.id ASC
-          LIMIT ? OFFSET ?`, [liveContext.community.group.id, pageSize + 1, pageOffset]);
+        const rows = await repository.listJoinRequests(tx, { groupId: liveContext.community.group.id, pageSize, pageOffset });
         const hasMore = rows.length > pageSize;
         const items = hasMore ? rows.slice(0, pageSize) : rows;
         return { items, pagination: { limit: pageSize, offset: pageOffset, hasMore } };
@@ -517,43 +429,11 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
       const pageOffset = Number.isSafeInteger(Number(offset)) && Number(offset) >= 0 ? Number(offset) : 0;
       const viewerUserId = authContext?.userId ?? null;
       const load = async (tx, group) => {
-        const postViewerSql = viewerUserId
-          ? '(SELECT r.reaction_type FROM content_reactions r WHERE r.post_id = p.id AND r.user_id = ? LIMIT 1) AS viewerReaction'
-          : 'NULL AS viewerReaction';
-        const postParams = viewerUserId ? [viewerUserId, group.id, pageSize, pageOffset] : [group.id, pageSize, pageOffset];
-        const select = `SELECT p.id, p.post_type AS postType, p.title, p.body, p.visibility_status AS visibilityStatus,
-          p.created_at AS createdAt,
-          CASE WHEN u.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE u.display_name END AS authorDisplayName,
-          (SELECT ${reactionCountJson('r')} FROM content_reactions r WHERE r.post_id = p.id) AS reactionCounts,
-          ${postViewerSql}
-        FROM community_posts p JOIN users u ON u.id = p.author_user_id
-        WHERE p.study_group_id = ? AND p.visibility_status = 'visible'`;
-        const found = list ? await runListQuery(tx, select, postParams.slice(0, -2), list) : null;
-        const posts = found ? found.rows : (await tx.execute(`${select}
-          ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`, postParams))[0];
-        const paging = found ? { pagination: found.pagination } : {};
+        const result = await repository.listThreadPosts(tx, { groupId: group.id, viewerUserId, pageSize, pageOffset, list });
+        const posts = result.found ? result.found.rows : result.posts;
+        const paging = result.found ? { pagination: result.found.pagination } : {};
         if (posts.length === 0) return { group: publicGroup(group), posts: [], comments: [], ...paging };
-        const ids = posts.map((post) => post.id);
-        const marks = ids.map(() => '?').join(', ');
-        const commentViewerSql = viewerUserId
-          ? '(SELECT r.reaction_type FROM content_reactions r WHERE r.comment_id = c.id AND r.user_id = ? LIMIT 1) AS viewerReaction'
-          : 'NULL AS viewerReaction';
-        // Order follows the statement: the post ids in the CTE come before the viewer's reaction lookup.
-        const commentParams = viewerUserId ? [...ids, viewerUserId] : ids;
-        const [comments] = await tx.execute(`WITH ranked_comments AS (
-          SELECT c.id, c.community_post_id, c.parent_comment_id, c.depth, c.body, c.visibility_status, c.created_at, c.author_user_id,
-            ROW_NUMBER() OVER (PARTITION BY c.community_post_id ORDER BY c.depth ASC, c.created_at ASC, c.id ASC) AS page_row
-          FROM post_comments c
-          WHERE c.community_post_id IN (${marks}) AND c.visibility_status = 'visible'
-        )
-        SELECT c.id, c.community_post_id AS postId, c.parent_comment_id AS parentCommentId,
-          c.depth, c.body, c.visibility_status AS visibilityStatus, c.created_at AS createdAt,
-          CASE WHEN u.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE u.display_name END AS authorDisplayName,
-          (SELECT ${reactionCountJson('r')} FROM content_reactions r WHERE r.comment_id = c.id) AS reactionCounts,
-          ${commentViewerSql}
-        FROM ranked_comments c JOIN users u ON u.id = c.author_user_id
-        WHERE c.page_row <= 100
-        ORDER BY c.community_post_id ASC, c.depth ASC, c.created_at ASC, c.id ASC`, commentParams);
+        const comments = await repository.listRankedCommentsForPosts(tx, { postIds: posts.map((post) => post.id), viewerUserId });
         return {
           group: publicGroup(group), ...paging,
           posts: posts.map((post) => ({ ...post, viewerReaction: viewerUserId ? normalizeViewerReaction(post.viewerReaction) : null })),
@@ -561,9 +441,9 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
         };
       };
       if (!authContext?.userId) {
-        const [groups] = await dbGateway.withConnection((tx) => tx.execute("SELECT id, public_id, name, topic, description, visibility, status FROM study_groups WHERE public_id = ? AND visibility = 'public' AND status = 'active' LIMIT 1", [groupPublicId]));
-        if (!groups[0]) throw notFound();
-        return dbGateway.withConnection((tx) => load(tx, groups[0]));
+        const group = await dbGateway.withConnection((tx) => repository.findPublicGroupForThreads(tx, groupPublicId));
+        if (!group) throw notFound();
+        return dbGateway.withConnection((tx) => load(tx, group));
       }
       return transact({ authContext, groupPublicId, readOnly: true, action: async ({ tx, liveContext }) => {
         const group = liveContext.community.group;
@@ -576,21 +456,11 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
     async listThreadComments({ authContext = null, groupPublicId, postId, limit = 50, offset = 0 }) {
       const pageSize = parsePageSize(limit === undefined ? undefined : String(limit), 50);
       const pageOffset = Number.isSafeInteger(Number(offset)) && Number(offset) >= 0 ? Number(offset) : 0;
-      const queryComments = async (tx, group) => {
-        const [rows] = await tx.execute(`SELECT c.id, c.community_post_id AS postId, c.parent_comment_id AS parentCommentId,
-            c.depth, c.body, c.visibility_status AS visibilityStatus, c.created_at AS createdAt,
-            CASE WHEN u.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE u.display_name END AS authorDisplayName,
-            (SELECT ${reactionCountJson('r')} FROM content_reactions r WHERE r.comment_id = c.id) AS reactionCounts
-          FROM post_comments c JOIN users u ON u.id = c.author_user_id
-          JOIN community_posts p ON p.id = c.community_post_id
-          WHERE c.community_post_id = ? AND p.study_group_id = ? AND p.visibility_status = 'visible' AND c.visibility_status = 'visible'
-          ORDER BY c.depth ASC, c.created_at ASC, c.id ASC LIMIT ? OFFSET ?`, [postId, group.id, pageSize, pageOffset]);
-        return rows;
-      };
+      const queryComments = (tx, group) => repository.listThreadComments(tx, { postId, groupId: group.id, pageSize, pageOffset });
       if (!authContext?.userId) {
-        const [groups] = await dbGateway.withConnection((tx) => tx.execute("SELECT id FROM study_groups WHERE public_id = ? AND visibility = 'public' AND status = 'active' LIMIT 1", [groupPublicId]));
-        if (!groups[0]) throw notFound();
-        return dbGateway.withConnection((tx) => queryComments(tx, groups[0]));
+        const group = await dbGateway.withConnection((tx) => repository.findPublicGroupId(tx, groupPublicId));
+        if (!group) throw notFound();
+        return dbGateway.withConnection((tx) => queryComments(tx, group));
       }
       return transact({ authContext, groupPublicId, action: async ({ tx, liveContext }) => {
         const group = liveContext.community.group;
@@ -606,8 +476,14 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
         action: async ({ tx, liveContext }) => {
           requireActiveGroup(liveContext);
           requireMember(liveContext);
-          const [result] = await tx.execute("INSERT INTO community_posts (study_group_id, author_user_id, post_type, title, body, visibility_status) VALUES (?, ?, ?, ?, ?, 'visible')", [liveContext.community.group.id, authContext.userId, input.postType, input.title, input.body]);
-          return { statusCode: 201, data: { id: result.insertId, title: input.title, body: input.body, postType: input.postType } };
+          const id = await repository.insertPost(tx, {
+            groupId: liveContext.community.group.id,
+            authorUserId: authContext.userId,
+            postType: input.postType,
+            title: input.title,
+            body: input.body,
+          });
+          return { statusCode: 201, data: { id, title: input.title, body: input.body, postType: input.postType } };
         },
       });
     },
@@ -618,19 +494,25 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
         action: async ({ tx, liveContext }) => {
           requireActiveGroup(liveContext);
           requireMember(liveContext);
-          const [postRows] = await tx.execute("SELECT id FROM community_posts WHERE id = ? AND study_group_id = ? AND visibility_status = 'visible' LIMIT 1 FOR UPDATE", [postId, liveContext.community.group.id]);
-          if (!postRows[0]) throw notFound();
+          const post = await repository.findVisiblePostForUpdate(tx, postId, liveContext.community.group.id);
+          if (!post) throw notFound();
           let depth = 1;
           let parentId = null;
           if (input.parentCommentId !== null) {
-            const [parentRows] = await tx.execute("SELECT id, depth FROM post_comments WHERE id = ? AND community_post_id = ? AND visibility_status = 'visible' LIMIT 1 FOR SHARE", [input.parentCommentId, postRows[0].id]);
-            if (!parentRows[0]) throw notFound();
-            if (Number(parentRows[0].depth) >= 2) throw fail(422, 'COMMENT_DEPTH_EXCEEDED', 'Replies cannot be nested deeper than two levels');
-            depth = Number(parentRows[0].depth) + 1;
-            parentId = parentRows[0].id;
+            const parent = await repository.findVisibleCommentForShare(tx, input.parentCommentId, post.id);
+            if (!parent) throw notFound();
+            if (Number(parent.depth) >= 2) throw fail(422, 'COMMENT_DEPTH_EXCEEDED', 'Replies cannot be nested deeper than two levels');
+            depth = Number(parent.depth) + 1;
+            parentId = parent.id;
           }
-          const [result] = await tx.execute("INSERT INTO post_comments (community_post_id, parent_comment_id, depth, author_user_id, body, visibility_status) VALUES (?, ?, ?, ?, ?, 'visible')", [postRows[0].id, parentId, depth, authContext.userId, input.body]);
-          return { statusCode: 201, data: { id: result.insertId, depth, parentCommentId: parentId, body: input.body } };
+          const id = await repository.insertComment(tx, {
+            postId: post.id,
+            parentCommentId: parentId,
+            depth,
+            authorUserId: authContext.userId,
+            body: input.body,
+          });
+          return { statusCode: 201, data: { id, depth, parentCommentId: parentId, body: input.body } };
         },
       });
     },
@@ -642,12 +524,9 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
         action: async ({ tx, liveContext }) => {
           requireActiveGroup(liveContext);
           requireMember(liveContext);
-          const table = targetType === 'post' ? 'community_posts' : 'post_comments';
-          const fk = targetType === 'post' ? 'post_id' : 'comment_id';
-          const [targets] = await tx.execute(`SELECT id FROM ${table} WHERE id = ? AND ${targetType === 'post' ? 'study_group_id = ? AND ' : 'community_post_id IN (SELECT id FROM community_posts WHERE study_group_id = ?) AND '} visibility_status = 'visible' LIMIT 1 FOR SHARE`, [targetId, liveContext.community.group.id]);
-          if (!targets[0]) throw notFound();
-          await tx.execute(`INSERT INTO content_reactions (user_id, ${fk}, reaction_type) VALUES (?, ?, ?)
-            ON DUPLICATE KEY UPDATE reaction_type = VALUES(reaction_type)`, [authContext.userId, targets[0].id, reactionType]);
+          const target = await repository.findVisibleReactionTargetForShare(tx, { targetType, targetId, groupId: liveContext.community.group.id });
+          if (!target) throw notFound();
+          await repository.upsertReaction(tx, { targetType, userId: authContext.userId, targetId: target.id, reactionType });
           return { statusCode: 200, data: { targetType, targetId, reactionType } };
         },
       });
@@ -660,14 +539,19 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
         action: async ({ tx, liveContext }) => {
           const group = requireActiveGroup(liveContext);
           requireMember(liveContext);
-          const targetTable = input.targetType === 'post' ? 'community_posts' : 'post_comments';
-          const groupPredicate = input.targetType === 'post' ? 'study_group_id = ?' : 'community_post_id IN (SELECT id FROM community_posts WHERE study_group_id = ?)';
-          const [targets] = await tx.execute(`SELECT id FROM ${targetTable} WHERE id = ? AND ${groupPredicate} AND visibility_status = 'visible' LIMIT 1 FOR SHARE`, [input.targetId, group.id]);
-          if (!targets[0]) throw notFound();
+          const target = await repository.findVisibleReactionTargetForShare(tx, { targetType: input.targetType, targetId: input.targetId, groupId: group.id });
+          if (!target) throw notFound();
           try {
-            const [result] = await tx.execute(`INSERT INTO content_reports (reporter_user_id, study_group_id, ${input.targetType === 'post' ? 'post_id' : 'comment_id'}, reason_code, reason_detail, status, severity)
-              VALUES (?, ?, ?, ?, ?, 'open', ?)`, [authContext.userId, group.id, targets[0].id, input.reasonCategory, input.details, HIGH_SEVERITY_REASONS.has(input.reasonCategory) ? 'high' : 'normal']);
-            return { statusCode: 201, data: { reportId: result.insertId, status: 'open' } };
+            const reportId = await repository.insertContentReport(tx, {
+              reporterUserId: authContext.userId,
+              groupId: group.id,
+              targetType: input.targetType,
+              targetId: target.id,
+              reasonCategory: input.reasonCategory,
+              details: input.details,
+              severity: HIGH_SEVERITY_REASONS.has(input.reasonCategory) ? 'high' : 'normal',
+            });
+            return { statusCode: 201, data: { reportId, status: 'open' } };
           } catch (error) {
             if (error?.errno === 1062 || error?.code === 'ER_DUP_ENTRY') throw fail(409, 'DUPLICATE_OPEN_REPORT', 'You already have an active report for this content');
             throw error;
@@ -684,32 +568,15 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
         const group = requireActiveGroup(liveContext);
         const roleCode = requireMember(liveContext).role_code;
         if (!['group_owner', 'group_moderator'].includes(roleCode)) throw fail(403, 'FORBIDDEN', 'Group Moderator access is required');
-        const select = `SELECT cr.id AS reportId, sg.public_id AS groupPublicId,
-            CASE WHEN cr.post_id IS NULL THEN 'comment' ELSE 'post' END AS targetType,
-            COALESCE(cr.post_id, cr.comment_id) AS targetId, cr.reason_code AS reasonCategory,
-            cr.reason_detail AS details, cr.status, cr.created_at AS createdAt,
-            cr.severity, CASE WHEN cr.severity = 'high' THEN 0 ELSE 1 END AS priority, cr.escalated_at AS escalatedAt,
-            (SELECT au.display_name FROM users au WHERE au.id = cr.assigned_to_user_id) AS assigneeName,
-            cr.assigned_to_user_id AS assigneeId,
-            COALESCE(cr.escalated_at, cr.created_at) <= DATE_SUB(UTC_TIMESTAMP(3), INTERVAL IF(cr.severity = 'high', ${policyParameters.reportOverdueHighHours}, ${policyParameters.reportOverdueNormalHours}) HOUR) AS overdue,
-            COALESCE(p.title, '') AS contentTitle, COALESCE(p.body, c.body) AS contentBody,
-            COALESCE(CASE WHEN pu.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE pu.display_name END,
-              CASE WHEN cu.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE cu.display_name END) AS authorDisplayName,
-            COALESCE(p.visibility_status, c.visibility_status) AS visibilityStatus
-          FROM content_reports cr JOIN study_groups sg ON sg.id = cr.study_group_id
-          LEFT JOIN community_posts p ON p.id = cr.post_id LEFT JOIN users pu ON pu.id = p.author_user_id
-          LEFT JOIN post_comments c ON c.id = cr.comment_id LEFT JOIN users cu ON cu.id = c.author_user_id
-          WHERE cr.study_group_id = ? AND ${query?.view === 'hidden' ? `${STILL_HIDDEN} AND NOT ${PLATFORM_HELD}` : "cr.status IN ('open', 'under_review')"}`;
+        const hiddenView = query?.view === 'hidden';
+        const result = await repository.listGroupModerationQueue(tx, { groupId: group.id, hiddenView, pageSize, pageOffset, list });
         // Counted after the page is read, over the whole queue.
-        const countAll = () => (query?.view === 'hidden' ? 0 : countOverdue(tx, "cr.study_group_id = ? AND cr.status IN ('open', 'under_review')", [group.id]));
-        if (list) {
-          const found = await runListQuery(tx, select, [group.id], list);
-          return { items: found.rows.map((row) => queueItem(row, authContext.userId)), pagination: { ...found.pagination, overdueTotal: await countAll() } };
+        const countAll = () => (hiddenView ? 0 : repository.countOverdueGroupQueue(tx, group.id));
+        if (result.found) {
+          return { items: result.found.rows.map((row) => queueItem(row, authContext.userId)), pagination: { ...result.found.pagination, overdueTotal: await countAll() } };
         }
-        const [rows] = await tx.execute(`${select}
-          ORDER BY priority ASC, cr.created_at ASC, cr.id ASC LIMIT ? OFFSET ?`, [group.id, pageSize + 1, pageOffset]);
-        const hasMore = rows.length > pageSize;
-        const items = (hasMore ? rows.slice(0, pageSize) : rows).map((row) => queueItem(row, authContext.userId));
+        const hasMore = result.rows.length > pageSize;
+        const items = (hasMore ? result.rows.slice(0, pageSize) : result.rows).map((row) => queueItem(row, authContext.userId));
         return { items, pagination: { limit: pageSize, offset: pageOffset, hasMore, overdueTotal: await countAll() } };
       } });
     },
@@ -719,32 +586,15 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
       const pageSize = parsePageSize(limit === undefined ? undefined : String(limit));
       const pageOffset = parsePageOffset(offset === undefined ? undefined : String(offset));
       return transact({ authContext, requiredPlatformRoles: ['platform_moderator'], action: async ({ tx }) => {
-        const select = `SELECT cr.id AS reportId, sg.public_id AS groupPublicId,
-            CASE WHEN cr.post_id IS NULL THEN 'comment' ELSE 'post' END AS targetType,
-            COALESCE(cr.post_id, cr.comment_id) AS targetId, cr.reason_code AS reasonCategory,
-            cr.reason_detail AS details, cr.status, cr.created_at AS createdAt,
-            cr.severity, CASE WHEN cr.severity = 'high' THEN 0 ELSE 1 END AS priority, cr.escalated_at AS escalatedAt,
-            (SELECT au.display_name FROM users au WHERE au.id = cr.assigned_to_user_id) AS assigneeName,
-            cr.assigned_to_user_id AS assigneeId,
-            COALESCE(cr.escalated_at, cr.created_at) <= DATE_SUB(UTC_TIMESTAMP(3), INTERVAL IF(cr.severity = 'high', ${policyParameters.reportOverdueHighHours}, ${policyParameters.reportOverdueNormalHours}) HOUR) AS overdue,
-            COALESCE(p.title, '') AS contentTitle, COALESCE(p.body, c.body) AS contentBody,
-            COALESCE(CASE WHEN pu.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE pu.display_name END,
-              CASE WHEN cu.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE cu.display_name END) AS authorDisplayName,
-            COALESCE(p.visibility_status, c.visibility_status) AS visibilityStatus
-          FROM content_reports cr JOIN study_groups sg ON sg.id = cr.study_group_id
-          LEFT JOIN community_posts p ON p.id = cr.post_id LEFT JOIN users pu ON pu.id = p.author_user_id
-          LEFT JOIN post_comments c ON c.id = cr.comment_id LEFT JOIN users cu ON cu.id = c.author_user_id
-          WHERE ${query?.view === 'hidden' ? `${STILL_HIDDEN} AND ${PLATFORM_HELD}` : "cr.status = 'escalated'"} AND (sg.organization_id IS NULL OR EXISTS (SELECT 1 FROM organizations o WHERE o.id = sg.organization_id AND o.status = 'approved'))`;
+        const hiddenView = query?.view === 'hidden';
+        const result = await repository.listPlatformModerationQueue(tx, { hiddenView, pageSize, pageOffset, list });
         // Counted after the page is read, over the whole queue.
-        const countAll = () => (query?.view === 'hidden' ? 0 : countOverdue(tx, "cr.status = 'escalated' AND (sg.organization_id IS NULL OR EXISTS (SELECT 1 FROM organizations o WHERE o.id = sg.organization_id AND o.status = 'approved'))", []));
-        if (list) {
-          const found = await runListQuery(tx, select, [], list);
-          return { items: found.rows.map((row) => queueItem(row, authContext.userId)), pagination: { ...found.pagination, overdueTotal: await countAll() } };
+        const countAll = () => (hiddenView ? 0 : repository.countOverduePlatformQueue(tx));
+        if (result.found) {
+          return { items: result.found.rows.map((row) => queueItem(row, authContext.userId)), pagination: { ...result.found.pagination, overdueTotal: await countAll() } };
         }
-        const [rows] = await tx.execute(`${select}
-          ORDER BY priority ASC, cr.created_at ASC, cr.id ASC LIMIT ? OFFSET ?`, [pageSize + 1, pageOffset]);
-        const hasMore = rows.length > pageSize;
-        const items = (hasMore ? rows.slice(0, pageSize) : rows).map((row) => queueItem(row, authContext.userId));
+        const hasMore = result.rows.length > pageSize;
+        const items = (hasMore ? result.rows.slice(0, pageSize) : result.rows).map((row) => queueItem(row, authContext.userId));
         return { items, pagination: { limit: pageSize, offset: pageOffset, hasMore, overdueTotal: await countAll() } };
       } });
     },
@@ -754,9 +604,8 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
       let resolvedGroupPublicId = groupPublicId;
       if (platform) {
         await transact({ authContext, requiredPlatformRoles: ['platform_moderator'], action: async () => null });
-        const [rows] = await dbGateway.withConnection((tx) => tx.execute('SELECT sg.public_id FROM content_reports cr JOIN study_groups sg ON sg.id = cr.study_group_id WHERE cr.id = ? LIMIT 1', [reportId]));
-        if (!rows[0]) throw notFound();
-        resolvedGroupPublicId = rows[0].public_id;
+        resolvedGroupPublicId = await dbGateway.withConnection((tx) => repository.findGroupPublicIdByReportId(tx, reportId));
+        if (!resolvedGroupPublicId) throw notFound();
       }
       if (!resolvedGroupPublicId) throw notFound();
       const actionTypes = { hide: 'hide_content', remove: 'remove_content', restore: 'restore_content', warn: 'warn_author', dismiss: 'dismiss_report', escalate: 'escalate_to_platform' };
@@ -774,24 +623,22 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
             if (!['group_owner', 'group_moderator'].includes(roleCode)) throw fail(403, 'FORBIDDEN', 'Group Moderator access is required');
             scope = 'group_moderator';
           }
-          const [reports] = await tx.execute(`SELECT id, study_group_id, post_id, comment_id, status FROM content_reports
-            WHERE id = ? AND study_group_id = ? LIMIT 1 FOR UPDATE`, [reportId, group.id]);
-          const report = reports[0];
+          const report = await repository.findReportForModerationUpdate(tx, reportId, group.id);
           if (!report) throw notFound();
           // A handled report stays usable for one thing: bringing back what it hid.
           const restoringHandled = input.action === 'restore' && report.status === 'resolved';
           const waiting = platform ? report.status === 'escalated' : ['open', 'under_review'].includes(report.status);
           if (!waiting && !restoringHandled) throw fail(409, 'STATE_CONFLICT', 'This report is no longer available for this moderation action');
           if (restoringHandled && !platform) {
-            const [held] = await tx.execute(`SELECT ${PLATFORM_HELD} AS held FROM content_reports cr WHERE cr.id = ?`, [reportId]);
-            if (Number(held[0]?.held)) throw fail(403, 'FORBIDDEN', 'Only a platform moderator can restore this content');
+            const held = await repository.isReportHeldByPlatform(tx, reportId);
+            if (held) throw fail(403, 'FORBIDDEN', 'Only a platform moderator can restore this content');
           }
           const targetType = report.post_id ? 'post' : 'comment';
           const targetId = report.post_id ?? report.comment_id;
           // Nobody clears a report about their own content: not by dismissing, warning or restoring it.
           if (['dismiss', 'warn', 'restore'].includes(input.action)) {
-            const [authored] = await tx.execute(`SELECT author_user_id FROM ${targetType === 'post' ? 'community_posts' : 'post_comments'} WHERE id = ?`, [targetId]);
-            if (authored[0] && String(authored[0].author_user_id) === String(authContext.userId)) {
+            const authorUserId = await repository.findContentAuthorUserId(tx, targetType, targetId);
+            if (authorUserId != null && String(authorUserId) === String(authContext.userId)) {
               throw fail(403, 'FORBIDDEN', 'Another moderator has to decide a report about your own content');
             }
           }
@@ -799,20 +646,11 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
           // else, only hiding (protective, reversible) is left, and it is marked for a later review.
           let affiliated = false;
           if (platform) {
-            const [own] = await tx.execute(
-              "SELECT om.id FROM study_groups sg JOIN org_memberships om ON om.organization_id = sg.organization_id AND om.status = 'active' WHERE sg.id = ? AND om.user_id = ? LIMIT 1",
-              [group.id, authContext.userId],
-            );
-            affiliated = own.length > 0;
+            const own = await repository.findActiveGroupOrgAffiliation(tx, group.id, authContext.userId);
+            affiliated = Boolean(own);
             if (affiliated) {
-              const [others] = await tx.execute(
-                `SELECT g.user_id FROM platform_role_grants g JOIN users u ON u.id = g.user_id AND u.status = 'active'
-                  WHERE g.role_code = 'platform_moderator' AND g.status = 'active' AND g.user_id <> ?
-                    AND NOT EXISTS (SELECT 1 FROM org_memberships om JOIN study_groups sg ON sg.organization_id = om.organization_id
-                                     WHERE sg.id = ? AND om.user_id = g.user_id AND om.status = 'active') LIMIT 1`,
-                [authContext.userId, group.id],
-              );
-              if (others.length > 0 || input.action !== 'hide') {
+              const other = await repository.findUnaffiliatedPlatformModerator(tx, authContext.userId, group.id);
+              if (other || input.action !== 'hide') {
                 return rejectAfterAuthorizedAudit(fail(403, 'RECUSAL_REQUIRED', 'A moderator who does not belong to this organization has to decide this report'), {
                   outcome: 'denied', targetType: 'content_report', targetRef: String(reportId), reasonText: 'Recused: the moderator belongs to the organization of this content.', metadata: { recusal: 'affiliation', attemptedAction: input.action },
                 });
@@ -821,13 +659,9 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
           }
           let visibilityStatus = null;
           if (['hide', 'remove', 'restore'].includes(input.action)) {
-            const table = targetType === 'post' ? 'community_posts' : 'post_comments';
-            const targetSql = targetType === 'post'
-              ? 'SELECT id, visibility_status FROM community_posts WHERE id = ? AND study_group_id = ? LIMIT 1 FOR UPDATE'
-              : 'SELECT c.id, c.visibility_status FROM post_comments c JOIN community_posts p ON p.id = c.community_post_id WHERE c.id = ? AND p.study_group_id = ? LIMIT 1 FOR UPDATE';
-            const [targets] = await tx.execute(targetSql, [targetId, group.id]);
-            if (!targets[0]) throw notFound();
-            const before = targets[0].visibility_status;
+            const target = await repository.findModerationTargetForUpdate(tx, targetType, targetId, group.id);
+            if (!target) throw notFound();
+            const before = target.visibility_status;
             if (input.action === 'hide') {
               if (before !== 'visible') throw fail(409, 'STATE_CONFLICT', 'Only visible content can be hidden');
               visibilityStatus = 'hidden_by_mod';
@@ -838,16 +672,21 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
               if (!['hidden_by_mod', 'removed_by_mod'].includes(before)) throw fail(409, 'STATE_CONFLICT', 'Only moderator-hidden or removed content can be restored');
               visibilityStatus = 'visible';
             }
-            await tx.execute(`UPDATE ${table} SET visibility_status = ?, updated_at = UTC_TIMESTAMP(3) WHERE id = ?`, [visibilityStatus, targetId]);
+            await repository.updateContentVisibility(tx, targetType, targetId, visibilityStatus);
           }
           const reportStatus = input.action === 'escalate' ? 'escalated' : input.action === 'dismiss' ? 'dismissed' : 'resolved';
           // An escalated report has no owner until a platform moderator takes it; a handled one keeps who handled it.
-          await tx.execute(input.action === 'escalate'
-            ? 'UPDATE content_reports SET status = ?, assigned_to_user_id = NULL, assigned_at = NULL, escalated_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3) WHERE id = ?'
-            : 'UPDATE content_reports SET status = ?, assigned_to_user_id = ?, assigned_at = COALESCE(assigned_at, UTC_TIMESTAMP(3)), updated_at = UTC_TIMESTAMP(3) WHERE id = ?',
-            input.action === 'escalate' ? [reportStatus, reportId] : [reportStatus, authContext.userId, reportId]);
-          await tx.execute(`INSERT INTO moderation_actions (content_report_id, study_group_id, ${targetType === 'post' ? 'post_id' : 'comment_id'}, moderator_user_id, moderator_scope, action_type, reason_text)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`, [reportId, group.id, targetId, authContext.userId, scope, actionTypes[input.action], input.moderatorReason]);
+          await repository.updateReportAfterModeration(tx, { reportId, action: input.action, reportStatus, moderatorUserId: authContext.userId });
+          await repository.insertModerationAction(tx, {
+            reportId,
+            groupId: group.id,
+            targetType,
+            targetId,
+            moderatorUserId: authContext.userId,
+            scope,
+            actionType: actionTypes[input.action],
+            reasonText: input.moderatorReason,
+          });
           return { statusCode: 200, data: { reportId, status: reportStatus, action: input.action, ...(visibilityStatus ? { visibilityStatus } : {}) }, ...(affiliated ? { auditOverrides: { metadata: { affiliatedModerator: true, postReviewRequired: true } } } : {}) };
         },
       });
@@ -860,9 +699,8 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
       let resolvedGroupPublicId = groupPublicId;
       if (platform) {
         await transact({ authContext, requiredPlatformRoles: ['platform_moderator'], action: async () => null });
-        const [rows] = await dbGateway.withConnection((tx) => tx.execute('SELECT sg.public_id FROM content_reports cr JOIN study_groups sg ON sg.id = cr.study_group_id WHERE cr.id = ? LIMIT 1', [reportId]));
-        if (!rows[0]) throw notFound();
-        resolvedGroupPublicId = rows[0].public_id;
+        resolvedGroupPublicId = await dbGateway.withConnection((tx) => repository.findGroupPublicIdByReportId(tx, reportId));
+        if (!resolvedGroupPublicId) throw notFound();
       }
       if (!resolvedGroupPublicId) throw notFound();
       return transact({ authContext, groupPublicId: resolvedGroupPublicId, platformGroupScope: platform,
@@ -871,18 +709,14 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
         action: async ({ tx, liveContext }) => {
           const group = requireActiveGroup(liveContext);
           if (!platform && !['group_owner', 'group_moderator'].includes(requireMember(liveContext).role_code)) throw fail(403, 'FORBIDDEN', 'Group Moderator access is required');
-          const [reports] = await tx.execute('SELECT id, status, severity, assigned_to_user_id FROM content_reports WHERE id = ? AND study_group_id = ? LIMIT 1 FOR UPDATE', [reportId, group.id]);
-          const report = reports[0];
+          const report = await repository.findReportForClaimUpdate(tx, reportId, group.id);
           if (!report) throw notFound();
           const waiting = platform ? report.status === 'escalated' : ['open', 'under_review'].includes(report.status);
           if (!waiting) throw fail(409, 'STATE_CONFLICT', 'This report is no longer waiting');
           const previous = report.assigned_to_user_id;
           const takingOver = previous != null && String(previous) !== String(authContext.userId);
           if (takingOver && payload?.takeOver !== true) throw fail(409, 'REPORT_ALREADY_CLAIMED', 'Another moderator has taken this report');
-          await tx.execute(
-            "UPDATE content_reports SET status = IF(status = 'open', 'under_review', status), severity = ?, assigned_to_user_id = ?, assigned_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3) WHERE id = ?",
-            [severity ?? report.severity, authContext.userId, reportId],
-          );
+          await repository.claimReport(tx, { reportId, severity: severity ?? report.severity, assigneeUserId: authContext.userId });
           return { statusCode: 200, data: { reportId: Number(reportId), severity: severity ?? report.severity, assignedToMe: true }, ...(takingOver ? { auditOverrides: { metadata: { ...(severity ? { severity } : {}), takenOverFromUserId: Number(previous) } } } : {}) };
         },
       });
@@ -895,11 +729,9 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter }) 
         action: async ({ tx, liveContext }) => {
           requireActiveGroup(liveContext);
           requireMember(liveContext);
-          const table = targetType === 'post' ? 'community_posts' : 'post_comments';
-          const fk = targetType === 'post' ? 'post_id' : 'comment_id';
-          const [targets] = await tx.execute(`SELECT id FROM ${table} WHERE id = ? AND ${targetType === 'post' ? 'study_group_id = ?' : 'community_post_id IN (SELECT id FROM community_posts WHERE study_group_id = ?)'} AND visibility_status = 'visible' LIMIT 1 FOR SHARE`, [targetId, liveContext.community.group.id]);
-          if (!targets[0]) throw notFound();
-          await tx.execute(`DELETE FROM content_reactions WHERE user_id = ? AND ${fk} = ?`, [authContext.userId, targets[0].id]);
+          const target = await repository.findVisibleReactionTargetForShare(tx, { targetType, targetId, groupId: liveContext.community.group.id });
+          if (!target) throw notFound();
+          await repository.deleteReaction(tx, { targetType, userId: authContext.userId, targetId: target.id });
           return { statusCode: 204, data: null };
         },
       });

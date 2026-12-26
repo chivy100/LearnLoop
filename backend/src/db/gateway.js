@@ -1,5 +1,5 @@
 import mysql from 'mysql2/promise';
-import { AppError } from '../http/error-envelope.js';
+import { AppError } from '../shared/errors/app-error.js';
 import { createMysqlTlsConnectionOptions } from './mysql-tls.js';
 
 /**

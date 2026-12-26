@@ -2,7 +2,7 @@
  * Sends the queued emails outside the request that asked for them: bounded attempts, growing waits,
  * and a lease so that a message claimed by a stopped server is picked up again.
  */
-import { generateOpaqueRefreshToken, hashOpaqueTokenSha256 } from '../../http/security/refresh-cookie.js';
+import { generateOpaqueRefreshToken, hashOpaqueTokenSha256 } from '../../shared/security/opaque-token.js';
 
 export const RETRY_DELAYS_MS = Object.freeze([30_000, 120_000, 600_000, 1_800_000]);
 export const MAX_ATTEMPTS = RETRY_DELAYS_MS.length + 1;

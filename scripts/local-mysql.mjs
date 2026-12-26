@@ -15,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const envFile = path.join(root, 'backend', '.env');
+const envFile = path.join(root, '.env');
 const DATABASE = 'learnloop_dev';
 const TLS_NAME = 'learnloop-db.local';
 const WINDOWS = process.platform === 'win32';
@@ -75,7 +75,7 @@ async function portInUse(port) {
   });
 }
 
-/** The instance this checkout was set up with, read from backend/.env. */
+/** The instance this checkout was set up with, read from root .env. */
 function instance() {
   const text = existsSync(envFile) ? readFileSync(envFile, 'utf8') : '';
   const value = (name) => new RegExp(`^${name}=(.*)$`, 'm').exec(text)?.[1]?.trim();
@@ -128,7 +128,7 @@ function createCertificates(openssl, dir) {
 }
 
 function writeEnv(values) {
-  let text = readFileSync(path.join(root, 'backend', '.env.example'), 'utf8');
+  let text = readFileSync(path.join(root, '.env.example'), 'utf8');
   for (const [name, value] of Object.entries(values)) {
     const line = new RegExp(`^(?:# )?${name}=.*$`, 'm');
     text = line.test(text) ? text.replace(line, () => `${name}=${value}`) : `${text.trimEnd()}\n${name}=${value}\n`;
@@ -140,7 +140,7 @@ async function setup() {
   const port = Number(option('port') ?? 3306);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) fail('--port must be a number from 1024 to 65535.');
   if (RESERVED_PORTS.includes(port)) fail(`Port ${port} is reserved for the maintainer's own databases. Choose another one.`);
-  for (const file of [envFile, path.join(root, '.env')]) {
+  for (const file of [envFile]) {
     if (existsSync(file)) fail(`${file} already exists, so nothing was changed. Move it away first if you really want a new local database.`);
   }
   if (!existsSync(path.join(root, 'backend', 'node_modules'))) fail('Run "npm install" first.');
@@ -189,6 +189,7 @@ async function setup() {
   const demoPassword = `demo-${secret(15)}`;
   writeEnv({
     MYSQL_PORT: port,
+    MYSQL_USER: 'learnloop_app',
     MYSQL_PASSWORD: app,
     MYSQL_SSL_CA: slashes(path.join(dir, 'ca.pem')),
     MYSQL_TLS_SERVER_NAME: TLS_NAME,
@@ -215,11 +216,11 @@ async function setup() {
 Done. MySQL is running on 127.0.0.1:${port}.
   Start the app:    npm run dev          then open http://127.0.0.1:5173
   Demo sign-in:     learner-a01@example.test
-  Demo password:    the LEARNLOOP_DEMO_SEED_PASSWORD line in backend/.env
+  Demo password:    the LEARNLOOP_DEMO_SEED_PASSWORD line in .env
   Stop the database: npm run db:stop     Start it again: npm run db:start`);
 }
 
-/** The environment for child processes: settings come from backend/.env only, never from the shell. */
+/** The environment for child processes: settings come from root .env only, never from the shell. */
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(MYSQL_|LEARNLOOP_|NODE_ENV$|APP_ENV$)/.test(name)));
 
 function applyMigrations(mysql, dir, port) {
@@ -232,7 +233,7 @@ function applyMigrations(mysql, dir, port) {
     for (const profile of later ? ['g6-domain'] : ['g5-foundation', 'g6-domain']) {
       const grants = run(process.execPath, ['scripts/uat.mjs', 'migrator-grants', profile], { cwd: root, env });
       sql(mysql, dir, port, `${revoke}\n${grants}`);
-      run(process.execPath, ['--env-file=.env', 'src/cli/migrate.js', '--profile', profile, '--database', DATABASE, '--apply', '--confirm-database', DATABASE], { cwd: path.join(root, 'backend'), env });
+      run(process.execPath, ['--env-file=../.env', 'src/cli/migrate.js', '--profile', profile, '--database', DATABASE, '--apply', '--confirm-database', DATABASE], { cwd: path.join(root, 'backend'), env });
     }
   } finally {
     sql(mysql, dir, port, revoke);
@@ -246,7 +247,7 @@ function applyRuntimeRights(mysql, dir, port) {
 }
 
 function seedDemo() {
-  run(process.execPath, ['--env-file=backend/.env', 'db/seeds/demo/seed-demo.js', '--confirm-database', DATABASE], { cwd: root, env: cleanEnv() });
+  run(process.execPath, ['--env-file=.env', 'db/seeds/demo/seed-demo.js', '--confirm-database', DATABASE], { cwd: root, env: cleanEnv() });
 }
 
 /**
@@ -266,7 +267,7 @@ async function ownInstance() {
 
 async function migrate() {
   // A fresh clone has no settings yet: create the project database, which also migrates it.
-  if (!existsSync(envFile) && !existsSync(path.join(root, '.env'))) return setup();
+  if (!existsSync(envFile)) return setup();
   const { mysql, current } = await ownInstance();
   applyMigrations(mysql, current.dir, current.port);
   applyRuntimeRights(mysql, current.dir, current.port);
@@ -307,7 +308,7 @@ async function testDatabase() {
   const { mysql } = tools();
   const current = instance();
   if (!isOurs(mysql, current)) fail('Start the local database first: npm run db:start');
-  const testEnv = path.join(root, 'backend', '.env.test');
+  const testEnv = path.join(root, '.env.test');
   if (existsSync(testEnv)) fail(`${testEnv} already exists, so nothing was changed.`);
   const { dir, port } = current;
   const DB = 'learnloop_test';
@@ -324,7 +325,7 @@ async function testDatabase() {
   for (const profile of ['g5-foundation', 'g6-domain']) {
     const grants = forTest(run(process.execPath, ['scripts/uat.mjs', 'migrator-grants', profile], { cwd: root, env }));
     sql(mysql, dir, port, `${revoke}\n${grants}`);
-    run(process.execPath, ['--env-file=.env.test', 'src/cli/migrate.js', '--profile', profile, '--database', DB, '--apply', '--confirm-database', DB], { cwd: path.join(root, 'backend'), env });
+    run(process.execPath, ['--env-file=../.env.test', 'src/cli/migrate.js', '--profile', profile, '--database', DB, '--apply', '--confirm-database', DB], { cwd: path.join(root, 'backend'), env });
   }
   sql(mysql, dir, port, revoke);
   for (const file of ['03_app_grants.sql', '04_support_identity_boundary.sql']) {

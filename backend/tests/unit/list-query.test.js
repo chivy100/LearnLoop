@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseListQuery, runListQuery, withPagination } from '../../src/shared/list-query.js';
-import { sendSuccess } from '../../src/http/error-envelope.js';
+import { sendSuccess } from '../../src/http/error-handler.js';
 
 const spec = { search: ['name'], sorts: { name: 'name', createdAt: 'created_at' }, filters: { status: 'status' }, defaultSort: 'createdAt', defaultOrder: 'desc', tiebreak: 'id' };
 const refused = (error) => error.statusCode === 422 && error.code === 'VALIDATION_ERROR';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AppError } from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
 import { createAccountLifecycleService } from '../../src/modules/identity/account-lifecycle.service.js';
 import { createAuthzTransactionCoordinator } from '../../src/modules/trust-governance/authz-tx.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';

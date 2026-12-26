@@ -1,5 +1,5 @@
 import { runListQuery, withPagination } from '../../shared/list-query.js';
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 
 const requireTx = (tx) => { if (!tx || typeof tx.execute !== 'function') throw new TypeError('Public market repository requires active transaction'); };
 function escapeLike(value) { return value.replace(/[!%_\\]/gu, (character) => `!${character}`); }

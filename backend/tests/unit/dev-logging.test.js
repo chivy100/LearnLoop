@@ -126,7 +126,7 @@ test('access log marks an aborted request and never lets a logger failure reach 
   assert.doesNotThrow(() => run({ warn() { throw new Error('sink failed'); } }));
 });
 
-test('env files are optional, reported accurately, and loaded with later-file precedence', (t) => {
+test('env files resolve strictly to project-root .env and stay optional', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'll-env-'));
   const baseDir = path.join(root, 'backend');
   mkdirSync(baseDir);
@@ -136,13 +136,13 @@ test('env files are optional, reported accurately, and loaded with later-file pr
   writeFileSync(path.join(root, '.env'), '');
   const onlyRoot = describeEnvFiles('development', { baseDir });
   assert.deepEqual(onlyRoot.present.map((file) => file.label), ['.env (project root)']);
-  assert.deepEqual(onlyRoot.missing.map((file) => file.label), ['backend/.env']);
+  assert.deepEqual(onlyRoot.missing.map((file) => file.label), []);
 
   writeFileSync(path.join(baseDir, '.env'), '');
   const loaded = [];
   loadEnvFiles('development', { baseDir, execArgv: [], load: (file) => loaded.push(file) });
-  // loadEnvFile never overrides, so the overriding (root) file is loaded first.
-  assert.deepEqual(loaded, [path.join(root, '.env'), path.join(baseDir, '.env')]);
+  // Only project-root .env is loaded; backend/.env is ignored.
+  assert.deepEqual(loaded, [path.join(root, '.env')]);
 
   loaded.length = 0;
   loadEnvFiles('development', { baseDir, execArgv: ['--env-file=x'], load: (file) => loaded.push(file) });

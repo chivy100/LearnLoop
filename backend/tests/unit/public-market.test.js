@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AppError } from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
 import { createAiUc02Gateway, createMockDeterministicAiUc02Adapter } from '../../src/modules/ai-governance-gateway/ai-uc02-gateway.js';
 import { createPublicMarketRepository } from '../../src/modules/market/public-market.repository.js';
 import { createPublicMarketService } from '../../src/modules/market/public-market.service.js';

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import express from 'express';
-import { mapDatabaseError } from '../../src/http/error-envelope.js';
+import { mapDatabaseError } from '../../src/shared/errors/app-error.js';
 import { createDuplicateSubmissionGuard } from '../../src/http/middleware/duplicate-guard.js';
 
 async function listen(t, { guard, handler }) {

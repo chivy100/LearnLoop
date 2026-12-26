@@ -1,4 +1,4 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
 
 const ORG_ASSIGNABLE_ROLES_BY_ORG_ADMIN = new Set(['learner', 'instructor', 'mentor', 'employer']);

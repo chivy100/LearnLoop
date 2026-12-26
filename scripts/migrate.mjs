@@ -16,7 +16,7 @@ if (!args.includes('--database')) {
 
 const backend = fileURLToPath(new URL('../backend/', import.meta.url));
 // Later files win, so the dedicated migrator file overrides the runtime one when both exist.
-const envFlags = ['.env', '../.env', '.env.migrator', '../.env.migrator'].map((file) => `--env-file-if-exists=${file}`);
+const envFlags = ['../.env', '../.env.migrator'].map((file) => `--env-file-if-exists=${file}`);
 // --profile runs one profile only: the migrator's grants have to be replaced between the two.
 const chosen = args.indexOf('--profile');
 const profiles = chosen === -1 ? ['g5-foundation', 'g6-domain'] : args.splice(chosen, 2).slice(1);

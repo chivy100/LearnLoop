@@ -1,6 +1,7 @@
 import { EducationError, fail } from './education-errors.js';
 import { REPORT_CODES } from './report-catalogue.js';
 import { isBannedPrivacyKey } from './suppression-solver.js';
+import { educationRepository } from './education.repository.js';
 
 /**
  * Forbidden keys that must NEVER leak out of the Support -> Education read-only aggregate port.
@@ -179,7 +180,10 @@ export function sanitizeAggregatePortOutput(output, { ErrorClass = EducationErro
  * Reads the sender pseudonym / lp.user_id strictly into the server-side `contributorIds` array for N=10 Set suppression.
  * Zero external npm imports.
  */
-export function createLearningSupportAggregatePort({ AppError = EducationError } = {}) {
+export function createLearningSupportAggregatePort({
+  AppError = EducationError,
+  repository = educationRepository,
+} = {}) {
   return Object.freeze({
     async getAggregateContributorsAndTopics({
       tx,
@@ -204,24 +208,12 @@ export function createLearningSupportAggregatePort({ AppError = EducationError }
       const endIso = toSqlUtcDateTime(periodEnd, 'periodEnd', AppError);
 
       if (reportCode === REPORT_CODES.COHORT_FEEDBACK_TOPICS) {
-        const cohortFilter = cohortIds.length > 0
-          ? `AND fs.cohort_id IN (${cohortIds.map(() => '?').join(', ')})`
-          : '';
-        const cohortParams = cohortIds.length > 0 ? cohortIds : [];
-        const [rows] = await tx.execute(
-          `SELECT fs.cohort_id, c.name AS cohort_label, c.similarity_pool_key,
-                  fs.topic, HEX(fsr.sender_ref) AS sender_ref
-           FROM feedback_submissions fs
-           JOIN feedback_sender_refs fsr
-             ON fsr.feedback_id = fs.id
-           JOIN cohorts c
-             ON c.id = fs.cohort_id AND c.organization_id = fs.organization_id
-           WHERE fs.organization_id = ?
-             AND fs.cohort_id IS NOT NULL
-             AND fs.created_at >= ? AND fs.created_at < ?
-             ${cohortFilter}`,
-          [organizationId, startIso, endIso, ...cohortParams],
-        );
+        const rows = await repository.findFeedbackTopicAggregateRows(tx, {
+          organizationId,
+          startIso,
+          endIso,
+          cohortIds,
+        });
 
         const byTopic = new Map();
         const poolTotals = new Map();
@@ -274,24 +266,13 @@ export function createLearningSupportAggregatePort({ AppError = EducationError }
         );
       }
 
-      const cohortFilter = cohortIds.length > 0
-        ? `AND lp.cohort_id IN (${cohortIds.map(() => '?').join(', ')})`
-        : '';
-      const cohortParams = cohortIds.length > 0 ? cohortIds : [];
-      // A check-in without the measured value is no response: not in the mean, not towards N.
-      const measured = reportCode === REPORT_CODES.COHORT_PULSE_DIFFICULTY ? 'lp.difficulty_level' : 'lp.confidence_score';
-      const [rows] = await tx.execute(
-        `SELECT lp.cohort_id, c.name AS cohort_label, c.similarity_pool_key,
-                lp.confidence_score, lp.difficulty_level, lp.user_id
-         FROM learning_pulses lp
-         JOIN cohorts c ON c.id = lp.cohort_id AND c.organization_id = lp.organization_id
-         WHERE lp.organization_id = ?
-           AND lp.cohort_id IS NOT NULL
-           AND ${measured} IS NOT NULL
-           AND lp.submitted_at >= ? AND lp.submitted_at < ?
-           ${cohortFilter}`,
-        [organizationId, startIso, endIso, ...cohortParams],
-      );
+      const rows = await repository.findLearningPulseAggregateRows(tx, {
+        organizationId,
+        startIso,
+        endIso,
+        cohortIds,
+        measureDifficulty: reportCode === REPORT_CODES.COHORT_PULSE_DIFFICULTY,
+      });
 
       const byCohort = new Map();
       const similarityByCohort = {};

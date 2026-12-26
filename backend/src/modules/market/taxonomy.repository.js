@@ -1,5 +1,5 @@
 import { runListQuery, withPagination } from '../../shared/list-query.js';
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 
 const requireTx = (tx) => { if (!tx || typeof tx.execute !== 'function') throw new TypeError('Taxonomy repository requires an active transaction'); };
 const roleDto = (r) => Object.freeze({ id: String(r.id), code: r.code, name: r.name, domainTrack: r.domain_track, status: r.status, replacedByRoleId: r.replaced_by_role_id == null ? null : String(r.replaced_by_role_id), createdAt: r.created_at, updatedAt: r.updated_at });

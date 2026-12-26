@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { SignJWT, decodeProtectedHeader, errors as joseErrors, jwtVerify } from 'jose';
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { parseStrictUtcIsoZTimestampMs } from '../../shared/date-helpers.js';
 
 export const DEFAULT_JWT_ISSUER = 'learnloop-api';

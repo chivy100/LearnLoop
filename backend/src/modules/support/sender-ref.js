@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 
 /**
  * Keyed pseudonym of a feedback sender. The runtime account cannot read the real

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AppError, mapZodError } from '../../http/error-envelope.js';
+import { AppError, mapZodError } from '../../shared/errors/app-error.js';
 
 export const AUDIENCE_SCOPES = Object.freeze([
   'public_in_group',

@@ -1,4 +1,4 @@
-import { AppError } from '../error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 
 function parseStrictOrigin(rawValue) {
   const raw = String(rawValue).trim();

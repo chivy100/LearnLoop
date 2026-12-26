@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { validate } from '../../src/http/middleware/validate.js';
-import { communityRequests } from '../../src/modules/community/community.requests.js';
-import { educationRequests } from '../../src/modules/education/education.requests.js';
-import { learningPulseRequest } from '../../src/modules/support/learning-pulse.requests.js';
-import { supportCaseRequests } from '../../src/modules/support/support-case.requests.js';
-import { onboardingRequests } from '../../src/modules/onboarding/onboarding.requests.js';
+import { communityRequests } from '../../src/modules/community/community.schemas.js';
+import { educationRequests } from '../../src/modules/education/education.schemas.js';
+import { learningPulseRequest } from '../../src/modules/support/learning-pulse.schemas.js';
+import { supportCaseRequests } from '../../src/modules/support/support-case.schemas.js';
+import { onboardingRequests } from '../../src/modules/onboarding/onboarding.schemas.js';
 
 const run = (schema, body) => {
   const req = { body };

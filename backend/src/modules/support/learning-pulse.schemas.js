@@ -1,4 +1,13 @@
-import { AppError } from '../../http/error-envelope.js';
+import { z } from 'zod';
+import { AppError } from '../../shared/errors/app-error.js';
+import { flag, number, text } from '../../shared/request-fields.js';
+
+export const learningPulseRequest = z.strictObject({
+  confidenceLevel: number,
+  progressNote: text,
+  difficultTopic: text,
+  needsHelp: flag,
+});
 
 const ALLOWED_FIELDS = new Set(['confidenceLevel', 'progressNote', 'difficultTopic', 'needsHelp']);
 const MAX_OPTIONAL_TEXT_BYTES = 65_535;

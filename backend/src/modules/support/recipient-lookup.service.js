@@ -1,5 +1,6 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
+import { createSupportRepository } from './support.repository.js';
 
 export const RECIPIENT_LIMIT = 20;
 const MAX_TERM = 100;
@@ -30,20 +31,19 @@ const PURPOSES = Object.freeze({
  * only identifiers and display names leave this service. The send and share operations still check
  * eligibility themselves: being listed here grants nothing.
  */
-export function createRecipientLookupService({ coordinator } = {}) {
+export function createRecipientLookupService({ coordinator, repository = createSupportRepository() } = {}) {
   if (!coordinator || typeof coordinator.runAuthorizedTransaction !== 'function') {
     throw new Error('createRecipientLookupService requires the shared authorization coordinator');
   }
+  if (!repository || typeof repository.listEligibleRecipients !== 'function') {
+    throw new Error('createRecipientLookupService requires a repository');
+  }
 
   async function loadContext(tx, { actorUserId, organizationPublicId }) {
-    const [[organization]] = await tx.execute('SELECT id, status FROM organizations WHERE public_id = ? LIMIT 1', [organizationPublicId]);
-    const [[user]] = await tx.execute('SELECT id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? LIMIT 1', [actorUserId]);
-    const [[membership]] = organization
-      ? await tx.execute('SELECT id, organization_id, user_id, status, CAST(permission_version AS CHAR) AS permission_version FROM org_memberships WHERE organization_id = ? AND user_id = ? LIMIT 1', [organization.id, actorUserId])
-      : [[]];
-    const [roles] = membership
-      ? await tx.execute("SELECT role_code FROM membership_roles WHERE org_membership_id = ? AND status = 'active' ORDER BY role_code ASC", [membership.id])
-      : [[]];
+    const organization = await repository.findOrganizationSummaryByPublicId(tx, organizationPublicId);
+    const user = await repository.findUserById(tx, actorUserId);
+    const membership = organization ? await repository.findOrgMembership(tx, organization.id, actorUserId) : null;
+    const roles = membership ? await repository.findActiveOrgRoles(tx, membership.id) : [];
     return {
       user: user ? { id: user.id, status: user.status, tokenVersion: normalizeTokenVersionDecimal(user.token_version) } : null,
       orgScope: {
@@ -54,7 +54,7 @@ export function createRecipientLookupService({ coordinator } = {}) {
           userId: membership.user_id,
           status: membership.status,
           permissionVersion: normalizeTokenVersionDecimal(membership.permission_version),
-          roles: roles.map((row) => row.role_code),
+          roles,
         } : null,
         organizationPublicId,
       },
@@ -75,21 +75,14 @@ export function createRecipientLookupService({ coordinator } = {}) {
         loadContext: (tx) => loadContext(tx, { actorUserId: authContext.userId, organizationPublicId }),
         authzCriteria: { expectedTokenVersion: authContext.tokenVersion, requiredOrgRoles: rule.callerRoles, isMutation: false },
         action: async ({ tx, liveContext }) => {
-          const conditions = ["om.organization_id = ?", "om.status = 'active'", "u.status = 'active'"];
-          const params = [liveContext.orgScope.requestedOrgId];
-          if (rule.excludeCaller) { conditions.push('u.id <> ?'); params.push(authContext.userId); }
-          if (rule.verifiedEmailOnly) conditions.push('u.email_verified_at IS NOT NULL');
-          if (rule.roleCodes) {
-            conditions.push(`EXISTS (SELECT 1 FROM membership_roles mr WHERE mr.org_membership_id = om.id AND mr.status = 'active' AND mr.role_code IN (${rule.roleCodes.map((code) => `'${code}'`).join(', ')}))`);
-          }
-          if (term) { conditions.push('u.display_name LIKE ?'); params.push(`%${term.replace(/[\\%_]/gu, '\\$&')}%`); }
-          const [rows] = await tx.execute(
-            `SELECT u.id, u.public_id, u.display_name
-               FROM org_memberships om JOIN users u ON u.id = om.user_id
-              WHERE ${conditions.join(' AND ')}
-              ORDER BY u.display_name ASC, u.id ASC LIMIT ${RECIPIENT_LIMIT}`,
-            params,
-          );
+          const rows = await repository.listEligibleRecipients(tx, {
+            organizationId: liveContext.orgScope.requestedOrgId,
+            excludeUserId: rule.excludeCaller ? authContext.userId : null,
+            verifiedEmailOnly: rule.verifiedEmailOnly,
+            roleCodes: rule.roleCodes,
+            term,
+            limit: RECIPIENT_LIMIT,
+          });
           return rows.map(rule.toResult);
         },
       });

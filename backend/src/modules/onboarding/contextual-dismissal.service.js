@@ -1,7 +1,8 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { parseContextualDismissalBody } from './contextual-dismissal.schemas.js';
+import { createOnboardingRepository } from './onboarding.repository.js';
 
-export function createContextualDismissalService({ dbGateway } = {}) {
+export function createContextualDismissalService({ dbGateway, repository = createOnboardingRepository() } = {}) {
   if (typeof dbGateway?.withTransaction !== 'function') {
     throw new Error('createContextualDismissalService requires a transaction-capable DbGateway');
   }
@@ -13,12 +14,7 @@ export function createContextualDismissalService({ dbGateway } = {}) {
       }
       const { contextKey } = parseContextualDismissalBody(payload);
       await dbGateway.withTransaction(async (tx) => {
-        await tx.execute(
-          `INSERT INTO user_contextual_dismissals (user_id, context_key)
-           VALUES (?, ?)
-           ON DUPLICATE KEY UPDATE dismissed_at = dismissed_at`,
-          [authContext.userId, contextKey],
-        );
+        await repository.insertSimpleContextualDismissalIfMissing(tx, authContext.userId, contextKey);
       });
       return { contextKey };
     },

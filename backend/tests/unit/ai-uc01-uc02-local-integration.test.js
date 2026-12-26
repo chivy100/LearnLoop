@@ -3,11 +3,11 @@ import http from 'node:http';
 import test from 'node:test';
 import { parseEnv } from '../../src/config/env.js';
 import { createFoundationApp } from '../../src/http/app.js';
-import { AppError } from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
 import { createAiRateLimiters } from '../../src/http/middleware/rate-limiter.js';
-import { createOrgAssignmentRuntime } from '../../src/http/org-assignment-runtime.js';
-import { createPublicMarketRouter } from '../../src/http/routes/public-market.routes.js';
-import { createTaxonomyProposalsRouter } from '../../src/http/routes/taxonomy.routes.js';
+import { createAppRuntime } from '../../src/runtime/create-app-runtime.js';
+import { createPublicMarketRouter } from '../../src/modules/market/public-market.routes.js';
+import { createTaxonomyProposalsRouter } from '../../src/modules/market/taxonomy.routes.js';
 import { createAiUc01Gateway, extractAiMeta as extractUc01Meta } from '../../src/modules/ai-governance-gateway/ai-uc01-gateway.js';
 import { createAiUc02Gateway, createMockDeterministicAiUc02Adapter, extractAiMeta as extractUc02Meta } from '../../src/modules/ai-governance-gateway/ai-uc02-gateway.js';
 import { createLocalOllamaClient } from '../../src/modules/ai-governance-gateway/local-ollama-client.js';
@@ -616,7 +616,7 @@ test('avoids double percent in fallback, rejects Unicode minus, and avoids doubl
 
 test('getAiReadiness reports unavailable for disabled and live_api_blocked modes', async () => {
   const disabledConfig = parseEnv(validDevEnv({ AI_PROVIDER_MODE: 'disabled' }));
-  const disabledRuntime = createOrgAssignmentRuntime({ config: disabledConfig });
+  const disabledRuntime = createAppRuntime({ config: disabledConfig });
   try {
     assert.deepEqual(await disabledRuntime.getAiReadiness(), { state: 'unavailable', model: 'disabled' });
   } finally {
@@ -624,7 +624,7 @@ test('getAiReadiness reports unavailable for disabled and live_api_blocked modes
   }
 
   const liveApiConfig = parseEnv(validDevEnv({ AI_PROVIDER_MODE: 'live_api' }));
-  const liveApiRuntime = createOrgAssignmentRuntime({ config: liveApiConfig });
+  const liveApiRuntime = createAppRuntime({ config: liveApiConfig });
   try {
     assert.deepEqual(await liveApiRuntime.getAiReadiness(), { state: 'unavailable', model: 'live_api_blocked' });
   } finally {
@@ -634,7 +634,7 @@ test('getAiReadiness reports unavailable for disabled and live_api_blocked modes
 
 test('registerPreBodyMiddleware enforces AI IP limiter once per request before express.json', async (t) => {
   const cfg = parseEnv(validDevEnv({ AI_PROVIDER_MODE: 'disabled' }));
-  const runtime = createOrgAssignmentRuntime({ config: cfg });
+  const runtime = createAppRuntime({ config: cfg });
   const app = createFoundationApp({
     config: cfg,
     registerPreBodyMiddleware: (application) => runtime.registerPreBodyMiddleware(application),
@@ -851,7 +851,7 @@ test('HTTP API returns 200 deterministic fallback on low-RAM AI_BUSY & timeout, 
 
   // 5. Disabled runtime leaves /readyz = 200 and serves honest disabled meta.ai without Ollama.
   const disabledCfg = parseEnv(validDevEnv({ AI_PROVIDER_MODE: 'disabled' }));
-  const disabledRuntime = createOrgAssignmentRuntime({ config: disabledCfg });
+  const disabledRuntime = createAppRuntime({ config: disabledCfg });
   t.after(() => disabledRuntime.close());
   assert.deepEqual(await disabledRuntime.getAiReadiness(), { state: 'unavailable', model: 'disabled' });
 });

@@ -1,4 +1,4 @@
-import { AppError } from '../error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 
 /**
  * Route guard for platform roles. Mount after the authenticate middleware, which reads the roles

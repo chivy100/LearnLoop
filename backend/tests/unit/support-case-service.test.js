@@ -5,7 +5,7 @@ import http from 'node:http';
 import express from 'express';
 import { createSupportCaseService, createSenderFeedbackCaseService } from '../../src/modules/support/support-case.service.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
-import { createSupportCasesRouter } from '../../src/http/routes/support-cases.routes.js';
+import { createSupportCasesRouter } from '../../src/modules/support/support-cases.routes.js';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const REF = '55555555-5555-4555-8555-555555555555';

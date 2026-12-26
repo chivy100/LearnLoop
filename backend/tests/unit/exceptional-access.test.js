@@ -13,8 +13,8 @@ import {
   parseExceptionalAccessBody,
 } from '../../src/modules/support/exceptional-access.schemas.js';
 import { createExceptionalAccessService } from '../../src/modules/support/exceptional-access.service.js';
-import { createExceptionalAccessRouter } from '../../src/http/routes/exceptional-access.routes.js';
-import { createGlobalErrorHandler } from '../../src/http/error-envelope.js';
+import { createExceptionalAccessRouter } from '../../src/modules/support/exceptional-access.routes.js';
+import { createGlobalErrorHandler } from '../../src/http/error-handler.js';
 
 const CASE_REF = '55555555-5555-4555-8555-555555555555';
 const OTHER_CASE_REF = '66666666-6666-4666-8666-666666666666';

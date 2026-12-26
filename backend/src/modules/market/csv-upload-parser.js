@@ -3,7 +3,7 @@ import { parse } from 'csv-parse';
 import { createHash } from 'node:crypto';
 import { Transform } from 'node:stream';
 import { TextDecoder } from 'node:util';
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 
 export const CSV_IMPORT_LIMITS = Object.freeze({
   csvBytes: 5_000_000,

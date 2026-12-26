@@ -27,6 +27,7 @@ import {
   suppressAggregateCells,
 } from './suppression-solver.js';
 import { SHARE_CODES, hasActiveShare } from '../trust-governance/share-grants.js';
+import { educationRepository } from './education.repository.js';
 
 const READ_ALLOWED_ROLES = Object.freeze(['instructor', 'org_admin', 'employer']);
 const SNAPSHOT_ALLOWED_ROLES = Object.freeze(['instructor', 'org_admin']);
@@ -111,14 +112,12 @@ function releasedGroups(rawCells, suppressedCells) {
   return rawCells.filter((cell) => shown.has(String(cell.id)) && Array.isArray(cell.contributorIds)).map((cell) => cell.contributorIds);
 }
 
-async function loadInstructorAssignedCohortIds({ tx, organizationId, actorUserId, AppError }) {
-  const [rows] = await tx.execute(
-    `SELECT cohort_id FROM instructor_assignments
-     WHERE organization_id = ? AND user_id = ? AND role_scope = 'instructor' AND status = 'active'
-     ORDER BY cohort_id ASC FOR SHARE`,
-    [organizationId, actorUserId],
-  );
-  const cohortIds = Array.from(new Set((rows ?? []).map((row) => String(row.cohort_id))));
+async function loadInstructorAssignedCohortIds({ tx, organizationId, actorUserId, repository, AppError }) {
+  const rows = await repository.findActiveInstructorCohortIdsForShare(tx, {
+    organizationId,
+    actorUserId,
+  });
+  const cohortIds = Array.from(new Set(rows.map((row) => String(row.cohort_id))));
   if (cohortIds.length === 0) {
     fail(403, 'FORBIDDEN', 'Instructor has no actively assigned cohorts', undefined, AppError);
   }
@@ -146,12 +145,13 @@ export function createEducationAnalyticsService({
   dataProvider = null,
   queryLedger = null,
   compositionLedgerProvider = null,
+  repository = educationRepository,
   now = () => new Date(),
   AppError = EducationError,
 } = {}) {
   const withTx = createTransactionRunner({ dbGateway, runInTransaction });
   const ledger = queryLedger ?? unavailableLedger(AppError);
-  const aggregatePort = learningSupportAggregatePort ?? createLearningSupportAggregatePort({ AppError });
+  const aggregatePort = learningSupportAggregatePort ?? createLearningSupportAggregatePort({ AppError, repository });
   const loadCellsFn = typeof dataProvider === 'function'
     ? dataProvider
     : async ({ tx, organizationId, reportCode, period, cohortIds, isEmployerOnly }) => {
@@ -187,6 +187,7 @@ export function createEducationAnalyticsService({
         allowedRoles: READ_ALLOWED_ROLES,
         isMutation: false,
         requiredInstructorCohortIds: cohortIds.length > 0 ? cohortIds : null,
+        repository,
         AppError,
       });
 
@@ -212,6 +213,7 @@ export function createEducationAnalyticsService({
           tx,
           organizationId: auth.organizationId,
           actorUserId: auth.actorUserId,
+          repository,
           AppError,
         });
       }
@@ -422,6 +424,7 @@ export function createEducationAnalyticsService({
           allowedRoles: SNAPSHOT_ALLOWED_ROLES,
           isMutation: true,
           requiredInstructorCohortIds: cohortId ? [cohortId] : null,
+          repository,
           AppError,
         });
 
@@ -431,27 +434,28 @@ export function createEducationAnalyticsService({
             tx,
             organizationId: auth.organizationId,
             actorUserId: auth.actorUserId,
+            repository,
             AppError,
           });
         }
 
         if (cohortId) {
-          const [cohortRows] = await tx.execute(
-            'SELECT id, program_id FROM cohorts WHERE organization_id = ? AND id = ? LIMIT 1 FOR SHARE',
-            [auth.organizationId, cohortId],
-          );
-          if (!cohortRows?.[0]) {
+          const cohortRow = await repository.findCohortProgramForShare(tx, {
+            organizationId: auth.organizationId,
+            cohortId,
+          });
+          if (!cohortRow) {
             fail(404, 'RESOURCE_NOT_FOUND', 'Cohort resource not found', undefined, AppError);
           }
-          if (programId !== null && String(cohortRows[0].program_id) !== String(programId)) {
+          if (programId !== null && String(cohortRow.program_id) !== String(programId)) {
             fail(422, 'VALIDATION_ERROR', 'cohortId does not belong to specified programId', undefined, AppError);
           }
         } else if (programId) {
-          const [progRows] = await tx.execute(
-            'SELECT id FROM programs WHERE organization_id = ? AND id = ? LIMIT 1 FOR SHARE',
-            [auth.organizationId, programId],
-          );
-          if (!progRows?.[0]) {
+          const progRow = await repository.findProgramInOrgForShare(tx, {
+            organizationId: auth.organizationId,
+            programId,
+          });
+          if (!progRow) {
             fail(404, 'RESOURCE_NOT_FOUND', 'Program resource not found', undefined, AppError);
           }
         }
@@ -559,33 +563,16 @@ export function createEducationAnalyticsService({
           });
         }
 
-        const [insertResult] = await tx.execute(
-          `INSERT INTO aggregate_snapshots (
-             organization_id,
-             program_id,
-             cohort_id,
-             report_catalogue_code,
-             period_bucket_key,
-             distinct_contributors_count,
-             suppression_state,
-             metrics_payload_json,
-             computed_at,
-             created_at,
-             updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-          [
-            auth.organizationId,
-            programId,
-            cohortId,
-            reportCode,
-            period.key,
-            snapshotGuard.distinctContributorsCount,
-            snapshotGuard.suppressionState,
-            snapshotGuard.metricsPayloadJson,
-          ],
-        );
-
-        const snapshotId = insertResult?.insertId !== undefined ? String(insertResult.insertId) : null;
+        const snapshotId = await repository.insertAggregateSnapshot(tx, {
+          organizationId: auth.organizationId,
+          programId,
+          cohortId,
+          reportCatalogueCode: reportCode,
+          periodBucketKey: period.key,
+          distinctContributorsCount: snapshotGuard.distinctContributorsCount,
+          suppressionState: snapshotGuard.suppressionState,
+          metricsPayloadJson: snapshotGuard.metricsPayloadJson,
+        });
         if (!snapshotId) {
           fail(500, 'INTERNAL_ERROR', 'Failed to obtain persisted snapshot identifier', undefined, AppError);
         }

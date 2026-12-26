@@ -1,5 +1,5 @@
 import { runListQuery, withPagination } from '../../shared/list-query.js';
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 
 const requireTx = (tx) => {
   if (!tx || typeof tx.execute !== 'function') throw new TypeError('Watchlist repository requires an active transaction');

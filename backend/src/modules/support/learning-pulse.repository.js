@@ -1,5 +1,5 @@
 import { runListQuery } from '../../shared/list-query.js';
-import { ACTIVE_COHORT_SQL } from './active-cohort.js';
+import { ACTIVE_COHORT_SQL } from './support.repository.js';
 
 function pulseDto(row) {
   return Object.freeze({
@@ -14,6 +14,40 @@ function pulseDto(row) {
 
 export function createLearningPulseRepository() {
   return Object.freeze({
+    async findOrganizationByPublicId(tx, organizationPublicId, { lock = false } = {}) {
+      const lockClause = lock ? ' FOR SHARE' : '';
+      const [rows] = await tx.execute(
+        `SELECT id, public_id, status FROM organizations WHERE public_id = ? LIMIT 1${lockClause}`,
+        [organizationPublicId],
+      );
+      return rows[0] ?? null;
+    },
+    async findUserById(tx, userId, { lock = false } = {}) {
+      const lockClause = lock ? ' FOR SHARE' : '';
+      const [rows] = await tx.execute(
+        `SELECT id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? LIMIT 1${lockClause}`,
+        [userId],
+      );
+      return rows[0] ?? null;
+    },
+    async findOrgMembership(tx, organizationId, userId, { lock = false } = {}) {
+      const lockClause = lock ? ' FOR SHARE' : '';
+      const [rows] = await tx.execute(
+        `SELECT id, organization_id, user_id, status, CAST(permission_version AS CHAR) AS permission_version
+     FROM org_memberships WHERE organization_id = ? AND user_id = ? LIMIT 1${lockClause}`,
+        [organizationId, userId],
+      );
+      return rows[0] ?? null;
+    },
+    async findActiveOrgRoles(tx, orgMembershipId, { lock = false } = {}) {
+      const lockClause = lock ? ' FOR SHARE' : '';
+      const [rows] = await tx.execute(
+        `SELECT role_code FROM membership_roles
+       WHERE org_membership_id = ? AND status = 'active' ORDER BY role_code ASC${lockClause}`,
+        [orgMembershipId],
+      );
+      return rows.map((row) => row.role_code);
+    },
     async create(tx, { userId, organizationId, input }) {
       const [result] = await tx.execute(
         `INSERT INTO learning_pulses

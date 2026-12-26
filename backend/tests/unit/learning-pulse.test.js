@@ -6,10 +6,10 @@ import { readFile } from 'node:fs/promises';
 import { createLearningPulseRepository } from '../../src/modules/support/learning-pulse.repository.js';
 import { createLearningPulseService } from '../../src/modules/support/learning-pulse.service.js';
 import { parseLearningPulse } from '../../src/modules/support/learning-pulse.schemas.js';
-import { AppError } from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
 import { createAuthzTransactionCoordinator } from '../../src/modules/trust-governance/authz-tx.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
-import { createLearningPulseRouter } from '../../src/http/routes/learning-pulse.routes.js';
+import { createLearningPulseRouter } from '../../src/modules/support/learning-pulse.routes.js';
 
 const ORG_A = '11111111-1111-4111-8111-111111111111';
 const ORG_B = '22222222-2222-4222-8222-222222222222';

@@ -1,4 +1,4 @@
-import { AppError, mapDatabaseError } from '../../http/error-envelope.js';
+import { AppError, mapDatabaseError } from '../../shared/errors/app-error.js';
 import { toMysqlUtcDatetime3 } from '../../shared/date-helpers.js';
 import { normalizeTokenVersionDecimal } from './jwt.service.js';
 

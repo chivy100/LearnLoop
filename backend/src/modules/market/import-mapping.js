@@ -1,4 +1,4 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 
 export const MARKET_IMPORT_CANONICAL_FIELDS = Object.freeze([
   'title',

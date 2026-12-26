@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import express from 'express';
-import { AppError, createGlobalErrorHandler } from '../../src/http/error-envelope.js';
-import { createOnboardingContextualDismissalRouter } from '../../src/http/routes/onboarding-contextual-dismissal.routes.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
+import { createGlobalErrorHandler } from '../../src/http/error-handler.js';
+import { createOnboardingContextualDismissalRouter } from '../../src/modules/onboarding/onboarding.routes.js';
 import { parseContextualDismissalBody } from '../../src/modules/onboarding/contextual-dismissal.schemas.js';
 import { createContextualDismissalService } from '../../src/modules/onboarding/contextual-dismissal.service.js';
 

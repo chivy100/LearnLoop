@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { AppError } from '../error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { buildAllowedOriginSet, validateOrigin } from '../security/origin-validator.js';
 
 export const DEFAULT_COOKIE_LIFECYCLE_PATHS = Object.freeze([

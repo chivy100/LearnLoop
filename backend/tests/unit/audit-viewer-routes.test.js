@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import express from 'express';
 import test from 'node:test';
-import { createAuditViewerRouter } from '../../src/http/routes/audit-viewer.routes.js';
-import { createGlobalErrorHandler, notFoundHandler } from '../../src/http/error-envelope.js';
+import { createAuditViewerRouter } from '../../src/modules/trust-governance/audit-viewer.routes.js';
+import { createGlobalErrorHandler, notFoundHandler } from '../../src/http/error-handler.js';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 

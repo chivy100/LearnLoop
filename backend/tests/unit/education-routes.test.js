@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EducationError } from '../../src/modules/education/education-errors.js';
-import { registerEducationRoutes } from '../../src/http/routes/education.route-handlers.js';
+import { registerEducationRoutes } from '../../src/modules/education/education.routes.js';
 
 const VALID_ORG_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const REQUEST_ID = '11111111-1111-4111-8111-111111111111';

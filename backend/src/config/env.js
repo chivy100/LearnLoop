@@ -434,7 +434,7 @@ export const envSchema = z
 /**
  * Validate raw environment variables fail-fast without printing secret values.
  * Note: parseEnv() validates the supplied env object (default: process.env) and does NOT auto-load .env files;
- * invoke Node 24 with `--env-file-if-exists=.env` (see package.json "start") when reading a local .env file.
+ * entrypoints load the project-root .env via config/env-files.js (or pass `--env-file=../.env`).
  */
 export function parseEnv(rawEnv = process.env, { now = () => new Date() } = {}) {
   const result = envSchema.safeParse(rawEnv);

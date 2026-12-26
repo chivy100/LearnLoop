@@ -1,11 +1,14 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
+import { createTrustGovernanceRepository } from './trust-governance.repository.js';
 
 // Action codes visible through the audit viewer.
-// support governance events are strictly platform-admin only (excluded from ORG_ACTION_CODES).
+// support governance events and Gate 2 platform governance events are strictly platform-admin only
+// (excluded from ORG_ACTION_CODES).
 // The query viewer deliberately excludes raw metadata, reasons, actor IDs and target refs.
 const ACTION_CODES = Object.freeze([
   'ACCOUNT_OWNER_SELF_CLOSED',
+  'ACCOUNT_SECURITY_INCIDENT_REVIEWED',
   'AUTH_EMAIL_VERIFICATION_RESEND',
   'AUTH_EMAIL_VERIFIED',
   'AUTH_LOGIN_SUCCESS',
@@ -18,6 +21,9 @@ const ACTION_CODES = Object.freeze([
   'AUTH_TOKEN_REUSE_DETECTED',
   'CLI_ADMIN_BOOTSTRAP',
   'CLI_PLATFORM_ADMIN_PROVISIONED',
+  'CLI_PLATFORM_ROLE_OPERATOR_APPROVAL',
+  'PLATFORM_ROLE_APPROVAL_RECORDED',
+  'PLATFORM_ROLE_APPROVER_RECUSED',
   'PLATFORM_ROLE_REQUESTED',
   'PLATFORM_ROLE_REQUEST_APPROVED',
   'PLATFORM_ROLE_REQUEST_REJECTED',
@@ -56,6 +62,10 @@ const ORG_ACTION_CODES = Object.freeze([
 ]);
 const PLATFORM_ACTION_CODES = Object.freeze([
   ...ORG_ACTION_CODES,
+  'ACCOUNT_SECURITY_INCIDENT_REVIEWED',
+  'CLI_PLATFORM_ROLE_OPERATOR_APPROVAL',
+  'PLATFORM_ROLE_APPROVAL_RECORDED',
+  'PLATFORM_ROLE_APPROVER_RECUSED',
   'PLATFORM_MODERATOR_GRANTED',
   'PLATFORM_MODERATOR_REVOKED',
   'ACCOUNT_STATUS_CHANGED',
@@ -68,6 +78,7 @@ const PLATFORM_ACTION_CODES = Object.freeze([
   'SUPPORT_EXCEPTIONAL_IDENTITY_ACCESS',
 ]);
 const OUTCOMES = new Set(['success', 'denied', 'failed']);
+const AUDIT_SORTS = Object.freeze({ createdAt: 'a.created_at', actionType: 'a.action_code' });
 
 function invalidQuery() {
   return new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message: 'Audit log query is invalid' });
@@ -101,22 +112,6 @@ function actor(row, roles = []) {
   } : null;
 }
 
-const AUDIT_SORTS = Object.freeze({ createdAt: 'a.created_at', actionType: 'a.action_code' });
-
-function buildFilters({ dateFrom, dateTo, actionType, outcome, q }, params) {
-  const clauses = [];
-  if (dateFrom) { clauses.push('a.created_at >= ?'); params.push(`${dateFrom} 00:00:00.000`); }
-  if (dateTo) { clauses.push('a.created_at < DATE_ADD(?, INTERVAL 1 DAY)'); params.push(`${dateTo} 00:00:00.000`); }
-  if (actionType) { clauses.push('a.action_code = ?'); params.push(actionType); }
-  if (outcome) { clauses.push('a.outcome = ?'); params.push(outcome); }
-  if (q) {
-    const pattern = `%${q.replace(/[\\%_]/gu, '\\$&')}%`;
-    clauses.push('(a.action_code LIKE ? OR a.target_type LIKE ?)');
-    params.push(pattern, pattern);
-  }
-  return clauses.length ? ` AND ${clauses.join(' AND ')}` : '';
-}
-
 function toDto(row) {
   return Object.freeze({
     auditId: String(row.auditId),
@@ -127,7 +122,7 @@ function toDto(row) {
   });
 }
 
-export function createAuditQueryService({ coordinator } = {}) {
+export function createAuditQueryService({ coordinator, repository = createTrustGovernanceRepository() } = {}) {
   if (typeof coordinator?.runAuthorizedTransaction !== 'function') throw new Error('Audit query service requires the shared authorization coordinator');
 
   async function list({ authContext, orgPublicId = null, dateFrom = null, dateTo = null, actionType = null, outcome = null, limit = 20, offset = 0, q = undefined, sortBy = undefined, sortOrder = undefined } = {}) {
@@ -138,21 +133,16 @@ export function createAuditQueryService({ coordinator } = {}) {
     if (actionType && !scopedActions.includes(actionType)) throw invalidQuery();
     return coordinator.runAuthorizedTransaction({
       loadContext: async (tx) => {
-        const [users] = await tx.execute('SELECT id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? LIMIT 1', [authContext.userId]);
-        const user = users[0] ?? null;
+        const user = await repository.findUserAuthById(tx, authContext.userId);
         if (platformScope) {
           if (!user) return { user: null, orgScope: null };
-          const [roles] = await tx.execute("SELECT role_code FROM platform_role_grants WHERE user_id = ? AND status = 'active' ORDER BY role_code ASC", [user.id]);
+          const roles = await repository.findActivePlatformRoles(tx, user.id);
           return { user: actor(user, roles), orgScope: null };
         }
-        const [organizations] = await tx.execute('SELECT id, public_id, status FROM organizations WHERE public_id = ? LIMIT 1', [orgPublicId]);
-        const organization = organizations[0] ?? null;
+        const organization = await repository.findOrganizationByPublicId(tx, orgPublicId);
         if (!user || !organization) return { user: actor(user), orgScope: { requestedOrgId: organization?.id ?? null, organization: organization ? { id: organization.id, status: organization.status } : null, membership: null } };
-        const [memberships] = await tx.execute('SELECT id, organization_id, user_id, status, CAST(permission_version AS CHAR) AS permission_version FROM org_memberships WHERE organization_id = ? AND user_id = ? LIMIT 1', [organization.id, user.id]);
-        const membership = memberships[0] ?? null;
-        const [roles] = membership
-          ? await tx.execute("SELECT role_code FROM membership_roles WHERE org_membership_id = ? AND status = 'active' ORDER BY role_code ASC", [membership.id])
-          : [[]];
+        const membership = await repository.findOrgMembership(tx, organization.id, user.id);
+        const roles = membership ? await repository.findActiveMembershipRoles(tx, membership.id) : [];
         return {
           user: actor(user),
           orgScope: {
@@ -167,24 +157,18 @@ export function createAuditQueryService({ coordinator } = {}) {
         : { expectedTokenVersion: authContext.tokenVersion, requiredOrgRoles: ['org_admin'], isMutation: false },
       lockAuthorizedResources: async ({ tx, liveContext }) => {
         if (platformScope) {
-          const [users] = await tx.execute('SELECT id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? FOR SHARE', [authContext.userId]);
-          const user = users[0] ?? null;
+          const user = await repository.findUserAuthById(tx, authContext.userId, { lock: 'FOR SHARE', includeLimit: false });
           if (!user) return { user: null, orgScope: null };
-          const [roles] = await tx.execute("SELECT role_code FROM platform_role_grants WHERE user_id = ? AND status = 'active' ORDER BY role_code ASC FOR SHARE", [user.id]);
+          const roles = await repository.findActivePlatformRoles(tx, user.id, { lock: 'FOR SHARE' });
           return { user: actor(user, roles), orgScope: null };
         }
         const orgId = liveContext?.orgScope?.requestedOrgId;
         if (orgId === null || orgId === undefined) return liveContext;
-        const [organizations] = await tx.execute('SELECT id, public_id, status FROM organizations WHERE id = ? AND public_id = ? FOR SHARE', [orgId, orgPublicId]);
-        const organization = organizations[0] ?? null;
-        const [users] = await tx.execute('SELECT id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? FOR SHARE', [authContext.userId]);
-        const user = users[0] ?? null;
+        const organization = await repository.lockOrganizationByIdAndPublicId(tx, orgId, orgPublicId, 'FOR SHARE');
+        const user = await repository.findUserAuthById(tx, authContext.userId, { lock: 'FOR SHARE', includeLimit: false });
         if (!organization || !user) return { user: actor(user), orgScope: { requestedOrgId: organization?.id ?? null, organization: organization ? { id: organization.id, status: organization.status } : null, membership: null } };
-        const [memberships] = await tx.execute('SELECT id, organization_id, user_id, status, CAST(permission_version AS CHAR) AS permission_version FROM org_memberships WHERE organization_id = ? AND user_id = ? FOR SHARE', [organization.id, user.id]);
-        const membership = memberships[0] ?? null;
-        const [roles] = membership
-          ? await tx.execute("SELECT role_code FROM membership_roles WHERE org_membership_id = ? AND status = 'active' ORDER BY role_code ASC FOR SHARE", [membership.id])
-          : [[]];
+        const membership = await repository.findOrgMembership(tx, organization.id, user.id, { lock: 'FOR SHARE', includeLimit: false });
+        const roles = membership ? await repository.findActiveMembershipRoles(tx, membership.id, { lock: 'FOR SHARE' }) : [];
         return {
           user: actor(user),
           orgScope: {
@@ -195,18 +179,21 @@ export function createAuditQueryService({ coordinator } = {}) {
         };
       },
       action: async ({ tx, liveContext }) => {
-        const params = platformScope ? [...scopedActions] : [liveContext.orgScope.requestedOrgId, ...scopedActions];
-        const actionPlaceholders = scopedActions.map(() => '?').join(', ');
-        const where = platformScope ? `WHERE a.action_code IN (${actionPlaceholders})` : `WHERE a.organization_id = ? AND a.action_code IN (${actionPlaceholders})`;
-        const clause = buildFilters(query, params);
-        const [counts] = await tx.execute(`SELECT COUNT(*) AS total FROM audit_logs a ${where}${clause}`, params);
-        const [rows] = await tx.execute(
-          `SELECT a.id AS auditId, a.action_code AS actionCode, a.target_type AS targetType, a.outcome, a.created_at AS createdAt
-           FROM audit_logs a ${where}${clause}
-           ORDER BY ${AUDIT_SORTS[query.sortBy ?? 'createdAt']} ${query.sortOrder === 'asc' ? 'ASC' : 'DESC'}, a.id ${query.sortOrder === 'asc' ? 'ASC' : 'DESC'} LIMIT ? OFFSET ?`,
-          [...params, query.limit, query.offset],
-        );
-        return { items: rows.map(toDto), pagination: { limit: query.limit, offset: query.offset, total: Number(counts[0]?.total ?? 0) } };
+        const { rows, total } = await repository.listAuditLogs(tx, {
+          platformScope,
+          orgId: liveContext?.orgScope?.requestedOrgId ?? null,
+          scopedActions,
+          dateFrom: query.dateFrom,
+          dateTo: query.dateTo,
+          actionType: query.actionType,
+          outcome: query.outcome,
+          q: query.q,
+          sortColumn: AUDIT_SORTS[query.sortBy ?? 'createdAt'],
+          sortDirection: query.sortOrder === 'asc' ? 'ASC' : 'DESC',
+          limit: query.limit,
+          offset: query.offset,
+        });
+        return { items: rows.map(toDto), pagination: { limit: query.limit, offset: query.offset, total } };
       },
     });
   }

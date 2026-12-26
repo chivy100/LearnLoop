@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
 import { verifyTransactionalPasswordStepUp } from '../identity/transactional-password-step-up.js';
 import {
@@ -8,49 +8,12 @@ import {
   parseCaseRef,
   parseExceptionalAccessBody,
 } from './exceptional-access.schemas.js';
+import { createSupportRepository } from './support.repository.js';
 
 const PLATFORM_ADMIN_ROLES = Object.freeze(['platform_admin']);
 
 function sha256Hex(value) {
   return createHash('sha256').update(value, 'utf8').digest('hex');
-}
-
-async function loadPlatformAdminContext(tx, authContext, { lock = false } = {}) {
-  const lockSuffix = lock ? ' FOR SHARE' : '';
-  const limitClause = lock ? '' : ' LIMIT 1';
-  const [users] = await tx.execute(
-    `SELECT id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ?${limitClause}${lockSuffix}`,
-    [authContext.userId],
-  );
-  const user = users[0] ?? null;
-  if (!user) {
-    return { user: null, orgScope: null };
-  }
-  const [roleRows] = await tx.execute(
-    `SELECT role_code FROM platform_role_grants WHERE user_id = ? AND status = 'active' ORDER BY role_code ASC${lockSuffix}`,
-    [authContext.userId],
-  );
-  return {
-    user: {
-      id: user.id,
-      status: user.status,
-      tokenVersion: normalizeTokenVersionDecimal(user.token_version),
-      platformRoles: roleRows.map((row) => row.role_code),
-    },
-    orgScope: null,
-  };
-}
-
-function platformAdminTxConfig(authContext) {
-  return {
-    loadContext: (tx) => loadPlatformAdminContext(tx, authContext, { lock: false }),
-    lockAuthorizedResources: ({ tx }) => loadPlatformAdminContext(tx, authContext, { lock: true }),
-    authzCriteria: {
-      expectedTokenVersion: authContext.tokenVersion,
-      requiredPlatformRoles: PLATFORM_ADMIN_ROLES,
-      isMutation: true,
-    },
-  };
 }
 
 const ACTION_CODE = 'SUPPORT_EXCEPTIONAL_IDENTITY_ACCESS';
@@ -82,20 +45,51 @@ export function createExceptionalAccessService({
   dbGateway = null,
   auditWriter = null,
   logger = null,
+  repository = createSupportRepository(),
 } = {}) {
   if (!coordinator || typeof coordinator.runAuthorizedTransaction !== 'function') {
     throw new Error('createExceptionalAccessService requires the shared authorization coordinator');
   }
+  if (!repository || typeof repository.countRecentRejections !== 'function') {
+    throw new Error('createExceptionalAccessService requires a repository');
+  }
+
+  async function loadPlatformAdminContext(tx, authContext, { lock = false } = {}) {
+    const user = await repository.findUserById(tx, authContext.userId, { lock, limit: !lock });
+    if (!user) {
+      return { user: null, orgScope: null };
+    }
+    const platformRoles = await repository.findActivePlatformRoles(tx, authContext.userId, { lock });
+    return {
+      user: {
+        id: user.id,
+        status: user.status,
+        tokenVersion: normalizeTokenVersionDecimal(user.token_version),
+        platformRoles,
+      },
+      orgScope: null,
+    };
+  }
+
+  function platformAdminTxConfig(authContext) {
+    return {
+      loadContext: (tx) => loadPlatformAdminContext(tx, authContext, { lock: false }),
+      lockAuthorizedResources: ({ tx }) => loadPlatformAdminContext(tx, authContext, { lock: true }),
+      authzCriteria: {
+        expectedTokenVersion: authContext.tokenVersion,
+        requiredPlatformRoles: PLATFORM_ADMIN_ROLES,
+        isMutation: true,
+      },
+    };
+  }
 
   async function recentRejections(actorUserId) {
     if (!dbGateway) return 0;
-    const [rows] = await dbGateway.withConnection((connection) => connection.execute(
-      `SELECT COUNT(*) AS total FROM audit_logs
-       WHERE actor_user_id = ? AND action_code = ? AND outcome <> 'success'
-         AND created_at >= UTC_TIMESTAMP(3) - INTERVAL ${REJECTION_WINDOW_MINUTES} MINUTE`,
-      [actorUserId, ACTION_CODE],
-    ));
-    return Number(rows?.[0]?.total ?? 0);
+    return dbGateway.withConnection((connection) => repository.countRecentRejections(connection, {
+      actorUserId,
+      actionCode: ACTION_CODE,
+      windowMinutes: REJECTION_WINDOW_MINUTES,
+    }));
   }
 
   // A refusal stays a refusal when its audit row cannot be written; the failure is logged.
@@ -150,8 +144,8 @@ export function createExceptionalAccessService({
               userId: liveContext.user.id,
               password: dto.currentPassword,
             });
-            const [caseRows] = await tx.execute('SELECT id FROM support_cases WHERE case_ref = ?', [caseRef]);
-            if (!caseRows[0]) {
+            const caseId = await repository.findCaseIdByRef(tx, caseRef);
+            if (!caseId) {
               throw new AppError({ statusCode: 404, code: 'RESOURCE_NOT_FOUND', message: 'Support case not found' });
             }
             return null;
@@ -208,16 +202,7 @@ export function createExceptionalAccessService({
             password: dto.currentPassword,
           });
 
-          const [caseRows] = await tx.execute(
-            `SELECT sc.id, sc.case_ref, sc.feedback_id, sc.organization_id,
-                    fs.audience_scope, fs.target_recipient_user_id
-             FROM support_cases sc
-             JOIN feedback_submissions fs ON fs.id = sc.feedback_id
-             WHERE sc.case_ref = ?
-             FOR UPDATE`,
-            [caseRef],
-          );
-          const supportCase = caseRows[0] ?? null;
+          const supportCase = await repository.lockCaseAudienceForUpdate(tx, caseRef);
           if (!supportCase) {
             throw new AppError({
               statusCode: 404,
@@ -261,10 +246,10 @@ export function createExceptionalAccessService({
             });
           }
 
-          await tx.execute(
-            'UPDATE feedback_submissions SET audience_scope = ? WHERE id = ?',
-            [dto.targetAudience, supportCase.feedback_id],
-          );
+          await repository.updateFeedbackAudienceScope(tx, {
+            feedbackId: supportCase.feedback_id,
+            audienceScope: dto.targetAudience,
+          });
 
           return {
             statusCode: 200,

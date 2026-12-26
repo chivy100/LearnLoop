@@ -1,6 +1,6 @@
 import { parseListQuery } from '../../shared/list-query.js';
 import { randomBytes } from 'node:crypto';
-import { AppError, mapZodError } from '../../http/error-envelope.js';
+import { AppError, mapZodError } from '../../shared/errors/app-error.js';
 import {
   isMarketSourceVettingComplete,
   marketSourceListQuerySchema,

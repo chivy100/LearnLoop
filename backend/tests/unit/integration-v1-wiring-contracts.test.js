@@ -12,13 +12,13 @@ import {
 } from '../../src/db/migrator.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const RUNTIME = path.join(ROOT, 'backend/src/http/org-assignment-runtime.js');
-const GROWTH_EVIDENCE_ROUTES = path.join(ROOT, 'backend/src/http/routes/growth-evidence.routes.js');
+const RUNTIME = path.join(ROOT, 'backend/src/runtime/create-app-runtime.js');
+const GROWTH_EVIDENCE_ROUTES = path.join(ROOT, 'backend/src/modules/growth/growth-evidence.routes.js');
 const AUTHZ_TX = path.join(ROOT, 'backend/src/modules/trust-governance/authz-tx.js');
 const ACCOUNT_LIFECYCLE = path.join(ROOT, 'backend/src/modules/identity/account-lifecycle.service.js');
 const MIGRATIONS_DIR = path.join(ROOT, 'db/migrations');
 
-test('org-assignment-runtime.js composes all Identity-Onboarding cross-Epic seams and unified shutdown', async () => {
+test('create-app-runtime.js composes all Identity-Onboarding cross-Epic seams and unified shutdown', async () => {
   const src = await fs.readFile(RUNTIME, 'utf8');
   assert.match(src, /createCommunityClosureParticipant\(\{\s*auditWriter\s*\}\)/);
   assert.match(src, /accountClosureParticipants:\s*composedAccountClosureParticipants/);

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import express from 'express';
 import test from 'node:test';
-import { createAccountOwnerIpPreParserMiddleware, createAccountOwnerRouter } from '../../src/http/routes/account-owner.routes.js';
-import { createGlobalErrorHandler, notFoundHandler } from '../../src/http/error-envelope.js';
+import { createAccountOwnerIpPreParserMiddleware, createAccountOwnerRouter } from '../../src/modules/identity/account-owner.routes.js';
+import { createGlobalErrorHandler, notFoundHandler } from '../../src/http/error-handler.js';
 
 async function withServer(run) {
   const calls = [];

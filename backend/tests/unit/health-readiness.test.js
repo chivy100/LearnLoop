@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createHealthController } from '../../src/http/routes/health.routes.js';
+import { createHealthController } from '../../src/http/health.routes.js';
 
 async function readiness(deps) {
   const sent = {};

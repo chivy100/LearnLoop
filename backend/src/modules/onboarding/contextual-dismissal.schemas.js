@@ -1,4 +1,4 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 
 export function parseContextualDismissalBody(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {

@@ -1,5 +1,5 @@
 import { parseListQuery } from '../../shared/list-query.js';
-import { AppError, mapZodError } from '../../http/error-envelope.js';
+import { AppError, mapZodError } from '../../shared/errors/app-error.js';
 import { aliasSchema, requirementSchema, roleSchema, roleUpdateSchema, skillSchema, skillUpdateSchema, taxonomyAiSuggestSchema, taxonomyIdSchema, taxonomyListQuerySchema, taxonomyProposalReviewSchema, taxonomyProposalSchema, taxonomyRequirementIdsSchema } from './taxonomy.schemas.js';
 
 function parse(schema, value) { const parsed = schema.safeParse(value); if (!parsed.success) throw mapZodError(parsed.error); return parsed.data; }

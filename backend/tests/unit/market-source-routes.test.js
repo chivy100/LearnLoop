@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
-import { AppError } from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
 import { createFoundationApp } from '../../src/http/app.js';
-import { createMarketSourceRouter } from '../../src/http/routes/market-source.routes.js';
+import { createMarketSourceRouter } from '../../src/modules/market/market-source.routes.js';
 
 test('source route factory requires auth and denies anonymous requests before service access', async (t) => {
   let serviceCalls = 0;

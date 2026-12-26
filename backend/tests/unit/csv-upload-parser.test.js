@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
 import test, { after, before } from 'node:test';
 import express from 'express';
-import { createGlobalErrorHandler } from '../../src/http/error-envelope.js';
+import { createGlobalErrorHandler } from '../../src/http/error-handler.js';
 import { CSV_IMPORT_LIMITS, createCsvUploadParser } from '../../src/modules/market/csv-upload-parser.js';
 
 const BOUNDARY = 'learnloop-unit-boundary';

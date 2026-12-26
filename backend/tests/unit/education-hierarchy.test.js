@@ -2,14 +2,10 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import express from 'express';
-import {
-  AppError,
-  createGlobalErrorHandler,
-  jsonParseErrorMapper,
-  notFoundHandler,
-} from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
+import { createGlobalErrorHandler, jsonParseErrorMapper, notFoundHandler } from '../../src/http/error-handler.js';
 import { createRequestIdMiddleware } from '../../src/http/middleware/request-id.js';
-import { createEducationRouter } from '../../src/http/routes/education.routes.js';
+import { createEducationRouter } from '../../src/modules/education/education.routes.js';
 import { EducationError } from '../../src/modules/education/education-errors.js';
 import { assertInstructorCohortAssignmentsInTx } from '../../src/modules/education/education-authz.js';
 import { createEducationHierarchyService } from '../../src/modules/education/hierarchy.service.js';

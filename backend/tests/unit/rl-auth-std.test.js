@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { AppError, createGlobalErrorHandler } from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
+import { createGlobalErrorHandler } from '../../src/http/error-handler.js';
 import { createAuthRateLimiters } from '../../src/http/middleware/rate-limiter.js';
-import { createMeContextsRouter } from '../../src/http/routes/auth.routes.js';
-import { createPersonalGrowthRouter } from '../../src/http/routes/personal-growth.routes.js';
+import { createMeContextsRouter } from '../../src/modules/identity/auth.routes.js';
+import { createPersonalGrowthRouter } from '../../src/modules/growth/personal-growth.routes.js';
 
 const ORG_A = '00000000-0000-4000-8000-00000000000a';
 const EMPTY_PAGE = { items: [], pagination: { mode: 'cursor', limit: 20, hasNext: false, nextCursor: null } };

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
-import { AppError } from '../error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import {
   buildRefreshRateLimitPrefix,
   extractRefreshTokenFromCookieHeader,

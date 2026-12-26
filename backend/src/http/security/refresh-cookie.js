@@ -1,24 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { generateOpaqueRefreshToken, hashOpaqueTokenSha256 } from '../../shared/security/opaque-token.js';
+
+export { generateOpaqueRefreshToken, hashOpaqueTokenSha256 };
 
 export const REFRESH_COOKIE_NAME = 'learnloop_refresh';
 export const REFRESH_COOKIE_PATH = '/api/v1/auth';
-
-/**
- * Generate a 32-byte cryptographically random opaque refresh token in Base64URL.
- */
-export function generateOpaqueRefreshToken() {
-  return randomBytes(32).toString('base64url');
-}
-
-/**
- * Compute exact 32-byte SHA-256 binary digest matching MySQL BINARY(32) storage (`uq_as_refresh_hash`).
- */
-export function hashOpaqueTokenSha256(rawToken) {
-  if (typeof rawToken !== 'string' || rawToken.length === 0) {
-    return null;
-  }
-  return createHash('sha256').update(rawToken, 'utf8').digest();
-}
 
 /**
  * Build non-reversible hash prefix string for safe single-process rate limiting keys (never full hash/token).

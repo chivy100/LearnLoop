@@ -1,5 +1,6 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { parseCreateEvidenceBody, parsePositiveId } from './evidence.schemas.js';
+import { createGrowthRepository } from './growth.repository.js';
 
 function mapEvidence(row) {
   return {
@@ -18,7 +19,10 @@ function mapEvidence(row) {
   };
 }
 
-export function createEvidenceService({ dbGateway } = {}) {
+export function createEvidenceService({
+  dbGateway,
+  repository = createGrowthRepository(),
+} = {}) {
   if (!dbGateway || typeof dbGateway.withTransaction !== 'function') {
     throw new Error('createEvidenceService requires a transactional dbGateway');
   }
@@ -30,41 +34,27 @@ export function createEvidenceService({ dbGateway } = {}) {
     const userSkillId = parsePositiveId(rawUserSkillId, 'userSkillId');
     const dto = parseCreateEvidenceBody(payload);
 
-    return dbGateway.withTransaction(async (query) => {
-      const [ownedSkills] = await query.execute(
-        'SELECT id FROM user_skills WHERE id = ? AND owner_user_id = ? LIMIT 1',
-        [userSkillId, authContext.userId],
-      );
-      if (!ownedSkills?.length) {
+    return dbGateway.withTransaction(async (tx) => {
+      const ownedSkill = await repository.findOwnedUserSkillId(tx, userSkillId, authContext.userId);
+      if (!ownedSkill) {
         throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Skill was not found' });
       }
 
-      const [insertResult] = await query.execute(
-        `INSERT INTO skill_evidence
-          (owner_user_id, user_skill_id, title, evidence_type, description, evidence_url, completed_on, visibility)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          authContext.userId,
-          userSkillId,
-          dto.title,
-          dto.evidenceType,
-          dto.description ?? null,
-          dto.evidenceUrl,
-          dto.completedOn ?? null,
-          dto.shareScope,
-        ],
-      );
-      const [rows] = await query.execute(
-        `SELECT id, user_skill_id, title, evidence_type, description, evidence_url, completed_on,
-                visibility, review_status, status, created_at, updated_at
-           FROM skill_evidence
-          WHERE id = ? AND owner_user_id = ? LIMIT 1`,
-        [insertResult.insertId, authContext.userId],
-      );
-      if (!rows?.[0]) {
+      const insertId = await repository.insertEvidence(tx, {
+        ownerUserId: authContext.userId,
+        userSkillId,
+        title: dto.title,
+        evidenceType: dto.evidenceType,
+        description: dto.description ?? null,
+        evidenceUrl: dto.evidenceUrl,
+        completedOn: dto.completedOn ?? null,
+        visibility: dto.shareScope,
+      });
+      const row = await repository.findEvidenceByIdAndOwner(tx, insertId, authContext.userId);
+      if (!row) {
         throw new AppError({ statusCode: 500, code: 'INTERNAL_ERROR', message: 'Evidence could not be loaded after creation' });
       }
-      return mapEvidence(rows[0]);
+      return mapEvidence(row);
     });
   }
 

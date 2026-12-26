@@ -1,5 +1,12 @@
-import { AppError } from '../../http/error-envelope.js';
+import { z } from 'zod';
+import { AppError } from '../../shared/errors/app-error.js';
+import { any, text } from '../../shared/request-fields.js';
 import { ONBOARDING_PROGRAM_VERSION } from './onboarding.catalog.js';
+
+export const onboardingRequests = Object.freeze({
+  progress: z.strictObject({ programVersion: any, action: any, stepKey: text }),
+  contextualDismissal: z.strictObject({ contextKey: text }),
+});
 
 const SUPPORTED_ACTIONS = new Set([
   'start_tour',

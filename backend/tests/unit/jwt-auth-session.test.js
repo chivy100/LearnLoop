@@ -18,7 +18,7 @@ import {
   createAuthRateLimiters,
 } from '../../src/http/middleware/rate-limiter.js';
 import { createSecurityHeadersMiddleware } from '../../src/http/middleware/security-headers.js';
-import { createAuthRouter, createMeContextsRouter } from '../../src/http/routes/auth.routes.js';
+import { createAuthRouter, createMeContextsRouter } from '../../src/modules/identity/auth.routes.js';
 import {
   REFRESH_COOKIE_NAME,
   REFRESH_COOKIE_PATH,

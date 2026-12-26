@@ -139,13 +139,13 @@ Lệnh này tự động chuẩn bị một môi trường MySQL riêng cho Lear
 1. Tạo chứng chỉ bảo mật cần thiết.
 2. Tạo một máy chủ MySQL riêng cho dự án, không sử dụng hay thay đổi dữ liệu trong cơ sở dữ liệu MySQL khác trên máy.
 3. Tạo cơ sở dữ liệu và các tài khoản kết nối với quyền phù hợp.
-4. Tạo tệp cấu hình `backend/.env`, trong đó có các khóa bảo mật và mật khẩu tài khoản mẫu được tạo riêng cho máy của bạn.
+4. Tạo tệp cấu hình `.env` ở thư mục gốc `LearnLoop/`, trong đó có các khóa bảo mật và mật khẩu tài khoản mẫu được tạo riêng cho máy của bạn.
 5. Tạo các bảng và cấu trúc dữ liệu cần thiết.
 6. Nạp dữ liệu mẫu cùng 36 tài khoản để bạn có thể đăng nhập và trải nghiệm.
 
 **Một số lưu ý trước khi chạy:**
 
-- Công cụ cài đặt sẽ dừng nếu phát hiện tệp `.env` ở thư mục gốc hoặc `backend/.env` đã tồn tại. Việc này nhằm tránh ghi đè cấu hình cũ. Nếu gặp trường hợp này, hãy kiểm tra và sao lưu cấu hình hiện có trước khi tiếp tục.
+- Công cụ cài đặt sẽ dừng nếu phát hiện tệp `.env` ở thư mục gốc đã tồn tại. Việc này nhằm tránh ghi đè cấu hình cũ. Nếu gặp trường hợp này, hãy kiểm tra và sao lưu cấu hình hiện có trước khi tiếp tục.
 - Nếu cổng MySQL mặc định `3306` đang được sử dụng, hãy chọn một cổng khác còn trống. Không chọn cổng đang được một ứng dụng hoặc cơ sở dữ liệu khác sử dụng. Ví dụ dưới đây chỉ dùng khi bạn đã xác nhận cổng `3309` còn trống:
 
   ```bash
@@ -198,12 +198,12 @@ Tất cả tài khoản mẫu dùng chung một mật khẩu. Cách lấy mật 
 
 ### Trường hợp 1. Cài đặt nhanh theo Mục 3
 
-Khi chạy `npm run setup:local`, LearnLoop tự tạo mật khẩu dùng chung và lưu trong tệp `backend/.env` trên máy của bạn. Bạn không cần tự đặt mật khẩu hoặc chạy thêm lệnh nạp dữ liệu mẫu.
+Khi chạy `npm run setup:local`, LearnLoop tự tạo mật khẩu dùng chung và lưu trong tệp `.env` ở thư mục gốc trên máy của bạn. Bạn không cần tự đặt mật khẩu hoặc chạy thêm lệnh nạp dữ liệu mẫu.
 
 Để xem mật khẩu:
 
 1. Mở thư mục LearnLoop trên máy.
-2. Mở tệp `backend/.env` bằng Notepad hoặc trình soạn thảo văn bản.
+2. Mở tệp `.env` ở thư mục gốc bằng Notepad hoặc trình soạn thảo văn bản.
 3. Tìm dòng `LEARNLOOP_DEMO_SEED_PASSWORD=`.
 4. Sao chép phần nằm sau dấu `=`. Đó là mật khẩu đăng nhập cho tất cả tài khoản mẫu.
 
@@ -294,21 +294,21 @@ Sau khi tạo, cấu hình MySQL sử dụng các chứng chỉ tương ứng r�
 
 ### Bước 2. Tạo tệp cấu hình
 
-Tại thư mục gốc `LearnLoop/`, sao chép tệp mẫu `backend/.env.example` để tạo `backend/.env`.
+Tại thư mục gốc `LearnLoop/`, sao chép tệp mẫu `.env.example` để tạo `.env`.
 
 Trên Windows PowerShell:
 
 ```powershell
-Copy-Item backend\.env.example backend\.env
+Copy-Item .env.example .env
 ```
 
 Trên macOS hoặc Linux:
 
 ```bash
-cp backend/.env.example backend/.env
+cp .env.example .env
 ```
 
-Mở `backend/.env` và điền thông tin kết nối MySQL, gồm địa chỉ máy chủ, cổng, tên cơ sở dữ liệu, tên tài khoản, mật khẩu và đường dẫn chứng chỉ bảo mật.
+Mở `.env` ở thư mục gốc và điền thông tin kết nối MySQL, gồm địa chỉ máy chủ, cổng, tên cơ sở dữ liệu, tên tài khoản, mật khẩu và đường dẫn chứng chỉ bảo mật.
 
 Cần khai báo riêng thông tin của tài khoản dùng để cập nhật cấu trúc cơ sở dữ liệu. Đồng thời, tạo hai khóa bí mật ngẫu nhiên khác nhau cho `JWT_SIGNING_SECRET` và `SUPPORT_SENDER_REF_KEY`. Để tạo mỗi khóa, chạy lệnh sau hai lần và dùng một kết quả riêng cho từng biến:
 
@@ -378,7 +378,7 @@ Dùng cách này khi cơ sở dữ liệu mới chưa có dữ liệu mẫu và 
 Tại thư mục `backend/`, chạy:
 
 ```powershell
-node --env-file=.env src/cli/bootstrap-admin.js
+node --env-file=../.env src/cli/bootstrap-admin.js
 ```
 
 Làm theo yêu cầu trên màn hình để nhập tên hiển thị, địa chỉ thư điện tử, lý do tạo tài khoản, chuỗi xác nhận và mật khẩu. Mật khẩu phải dài từ 15 đến 128 ký tự. Lệnh này chỉ dùng được trong môi trường phát triển với cơ sở dữ liệu `learnloop_dev` và chỉ thực hiện thành công một lần khi cơ sở dữ liệu chưa từng có tài khoản quản trị nền tảng.
@@ -428,15 +428,11 @@ Sau khi đăng nhập bằng tài khoản quản trị nền tảng:
 
 ## 6. Cấu hình ứng dụng
 
-Với cách cài đặt nhanh ở Mục 3, công cụ cài đặt đã tự tạo tệp `backend/.env`. Bạn không cần tự tạo tệp cấu hình nếu không muốn thay đổi thiết lập có sẵn.
+Với cách cài đặt nhanh ở Mục 3, công cụ cài đặt đã tự tạo tệp `.env` ở thư mục gốc. Bạn không cần tự tạo tệp cấu hình nếu không muốn thay đổi thiết lập có sẵn.
 
-Nếu cài đặt bằng MySQL có sẵn hoặc cần thay đổi cấu hình, kho mã nguồn có các tệp mẫu:
+Nếu cài đặt bằng MySQL có sẵn hoặc cần thay đổi cấu hình, toàn bộ dự án dùng **một tệp mẫu duy nhất** là `.env.example` ở thư mục gốc `LearnLoop/` (dùng chung cho cả Backend và Frontend).
 
-- `.env.example` ở thư mục gốc.
-- `backend/.env.example` cho phần xử lý phía máy chủ.
-- `frontend/.env.example` cho giao diện web.
-
-Sao chép tệp mẫu phù hợp thành tệp `.env` tương ứng rồi mới điền thông tin của máy bạn. **Không đưa các tệp `.env` thật lên Git**, vì chúng có thể chứa mật khẩu và khóa bí mật.
+Sao chép `.env.example` thành `.env` ở thư mục gốc rồi điền thông tin phù hợp với máy bạn. **Không đưa tệp `.env` thật lên Git**, vì nó có thể chứa mật khẩu và khóa bí mật.
 
 Một số thiết lập quan trọng:
 
@@ -453,9 +449,9 @@ Một số thiết lập quan trọng:
 | `AI_PROVIDER_MODE` | Bật, tắt hoặc chọn cách cung cấp chức năng AI. |
 | `MARKET_SYNC_ENABLED` | Cho phép hoặc tắt việc đồng bộ dữ liệu thị trường từ nguồn bên ngoài. |
 
-Trong chế độ phát triển, nếu cùng một thiết lập xuất hiện trong cả `backend/.env` và `.env` ở thư mục gốc thì giá trị trong tệp `.env` ở thư mục gốc được ưu tiên. Giá trị được khai báo trực tiếp trong cửa sổ dòng lệnh có độ ưu tiên cao hơn cả hai file.
+Cả phần xử lý phía máy chủ và giao diện web đều tự đọc tệp `.env` ở thư mục gốc `LearnLoop/`, không phụ thuộc vào thư mục bạn đang đứng khi chạy lệnh. Biến được khai báo trực tiếp trong cửa sổ dòng lệnh hoặc môi trường hệ thống luôn có độ ưu tiên cao hơn tệp `.env`.
 
-File `frontend/.env` chỉ cần tạo khi muốn thay đổi địa chỉ phần xử lý phía máy chủ mà giao diện web kết nối đến. Không đặt mật khẩu hoặc khóa bí mật trong các biến bắt đầu bằng `VITE_`, vì những giá trị này có thể được đưa vào mã nguồn giao diện.
+Nếu muốn đổi địa chỉ máy chủ mà giao diện web chuyển tiếp `/api` khi phát triển, chỉnh biến `LEARNLOOP_API_PROXY_TARGET` ngay trong tệp `.env` ở thư mục gốc. Không đặt mật khẩu hoặc khóa bí mật vào biến bắt đầu bằng `VITE_`, vì những giá trị đó có thể được đưa vào mã nguồn giao diện.
 
 ---
 
@@ -615,10 +611,10 @@ Thay `<duong-dan-tep-sao-luu.sql>` bằng đường dẫn thực tế đến t�
 |---|---|
 | Không chạy được lệnh của Node.js | Kiểm tra `node -v`. LearnLoop yêu cầu Node.js phiên bản 24 trở lên. |
 | Cài đặt thư viện thất bại | Kiểm tra kết nối Internet và thử chạy lại `npm install` tại thư mục gốc. Không sao chép `node_modules` từ máy khác. |
-| Ứng dụng báo thiếu cấu hình | Kiểm tra đã tạo `backend/.env` chưa. Nếu cài đặt thủ công, sao chép từ `backend/.env.example` rồi điền đầy đủ các giá trị cần thiết. |
+| Ứng dụng báo thiếu cấu hình | Kiểm tra đã tạo `.env` ở thư mục gốc chưa. Nếu cài đặt thủ công, sao chép từ `.env.example` rồi điền đầy đủ các giá trị cần thiết. |
 | Cổng của ứng dụng đang được sử dụng | Đóng ứng dụng đang chiếm cổng hoặc đổi cổng trong cấu hình tương ứng. Nếu đổi cổng phần xử lý phía máy chủ, cần cập nhật cả địa chỉ kết nối của giao diện web. |
 | Không tạo được cơ sở dữ liệu riêng | Kiểm tra MySQL, OpenSSL và cổng đã chọn. Nếu cổng mặc định đang bận, chọn một cổng khác đã xác nhận còn trống. Không chọn cổng đang được ứng dụng khác sử dụng. |
-| Không kết nối được MySQL | Kiểm tra máy chủ MySQL đang chạy, tên cơ sở dữ liệu, tài khoản, mật khẩu và đường dẫn chứng chỉ bảo mật trong `backend/.env`. |
+| Không kết nối được MySQL | Kiểm tra máy chủ MySQL đang chạy, tên cơ sở dữ liệu, tài khoản, mật khẩu và đường dẫn chứng chỉ bảo mật trong `.env` ở thư mục gốc. |
 | Ứng dụng không khởi chạy sau khi bật gửi thư điện tử | Kiểm tra cơ sở dữ liệu đã sẵn sàng và các bảng cần thiết đã được tạo. Nếu dùng Mailpit, cần khởi chạy Mailpit riêng. |
 | Giao diện không kết nối được với máy chủ | Đảm bảo cả hai phần của ứng dụng đang chạy và địa chỉ kết nối trong cấu hình giao diện trỏ đúng đến máy chủ. |
 | Trình duyệt báo không được phép kết nối | Kiểm tra địa chỉ trang web đang mở đã có trong `CORS_ALLOWED_ORIGINS` hay chưa. Địa chỉ phải khớp chính xác với địa chỉ được cấu hình. |
@@ -649,7 +645,7 @@ Một số thư viện được thêm và lý do:
 So với khung mẫu của môn học, dự án có vài điểm khác:
 
 - Thư mục phía máy chủ tên là `backend/`, các tệp cập nhật cơ sở dữ liệu nằm ở `db/migrations/`.
-- Chia theo từng phân hệ trong `backend/src/modules/`. Một số phân hệ có đủ lớp `controller` và `repository`; những phân hệ còn lại đặt câu lệnh SQL ngay trong `service` để giữ trọn một giao dịch ở một chỗ.
+- Chia theo từng phân hệ trong `backend/src/modules/`. Cả 8 phân hệ nghiệp vụ đều tuân thủ đầy đủ 5 lớp (`routes`, `controller`, `schemas`, `service`, `repository`), không đặt SQL trong `service`. Riêng `ai-governance-gateway` là cổng hạ tầng gọi AI nên không có lớp HTTP riêng.
 - Địa chỉ API bắt đầu bằng `/api/v1`.
 - Mã đăng nhập ngắn hạn được giữ trong bộ nhớ trình duyệt, mã làm mới nằm trong cookie `HttpOnly`.
 
@@ -675,7 +671,7 @@ npm ci
 npm run build
 ```
 
-Trước khi đưa lên máy chủ thật, tối thiểu cần: chạy qua HTTPS, đặt `COOKIE_SECURE=true`, khai báo đúng địa chỉ trang web trong `CORS_ALLOWED_ORIGINS`, dùng khóa và mật khẩu riêng. Phiên bản này mới được kiểm chứng trên máy cá nhân, chưa triển khai thật.
+Trước khi đưa lên máy chủ thật, tối thiểu cần: chạy qua HTTPS, đặt `COOKIE_SECURE=true`, khai báo đúng địa chỉ trang web trong `CORS_ALLOWED_ORIGINS`, dùng khóa và mật khẩu riêng. Phiên bản V1 hiện mới được kiểm chứng trên máy cá nhân; máy chủ chủ động từ chối khởi động ở `APP_ENV=production` cho đến khi hoàn tất bộ giới hạn tốc độ phân tán.
 
 ### Tài liệu đi kèm dự án
 

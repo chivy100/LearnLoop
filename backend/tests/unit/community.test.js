@@ -9,7 +9,7 @@ import {
   unicodeCharLength,
 } from '../../src/modules/community/community.schemas.js';
 import { createCommunityService } from '../../src/modules/community/community.service.js';
-import { createCommunityRouter } from '../../src/http/routes/community.routes.js';
+import { createCommunityRouter } from '../../src/modules/community/community.routes.js';
 
 const AUTH = Object.freeze({ userId: 7, tokenVersion: '1' });
 

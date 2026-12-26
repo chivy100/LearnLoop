@@ -5,7 +5,7 @@
  * stay in the services. Nothing is rewritten on the request, so a service sees what the client sent.
  * Failures use the canonical envelope: 422 VALIDATION_ERROR with `details`.
  */
-import { mapZodError } from '../error-envelope.js';
+import { mapZodError } from '../../shared/errors/app-error.js';
 
 export function validate(schemas = {}) {
   const targets = Object.entries(schemas);

@@ -1,4 +1,4 @@
-import { AppError } from '../http/error-envelope.js';
+import { AppError } from '../shared/errors/app-error.js';
 
 /**
  * Mailer Port interface & safe non-vendor adapters.

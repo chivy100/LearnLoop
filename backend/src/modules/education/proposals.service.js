@@ -1,4 +1,4 @@
-import { parseListQuery, runListQuery, withPagination } from '../../shared/list-query.js';
+import { withPagination } from '../../shared/list-query.js';
 import { EducationError, fail } from './education-errors.js';
 import {
   assertInstructorCohortAssignmentsInTx,
@@ -10,11 +10,11 @@ import {
   recordEducationAudit,
 } from './education-authz.js';
 import { MIN_DISTINCT_CONTRIBUTORS, assertNoBannedKeys } from './suppression-solver.js';
+import { educationRepository } from './education.repository.js';
 
 /**
  * Exact 8-state ENUM matching db/migrations/010_selected_v1_progress_and_proposals.sql (improvement_proposals.status).
  */
-const LIST_SPEC = Object.freeze({ search: ['title', 'problem_summary'], sorts: { createdAt: 'created_at', updatedAt: 'updated_at', title: 'title', status: 'status' }, defaultSort: 'createdAt', defaultOrder: 'desc', tiebreak: 'id' });
 
 export const PROPOSAL_STATES = Object.freeze([
   'draft',
@@ -80,15 +80,8 @@ function toProposalDto(row) {
   });
 }
 
-async function assertSnapshotLinkable({ tx, organizationId, cohortId, snapshotId, ErrorClass }) {
-  const [rows] = await tx.execute(
-    `SELECT id, organization_id, cohort_id, distinct_contributors_count, suppression_state
-     FROM aggregate_snapshots
-     WHERE id = ? AND organization_id = ?
-     LIMIT 1 FOR SHARE`,
-    [snapshotId, organizationId],
-  );
-  const snapshot = rows?.[0] ?? null;
+async function assertSnapshotLinkable({ tx, organizationId, cohortId, snapshotId, repository, ErrorClass }) {
+  const snapshot = await repository.findSnapshotForShare(tx, { snapshotId, organizationId });
 
   if (
     !snapshot
@@ -123,16 +116,10 @@ async function assertSnapshotLinkable({ tx, organizationId, cohortId, snapshotId
   return snapshot;
 }
 
-async function assertActiveOrgOwnerInTx({ tx, organizationId, ownerUserId, ErrorClass }) {
+async function assertActiveOrgOwnerInTx({ tx, organizationId, ownerUserId, repository, ErrorClass }) {
   if (ownerUserId === null || ownerUserId === undefined) return;
-  const [rows] = await tx.execute(
-    `SELECT 1 FROM org_memberships om JOIN users u ON u.id = om.user_id
-      WHERE om.organization_id = ? AND om.user_id = ? AND om.status = 'active' AND u.status = 'active'
-      AND EXISTS (SELECT 1 FROM membership_roles mr WHERE mr.org_membership_id = om.id AND mr.status = 'active' AND mr.role_code IN ('learner', 'instructor', 'mentor', 'org_admin'))
-      LIMIT 1 FOR SHARE`,
-    [organizationId, ownerUserId],
-  );
-  if (!rows?.[0]) {
+  const row = await repository.findActiveOrgOwnerForShare(tx, { organizationId, ownerUserId });
+  if (!row) {
     fail(
       422,
       'VALIDATION_ERROR',
@@ -217,17 +204,8 @@ const REVIEW_DECISIONS = new Set(['approve', 'reject', 'recuse']);
  * Reviewers whose approval still counts now: still active staff of the organization and not the person
  * running the proposal. Null when any of them rejected it.
  */
-async function independentApprovals(tx, { organizationId, proposalId, ownerUserId }) {
-  const [rows] = await tx.execute(
-    `SELECT r.reviewer_user_id AS reviewerId, r.decision FROM proposal_reviews r
-      WHERE r.improvement_proposal_id = ? AND EXISTS (
-        SELECT 1 FROM org_memberships om
-          JOIN users u ON u.id = om.user_id AND u.status = 'active'
-          JOIN membership_roles mr ON mr.org_membership_id = om.id AND mr.status = 'active' AND mr.role_code IN ('instructor', 'org_admin')
-         WHERE om.organization_id = ? AND om.user_id = r.reviewer_user_id AND om.status = 'active')
-      FOR SHARE`,
-    [proposalId, organizationId],
-  );
+async function independentApprovals(tx, { organizationId, proposalId, ownerUserId, repository }) {
+  const rows = await repository.findIndependentProposalReviewsForShare(tx, { organizationId, proposalId });
   if (rows.some((row) => row.decision === 'reject')) return null;
   return rows.filter((row) => row.decision === 'approve' && String(row.reviewerId) !== String(ownerUserId ?? '')).map((row) => String(row.reviewerId));
 }
@@ -242,6 +220,7 @@ export function createImprovementProposalsService({
   dbGateway = null,
   runInTransaction = null,
   auditWriter = null,
+  repository = educationRepository,
   AppError = EducationError,
 } = {}) {
   const withTx = createTransactionRunner({ dbGateway, runInTransaction });
@@ -258,32 +237,17 @@ export function createImprovementProposalsService({
           organizationId,
           allowedRoles: READ_ALLOWED_ROLES,
           isMutation: false,
+          repository,
           AppError,
         });
 
-        const conditions = ['organization_id = ?'];
-        const params = [auth.organizationId];
-        if (statusFilter) {
-          conditions.push('status = ?');
-          params.push(statusFilter);
-        }
-        if (cohortFilter) {
-          conditions.push('cohort_id = ?');
-          params.push(cohortFilter);
-        }
-
-        const sql = `SELECT id, organization_id, cohort_id, aggregate_snapshot_id, owner_user_id,
-                  created_by_user_id, (SELECT COUNT(*) FROM proposal_reviews r WHERE r.improvement_proposal_id = improvement_proposals.id AND r.decision = 'approve') AS approving_reviews,
-                  title, problem_summary, evidence_summary, status,
-                  decision_reason, implementation_note, outcome_summary,
-                  created_at, updated_at
-           FROM improvement_proposals
-           WHERE ${conditions.join(' AND ')}`;
-        const list = parseListQuery(query, LIST_SPEC);
-        const listed = list ? await runListQuery(tx, sql, params, list) : null;
-        const rows = listed ? listed.rows : (await tx.execute(`${sql}
-           ORDER BY created_at DESC, id DESC`, params))[0];
-        return Object.freeze(withPagination((rows ?? []).map(toProposalDto), listed?.pagination));
+        const { rows, pagination } = await repository.listProposals(tx, {
+          organizationId: auth.organizationId,
+          statusFilter,
+          cohortFilter,
+          query,
+        });
+        return Object.freeze(withPagination(rows.map(toProposalDto), pagination));
       });
     },
 
@@ -296,24 +260,15 @@ export function createImprovementProposalsService({
           organizationId,
           allowedRoles: READ_ALLOWED_ROLES,
           isMutation: false,
+          repository,
           AppError,
         });
 
-        const [rows] = await tx.execute(
-          `SELECT id, organization_id, cohort_id, aggregate_snapshot_id, owner_user_id,
-                  created_by_user_id, (SELECT COUNT(*) FROM proposal_reviews r WHERE r.improvement_proposal_id = improvement_proposals.id AND r.decision = 'approve') AS approving_reviews,
-                  title, problem_summary, evidence_summary, status,
-                  decision_reason, implementation_note, outcome_summary,
-                  created_at, updated_at
-           FROM improvement_proposals
-           WHERE id = ? AND organization_id = ?
-           LIMIT 1`,
-          [id, auth.organizationId],
-        );
-        if (!rows?.[0]) {
+        const row = await repository.findProposalById(tx, { id, organizationId: auth.organizationId });
+        if (!row) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Improvement proposal not found', undefined, AppError);
         }
-        return toProposalDto(rows[0]);
+        return toProposalDto(row);
       });
     },
 
@@ -362,15 +317,16 @@ export function createImprovementProposalsService({
           allowedRoles: MUTATE_ALLOWED_ROLES,
           isMutation: true,
           requiredInstructorCohortIds: cohortId ? [cohortId] : null,
+          repository,
           AppError,
         });
 
         if (cohortId) {
-          const [cohortRows] = await tx.execute(
-            'SELECT id FROM cohorts WHERE id = ? AND organization_id = ? LIMIT 1 FOR SHARE',
-            [cohortId, auth.organizationId],
-          );
-          if (!cohortRows?.[0]) {
+          const cohortRow = await repository.findCohortIdForShare(tx, {
+            cohortId,
+            organizationId: auth.organizationId,
+          });
+          if (!cohortRow) {
             fail(404, 'RESOURCE_NOT_FOUND', 'Cohort resource not found', undefined, AppError);
           }
         }
@@ -381,6 +337,7 @@ export function createImprovementProposalsService({
             organizationId: auth.organizationId,
             cohortId,
             snapshotId,
+            repository,
             ErrorClass: AppError,
           });
         }
@@ -390,32 +347,32 @@ export function createImprovementProposalsService({
             tx,
             organizationId: auth.organizationId,
             ownerUserId,
+            repository,
             ErrorClass: AppError,
           });
         }
 
-        const [insertResult] = await tx.execute(
-          `INSERT INTO improvement_proposals (
-             organization_id, cohort_id, aggregate_snapshot_id, owner_user_id,
-             title, problem_summary, evidence_summary, status,
-             decision_reason, implementation_note, outcome_summary,
-             created_at, updated_at, created_by_user_id
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', NULL, NULL, NULL, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), ?)`,
-          [auth.organizationId, cohortId, snapshotId, ownerUserId, title, problemSummary, evidenceSummary, auth.actorUserId],
-        );
-
-        const proposalId = insertResult?.insertId !== undefined ? String(insertResult.insertId) : null;
+        const proposalId = await repository.insertProposal(tx, {
+          organizationId: auth.organizationId,
+          cohortId,
+          snapshotId,
+          ownerUserId,
+          title,
+          problemSummary,
+          evidenceSummary,
+          createdByUserId: auth.actorUserId,
+        });
         if (!proposalId) {
           fail(500, 'INTERNAL_ERROR', 'Failed to obtain created proposal identifier', undefined, AppError);
         }
 
-        await tx.execute(
-          `INSERT INTO proposal_updates (
-             improvement_proposal_id, author_user_id, previous_status, new_status, note_text,
-             created_at, updated_at
-           ) VALUES (?, ?, NULL, 'draft', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-          [proposalId, auth.actorUserId, noteText],
-        );
+        await repository.insertProposalUpdate(tx, {
+          proposalId,
+          authorUserId: auth.actorUserId,
+          previousStatus: null,
+          newStatus: 'draft',
+          noteText,
+        });
 
         await recordEducationAudit({
           auditWriter,
@@ -460,31 +417,21 @@ export function createImprovementProposalsService({
       const reason = normalizeTextField(payload.reason, { fieldName: 'reason', maxLength: 500, required: true, ErrorClass: AppError });
 
       return withTx(async (tx) => {
-        const auth = await authorizeOrgMemberInTx({ tx, authContext, organizationId, allowedRoles: MUTATE_ALLOWED_ROLES, isMutation: true, AppError });
-        const [rows] = await tx.execute(
-          'SELECT id, cohort_id, owner_user_id, created_by_user_id, status FROM improvement_proposals WHERE id = ? AND organization_id = ? LIMIT 1 FOR UPDATE',
-          [id, auth.organizationId],
-        );
-        const current = rows?.[0];
+        const auth = await authorizeOrgMemberInTx({ tx, authContext, organizationId, allowedRoles: MUTATE_ALLOWED_ROLES, isMutation: true, repository, AppError });
+        const current = await repository.findProposalForReviewUpdate(tx, { id, organizationId: auth.organizationId });
         if (!current) fail(404, 'RESOURCE_NOT_FOUND', 'Improvement proposal not found', undefined, AppError);
         if (current.cohort_id != null && !auth.isOrgAdmin && auth.isInstructor) {
-          await assertInstructorCohortAssignmentsInTx({ tx, organizationId: auth.organizationId, actorUserId: auth.actorUserId, cohortIds: [String(current.cohort_id)], AppError });
+          await assertInstructorCohortAssignmentsInTx({ tx, organizationId: auth.organizationId, actorUserId: auth.actorUserId, cohortIds: [String(current.cohort_id)], repository, AppError });
         }
         if (current.created_by_user_id != null) fail(409, 'STATE_CONFLICT', 'This proposal has a recorded author and follows the normal approval', undefined, AppError);
         if (current.status !== 'under_review') fail(409, 'INVALID_STATE_TRANSITION', 'Only a proposal under review is reviewed', undefined, AppError);
         const actor = String(auth.actorUserId);
-        const [touched] = await tx.execute(
-          'SELECT id FROM proposal_updates WHERE improvement_proposal_id = ? AND author_user_id = ? LIMIT 1',
-          [id, auth.actorUserId],
-        );
+        const touched = await repository.findProposalUpdateByAuthor(tx, { proposalId: id, authorUserId: auth.actorUserId });
         if (decision !== 'recuse' && (touched.length > 0 || String(current.owner_user_id ?? '') === actor)) {
           fail(403, 'RECUSAL_REQUIRED', 'Someone who worked on this proposal or runs it does not review it', undefined, AppError);
         }
         try {
-          await tx.execute(
-            'INSERT INTO proposal_reviews (improvement_proposal_id, reviewer_user_id, decision, reason, created_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP(3))',
-            [id, auth.actorUserId, decision, reason],
-          );
+          await repository.insertProposalReview(tx, { proposalId: id, reviewerUserId: auth.actorUserId, decision, reason });
         } catch (error) {
           if (error?.code === 'ER_DUP_ENTRY' || error?.errno === 1062) fail(409, 'ALREADY_DECIDED', 'You have already reviewed this proposal', undefined, AppError);
           throw error;
@@ -494,7 +441,7 @@ export function createImprovementProposalsService({
           actionCode: 'EDU_PROPOSAL_REVIEWED', targetType: 'improvement_proposal', targetRef: id, outcome: 'success',
           metadata: { decision },
         });
-        const reviewers = await independentApprovals(tx, { organizationId: auth.organizationId, proposalId: id, ownerUserId: current.owner_user_id });
+        const reviewers = await independentApprovals(tx, { organizationId: auth.organizationId, proposalId: id, ownerUserId: current.owner_user_id, repository });
         return Object.freeze({ id, decision, approvingReviews: reviewers?.length ?? 0, reviewsRequired: LEGACY_REVIEWS_REQUIRED, rejected: reviewers === null });
       });
     },
@@ -523,20 +470,11 @@ export function createImprovementProposalsService({
           organizationId,
           allowedRoles: MUTATE_ALLOWED_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        const [rows] = await tx.execute(
-          `SELECT id, organization_id, cohort_id, aggregate_snapshot_id, owner_user_id,
-                  title, problem_summary, evidence_summary, status,
-                  decision_reason, implementation_note, outcome_summary,
-                  created_at, updated_at, created_by_user_id
-           FROM improvement_proposals
-           WHERE id = ? AND organization_id = ?
-           LIMIT 1 FOR UPDATE`,
-          [id, auth.organizationId],
-        );
-        const current = rows?.[0] ?? null;
+        const current = await repository.findProposalForUpdate(tx, { id, organizationId: auth.organizationId });
         if (!current) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Improvement proposal not found', undefined, AppError);
         }
@@ -550,6 +488,7 @@ export function createImprovementProposalsService({
             organizationId: auth.organizationId,
             actorUserId: auth.actorUserId,
             cohortIds: [cohortId],
+            repository,
             AppError,
           });
         }
@@ -578,6 +517,7 @@ export function createImprovementProposalsService({
             organizationId: auth.organizationId,
             cohortId,
             snapshotId: requestedSnapshotId,
+            repository,
             ErrorClass: AppError,
           });
         }
@@ -594,6 +534,7 @@ export function createImprovementProposalsService({
             tx,
             organizationId: auth.organizationId,
             ownerUserId: lifecycle.ownerUserId,
+            repository,
             ErrorClass: AppError,
           });
         }
@@ -606,7 +547,7 @@ export function createImprovementProposalsService({
             fail(403, 'RECUSAL_REQUIRED', 'Someone who did not write this proposal and does not run it has to approve it', undefined, AppError);
           }
           if (current.created_by_user_id == null) {
-            const reviewers = await independentApprovals(tx, { organizationId: auth.organizationId, proposalId: id, ownerUserId: lifecycle.ownerUserId });
+            const reviewers = await independentApprovals(tx, { organizationId: auth.organizationId, proposalId: id, ownerUserId: lifecycle.ownerUserId, repository });
             if (reviewers === null) fail(409, 'STATE_CONFLICT', 'A reviewer has rejected this proposal', undefined, AppError);
             if (reviewers.length < LEGACY_REVIEWS_REQUIRED) {
               fail(409, 'TWO_REVIEWS_REQUIRED', 'This proposal has no recorded author and needs two independent reviews', undefined, AppError);
@@ -615,35 +556,24 @@ export function createImprovementProposalsService({
           }
         }
 
-        await tx.execute(
-          `UPDATE improvement_proposals
-           SET status = ?,
-               aggregate_snapshot_id = ?,
-               owner_user_id = ?,
-               decision_reason = ?,
-               implementation_note = ?,
-               outcome_summary = ?,
-               updated_at = UTC_TIMESTAMP(3)
-           WHERE id = ? AND organization_id = ?`,
-          [
-            nextStatus,
-            effectiveSnapshotId,
-            lifecycle.ownerUserId,
-            lifecycle.decisionReason,
-            lifecycle.implementationNote,
-            lifecycle.outcomeSummary,
-            id,
-            auth.organizationId,
-          ],
-        );
+        await repository.updateProposal(tx, {
+          id,
+          organizationId: auth.organizationId,
+          status: nextStatus,
+          aggregateSnapshotId: effectiveSnapshotId,
+          ownerUserId: lifecycle.ownerUserId,
+          decisionReason: lifecycle.decisionReason,
+          implementationNote: lifecycle.implementationNote,
+          outcomeSummary: lifecycle.outcomeSummary,
+        });
 
-        await tx.execute(
-          `INSERT INTO proposal_updates (
-             improvement_proposal_id, author_user_id, previous_status, new_status, note_text,
-             created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-          [id, auth.actorUserId, current.status, nextStatus, noteText],
-        );
+        await repository.insertProposalUpdate(tx, {
+          proposalId: id,
+          authorUserId: auth.actorUserId,
+          previousStatus: current.status,
+          newStatus: nextStatus,
+          noteText,
+        });
 
         await recordEducationAudit({
           auditWriter,

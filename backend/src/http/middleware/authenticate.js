@@ -1,4 +1,4 @@
-import { AppError } from '../error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../../modules/identity/jwt.service.js';
 
 /**

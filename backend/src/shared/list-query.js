@@ -1,4 +1,4 @@
-import { AppError } from '../http/error-envelope.js';
+import { AppError } from './errors/app-error.js';
 
 /**
  * Opt-in server-side search, sort and offset paging for a list query.

@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import test from 'node:test';
 import express from 'express';
-import { AppError, createGlobalErrorHandler } from '../../src/http/error-envelope.js';
-import { createOnboardingRouter } from '../../src/http/routes/onboarding.routes.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
+import { createGlobalErrorHandler } from '../../src/http/error-handler.js';
+import { createOnboardingRouter } from '../../src/modules/onboarding/onboarding.routes.js';
 import { createAuthRepository } from '../../src/modules/identity/auth.repository.js';
 import {
   createOnboardingCatalogPort,

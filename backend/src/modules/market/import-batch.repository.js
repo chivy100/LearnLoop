@@ -1,4 +1,4 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { runTransactionWithDeadlockRetry } from '../trust-governance/authz-tx.js';
 import { normalizeMarketSourceId } from './import-source-preflight.js';
 
@@ -288,5 +288,58 @@ export function createMarketImportBatchRepository({ dbGateway, logger = null } =
         });
       });
     },
+  });
+}
+
+/** Read-only repository adapter. Callers must repeat source eligibility inside the eventual confirm transaction. */
+export function createMarketImportSourceRepositories({ dbGateway } = {}) {
+  if (typeof dbGateway?.withConnection !== 'function') {
+    throw new Error('createMarketImportSourceRepositories requires DbGateway.withConnection');
+  }
+
+  return Object.freeze({
+    identityRepository: Object.freeze({
+      async findActivePlatformAdminByUserId(userId) {
+        return dbGateway.withConnection(async (conn) => {
+          const [rows] = await conn.execute(
+            `SELECT u.id
+             FROM users AS u
+             WHERE u.id = ?
+               AND u.status = 'active'
+               AND EXISTS (
+                 SELECT 1
+                 FROM platform_role_grants AS prg
+                 WHERE prg.user_id = u.id
+                   AND prg.role_code = 'platform_admin'
+                   AND prg.status = 'active'
+               )
+             LIMIT 1`,
+            [userId],
+          );
+          return rows[0] ?? null;
+        });
+      },
+    }),
+    sourceRepository: Object.freeze({
+      async findById(sourceId) {
+        return dbGateway.withConnection(async (conn) => {
+          const [rows] = await conn.execute(
+            `SELECT id, source_key, source_kind, geography_default, status
+             FROM data_sources
+             WHERE id = ?
+             LIMIT 1`,
+            [sourceId],
+          );
+          const row = rows[0];
+          return row ? Object.freeze({
+            id: row.id,
+            sourceKey: row.source_key,
+            sourceKind: row.source_kind,
+            geographyDefault: row.geography_default,
+            status: row.status,
+          }) : null;
+        });
+      },
+    }),
   });
 }

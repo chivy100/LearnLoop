@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { parseEnv } from './config/env.js';
 import { describeEnvFiles, loadEnvFiles } from './config/env-files.js';
 import { createFoundationApp } from './http/app.js';
-import { createOrgAssignmentRuntime } from './http/org-assignment-runtime.js';
+import { createAppRuntime } from './runtime/create-app-runtime.js';
 import { createLogger, resolveLogFormat } from './infra/logger.js';
 
 export const TOTAL_SHUTDOWN_DEADLINE_MS = 30_000;
@@ -39,20 +39,20 @@ export function createServerRuntime({
   const config = parseEnv(rawEnv);
   const logFormat = resolveLogFormat(config);
   const logger = createLogger({ level: config.LOG_LEVEL, format: logFormat });
-  const orgAssignmentRuntime = createOrgAssignmentRuntime({
+  const appRuntime = createAppRuntime({
     config,
     logger,
     mailer,
     now,
     accountClosureParticipants,
   });
-  const cleanupHooks = [orgAssignmentRuntime.close, ...normalizeHooks(closeResources, 'closeResources')];
-  const forceCleanupHooks = [orgAssignmentRuntime.close, ...normalizeHooks(forceCloseResources, 'forceCloseResources')];
+  const cleanupHooks = [appRuntime.close, ...normalizeHooks(closeResources, 'closeResources')];
+  const forceCleanupHooks = [appRuntime.close, ...normalizeHooks(forceCloseResources, 'forceCloseResources')];
   const composedRegisterRoutes = (app) => {
-    orgAssignmentRuntime.registerRoutes(app);
+    appRuntime.registerRoutes(app);
     if (typeof registerRoutes === 'function') registerRoutes(app);
   };
-  const registerPreBodyMiddleware = (app) => orgAssignmentRuntime.registerPreBodyMiddleware(app);
+  const registerPreBodyMiddleware = (app) => appRuntime.registerPreBodyMiddleware(app);
   let ready = false;
   const app = createFoundationApp({
     config,
@@ -60,7 +60,7 @@ export function createServerRuntime({
     registerPreBodyMiddleware,
     registerRoutes: composedRegisterRoutes,
     getReadiness: () => ready,
-    checkDatabase: checkDatabase ?? orgAssignmentRuntime.checkDatabase,
+    checkDatabase: checkDatabase ?? appRuntime.checkDatabase,
     accessLog: logFormat === 'pretty',
   });
   const server = http.createServer(app);
@@ -168,7 +168,7 @@ export function createServerRuntime({
     return shutdownPromise;
   }
 
-  return Object.freeze({ config, logger, logFormat, app, server, shutdown, isReady: () => ready, startMailDispatch: orgAssignmentRuntime.startMailDispatch });
+  return Object.freeze({ config, logger, logFormat, app, server, shutdown, isReady: () => ready, startMailDispatch: appRuntime.startMailDispatch });
 }
 
 export async function startHttpServer({
@@ -281,7 +281,7 @@ if (isCliEntrypoint) {
     }
     if (err?.code === 'ENV_VALIDATION_FAILED' && Array.isArray(err.issues)) {
       process.stderr.write('[LearnLoop Backend] Missing or invalid environment configuration.\n');
-      process.stderr.write('Copy backend/.env.example to backend/.env (or root .env) and fix:\n');
+      process.stderr.write('Copy .env.example to .env at the project root and fix:\n');
       for (const issue of err.issues) {
         process.stderr.write(`  - ${issue.field}: ${issue.message}\n`);
       }

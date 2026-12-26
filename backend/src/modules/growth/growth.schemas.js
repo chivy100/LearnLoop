@@ -1,5 +1,5 @@
 import { z, ZodError } from 'zod';
-import { AppError, mapZodError } from '../../http/error-envelope.js';
+import { AppError, mapZodError } from '../../shared/errors/app-error.js';
 import { isValidCalendarDateString } from '../../shared/date-helpers.js';
 
 const id = z.string().regex(/^[1-9]\d{0,19}$/u);

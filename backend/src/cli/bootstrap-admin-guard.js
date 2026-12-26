@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AppError } from '../http/error-envelope.js';
+import { AppError } from '../shared/errors/app-error.js';
 import { validateNewPasswordPolicy } from '../modules/identity/password-policy.js';
 
 export const cliBootstrapInputSchema = z.strictObject({

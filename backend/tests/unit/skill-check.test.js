@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { createServerRuntime } from '../../src/server.js';
-import { createGlobalErrorHandler, AppError } from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
+import { createGlobalErrorHandler } from '../../src/http/error-handler.js';
 import { createAuthRateLimiters } from '../../src/http/middleware/rate-limiter.js';
-import { createPersonalGrowthRouter } from '../../src/http/routes/personal-growth.routes.js';
+import { createPersonalGrowthRouter } from '../../src/modules/growth/personal-growth.routes.js';
 import { createPersonalGrowthService } from '../../src/modules/growth/personal-growth.service.js';
 import {
   createSkillCheckCatalogPort,

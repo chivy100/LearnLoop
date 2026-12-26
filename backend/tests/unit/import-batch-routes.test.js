@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import { createFoundationApp } from '../../src/http/app.js';
-import { createMarketImportBatchRouter } from '../../src/http/routes/market-import-batch.routes.js';
+import { createMarketImportBatchRouter } from '../../src/modules/market/market-import-batch.routes.js';
 
 test('create and multipart preview routes pass auth, idempotency and parsed bounded CSV to the service', async (t) => {
   const seen = [];

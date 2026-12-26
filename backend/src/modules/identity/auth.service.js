@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import {
   generateOpaqueRefreshToken,
   hashOpaqueTokenSha256,
-} from '../../http/security/refresh-cookie.js';
+} from '../../shared/security/opaque-token.js';
 import {
   createPasswordResetConfirmBodySchema,
   loginBodySchema,

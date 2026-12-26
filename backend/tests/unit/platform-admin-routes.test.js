@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import express from 'express';
 import test from 'node:test';
-import { createPlatformAdminIpPreParserMiddleware, createPlatformAdminRouter } from '../../src/http/routes/platform-admin.routes.js';
-import { createGlobalErrorHandler, notFoundHandler } from '../../src/http/error-envelope.js';
+import { createPlatformAdminIpPreParserMiddleware, createPlatformAdminRouter } from '../../src/modules/trust-governance/platform-admin.routes.js';
+import { createGlobalErrorHandler, notFoundHandler } from '../../src/http/error-handler.js';
 
 const ORG = '33333333-3333-4333-8333-333333333333';
 const USER = '22222222-2222-4222-8222-222222222222';

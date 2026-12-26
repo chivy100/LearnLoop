@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import express from 'express';
-import { createGrowthEvidenceRouter } from '../../src/http/routes/growth-evidence.routes.js';
+import { createGrowthEvidenceRouter } from '../../src/modules/growth/growth-evidence.routes.js';
 import { parseCreateEvidenceBody } from '../../src/modules/growth/evidence.schemas.js';
 import { createEvidenceService } from '../../src/modules/growth/evidence.service.js';
 

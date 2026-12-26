@@ -4,7 +4,7 @@ import { stdin as processStdin, stdout as processStdout, stderr as processStderr
 import { pathToFileURL } from 'node:url';
 import { parseEnv } from '../config/env.js';
 import { createDbGateway } from '../db/gateway.js';
-import { AppError } from '../http/error-envelope.js';
+import { AppError } from '../shared/errors/app-error.js';
 import { createAuthRepository } from '../modules/identity/auth.repository.js';
 import { hashNewPassword } from '../modules/identity/password.service.js';
 import { createAuditWriter } from '../modules/trust-governance/audit-writer.js';

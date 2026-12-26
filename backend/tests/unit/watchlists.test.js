@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AppError } from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
 import { createWatchlistsRepository } from '../../src/modules/market/watchlists.repository.js';
 import { createWatchlistsService } from '../../src/modules/market/watchlists.service.js';
 

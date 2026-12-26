@@ -1,4 +1,22 @@
-import { AppError } from '../../http/error-envelope.js';
+import { z } from 'zod';
+import { AppError } from '../../shared/errors/app-error.js';
+import { any, id, text as textField } from '../../shared/request-fields.js';
+
+const acknowledged = (shape = {}) => z.strictObject({ ...shape, charterAcknowledged: any });
+
+export const communityRequests = Object.freeze({
+  createGroup: acknowledged({ name: textField, topic: textField, description: textField, visibility: any, organizationId: any }),
+  updateGroup: acknowledged({ name: textField, topic: textField, description: textField }),
+  charterOnly: acknowledged(),
+  membershipDecision: acknowledged({ decision: any }),
+  moderatorRole: acknowledged({ roleCode: any }),
+  post: acknowledged({ postType: any, title: textField, body: textField }),
+  comment: acknowledged({ body: textField, parentCommentId: id }),
+  reaction: acknowledged({ reactionType: any }),
+  report: z.strictObject({ groupId: textField, postId: id, commentId: id, reasonCategory: textField, details: textField }),
+  claim: z.looseObject({ severity: any, takeOver: any }),
+  moderation: z.strictObject({ action: any, moderatorReason: textField }),
+});
 
 const GROUP_VISIBILITIES = new Set(['public', 'restricted', 'org_restricted']);
 const REACTION_TYPES = new Map([['LIKE', 'like'], ['HELPFUL', 'helpful'], ['INSIGHTFUL', 'insightful'], ['THANKS', 'thanks']]);

@@ -1,4 +1,4 @@
-import { AppError, mapDatabaseError } from '../../http/error-envelope.js';
+import { AppError, mapDatabaseError } from '../../shared/errors/app-error.js';
 
 export const MAX_DEADLOCK_RETRIES = 2;
 const COMMITTED_REJECTION = Symbol('committed-authz-rejection');

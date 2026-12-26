@@ -9,7 +9,8 @@ import { z } from 'zod';
 import { createDbGateway } from '../../src/db/gateway.js';
 import { createMysqlTlsConnectionOptions } from '../../src/db/mysql-tls.js';
 import { createFoundationApp } from '../../src/http/app.js';
-import { AppError, createContentTypeGuard, requireJsonContentType } from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
+import { createContentTypeGuard, requireJsonContentType } from '../../src/http/error-handler.js';
 import { createLogger } from '../../src/infra/logger.js';
 
 const tlsFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'learnloop-mysql-tls-'));

@@ -24,10 +24,12 @@ const preloadApp = () => ({
 
 export default defineConfig(({ command, mode }) => {
   const rootDir = fileURLToPath(new URL('.', import.meta.url));
-  const env = loadEnv(mode, rootDir, 'LEARNLOOP_');
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+  const env = loadEnv(mode, repoRoot, 'LEARNLOOP_');
   const proxyTarget = process.env.LEARNLOOP_API_PROXY_TARGET || env.LEARNLOOP_API_PROXY_TARGET || 'http://127.0.0.1:3000';
   return {
     root: rootDir,
+    envDir: repoRoot,
     appType: 'spa',
     plugins: [preloadApp()],
     // Merge the many tiny icon and component chunks so a page needs fewer requests.

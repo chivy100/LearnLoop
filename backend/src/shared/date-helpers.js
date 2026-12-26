@@ -1,4 +1,4 @@
-import { AppError } from '../http/error-envelope.js';
+import { AppError } from './errors/app-error.js';
 
 const CALENDAR_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const STRICT_UTC_ISO_Z_REGEX = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?Z$/;

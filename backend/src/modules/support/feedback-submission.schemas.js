@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { mapZodError } from '../../http/error-envelope.js';
+import { mapZodError } from '../../shared/errors/app-error.js';
 
 const submissionSchema = z.strictObject({
   audienceScope: z.literal('anonymous_mode'),

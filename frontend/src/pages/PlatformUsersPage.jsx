@@ -148,7 +148,7 @@ export default function PlatformUsersPage() {
     setActionNotice('');
     try {
       const updated = await updatePlatformModeratorRole(selectedUser.userPublicId, {
-        action: moderatorAction,
+        action: 'revoke',
         reason: modReason.trim(),
         stepUpPassword: modPassword,
       });

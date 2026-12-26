@@ -1,4 +1,4 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 
 export const ONBOARDING_PROGRAM_KEY = 'learnloop-core';
 export const ONBOARDING_PROGRAM_VERSION = '2.0';

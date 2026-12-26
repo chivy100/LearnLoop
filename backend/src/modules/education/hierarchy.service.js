@@ -1,4 +1,4 @@
-import { parseListQuery, runListQuery, withPagination } from '../../shared/list-query.js';
+import { withPagination } from '../../shared/list-query.js';
 import { EducationError, fail } from './education-errors.js';
 import {
   authorizeOrgMemberInTx,
@@ -8,6 +8,7 @@ import {
   normalizeTextField,
   recordEducationAudit,
 } from './education-authz.js';
+import { educationRepository } from './education.repository.js';
 
 const ORG_ADMIN_ONLY_ROLES = Object.freeze(['org_admin']);
 const ASCII_TOKEN_PATTERN = /^[\x21-\x7E]+$/;
@@ -310,16 +311,16 @@ function readTargetPerson(payload, AppError) {
 }
 
 /** Only a membership of this organization resolves, so nobody outside it can be looked up. */
-async function resolveTargetUserId(tx, organizationId, target, AppError) {
+async function resolveTargetUserId(tx, organizationId, target, repository, AppError) {
   if (target.userId !== undefined) return target.userId;
-  const [rows] = await tx.execute(
-    'SELECT user_id FROM org_memberships WHERE id = ? AND organization_id = ? LIMIT 1 FOR SHARE',
-    [target.orgMembershipId, organizationId],
-  );
-  if (!rows?.[0]) {
+  const row = await repository.findMembershipUserIdForShare(tx, {
+    orgMembershipId: target.orgMembershipId,
+    organizationId,
+  });
+  if (!row) {
     fail(422, 'VALIDATION_ERROR', 'Target user must hold an active membership in this organization', [{ field: 'orgMembershipId', issue: 'TARGET_NOT_ACTIVE_ORG_MEMBER', message: 'Active org membership required' }], AppError);
   }
-  return String(rows[0].user_id);
+  return String(row.user_id);
 }
 
 async function assertFailClosedAudit({
@@ -353,13 +354,9 @@ async function assertFailClosedAudit({
   });
 }
 
-async function assertActiveUnitInOrg({ tx, organizationId, educationUnitId, AppError }) {
+async function assertActiveUnitInOrg({ tx, organizationId, educationUnitId, repository, AppError }) {
   if (educationUnitId === null) return null;
-  const [rows] = await tx.execute(
-    'SELECT id, organization_id, status FROM education_units WHERE id = ? AND organization_id = ? LIMIT 1 FOR SHARE',
-    [educationUnitId, organizationId],
-  );
-  const unit = rows?.[0] ?? null;
+  const unit = await repository.findUnitStatusForShare(tx, { id: educationUnitId, organizationId });
   if (!unit) {
     fail(404, 'RESOURCE_NOT_FOUND', 'Education unit not found in organization', undefined, AppError);
   }
@@ -375,13 +372,9 @@ async function assertActiveUnitInOrg({ tx, organizationId, educationUnitId, AppE
   return unit;
 }
 
-async function assertActiveProgramInOrg({ tx, organizationId, programId, AppError }) {
+async function assertActiveProgramInOrg({ tx, organizationId, programId, repository, AppError }) {
   if (programId === null) return null;
-  const [rows] = await tx.execute(
-    'SELECT id, organization_id, status FROM programs WHERE id = ? AND organization_id = ? LIMIT 1 FOR SHARE',
-    [programId, organizationId],
-  );
-  const program = rows?.[0] ?? null;
+  const program = await repository.findProgramStatusForShare(tx, { id: programId, organizationId });
   if (!program) {
     fail(404, 'RESOURCE_NOT_FOUND', 'Program not found in organization', undefined, AppError);
   }
@@ -402,14 +395,14 @@ async function assertEligibleTargetUserAndRole({
   organizationId,
   targetUserId,
   requiredRoleCode,
+  repository,
   AppError,
 }) {
   // Check org membership FIRST so non-org callers cannot enumerate global user existence/status.
-  const [membershipRows] = await tx.execute(
-    'SELECT id, organization_id, user_id, status FROM org_memberships WHERE organization_id = ? AND user_id = ? LIMIT 1 FOR SHARE',
-    [organizationId, targetUserId],
-  );
-  const membership = membershipRows?.[0] ?? null;
+  const membership = await repository.findOrgMembershipForEligibilityForShare(tx, {
+    organizationId,
+    userId: targetUserId,
+  });
   if (!membership || membership.status !== 'active') {
     fail(
       422,
@@ -420,11 +413,7 @@ async function assertEligibleTargetUserAndRole({
     );
   }
 
-  const [userRows] = await tx.execute(
-    'SELECT id, status, email_verified_at FROM users WHERE id = ? LIMIT 1 FOR SHARE',
-    [targetUserId],
-  );
-  const targetUser = userRows?.[0] ?? null;
+  const targetUser = await repository.findUserForEligibilityForShare(tx, targetUserId);
   if (!targetUser) {
     fail(404, 'RESOURCE_NOT_FOUND', 'Target user not found', undefined, AppError);
   }
@@ -447,11 +436,11 @@ async function assertEligibleTargetUserAndRole({
     );
   }
 
-  const [roleRows] = await tx.execute(
-    "SELECT role_code FROM membership_roles WHERE org_membership_id = ? AND role_code = ? AND status = 'active' LIMIT 1 FOR SHARE",
-    [membership.id, requiredRoleCode],
-  );
-  if (!roleRows?.[0]) {
+  const roleRow = await repository.findActiveMembershipRoleForShare(tx, {
+    membershipId: membership.id,
+    roleCode: requiredRoleCode,
+  });
+  if (!roleRow) {
     fail(
       403,
       'FORBIDDEN',
@@ -481,16 +470,11 @@ async function assertEligibleTargetUserAndRole({
  * - re-adding a previously revoked cohort membership returns 409 DUPLICATE_RESOURCE
  *   (no reactivation via Add in V1; revoked membership history is preserved)
  */
-const UNIT_LIST = Object.freeze({ search: ['code', 'name'], sorts: { name: 'name', code: 'code', createdAt: 'created_at' }, defaultSort: 'createdAt', tiebreak: 'id' });
-const PROGRAM_LIST = Object.freeze({ search: ['code', 'name'], sorts: { name: 'name', code: 'code', createdAt: 'created_at' }, defaultSort: 'createdAt', tiebreak: 'id' });
-const COHORT_LIST = Object.freeze({ search: ['code', 'name', 'term_label'], sorts: { name: 'name', code: 'code', createdAt: 'created_at' }, defaultSort: 'createdAt', tiebreak: 'id' });
-const MEMBER_LIST = Object.freeze({ sorts: { createdAt: 'created_at', status: 'status' }, defaultSort: 'createdAt', tiebreak: 'id' });
-const INSTRUCTOR_LIST = Object.freeze({ sorts: { createdAt: 'created_at', status: 'status' }, defaultSort: 'createdAt', tiebreak: 'id' });
-
 export function createEducationHierarchyService({
   dbGateway = null,
   runInTransaction = null,
   auditWriter = null,
+  repository = educationRepository,
   AppError = EducationError,
 } = {}) {
   const withTx = createTransactionRunner({ dbGateway, runInTransaction });
@@ -510,24 +494,16 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: false,
+          repository,
           AppError,
         });
 
-        const conditions = ['organization_id = ?'];
-        const params = [auth.organizationId];
-        if (statusFilter) {
-          conditions.push('status = ?');
-          params.push(statusFilter);
-        }
-
-        const sql = `SELECT id, organization_id, code, name, status, created_at, updated_at
-           FROM education_units
-           WHERE ${conditions.join(' AND ')}`;
-        const list = parseListQuery(query, UNIT_LIST);
-        const listed = list ? await runListQuery(tx, sql, params, list) : null;
-        const rows = listed ? listed.rows : (await tx.execute(`${sql}
-           ORDER BY id ASC`, params))[0];
-        return Object.freeze(withPagination((rows ?? []).map(toUnitDto), listed?.pagination));
+        const { rows, pagination } = await repository.listUnits(tx, {
+          organizationId: auth.organizationId,
+          statusFilter,
+          query,
+        });
+        return Object.freeze(withPagination(rows.map(toUnitDto), pagination));
       });
     },
 
@@ -548,32 +524,31 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        const [existing] = await tx.execute(
-          'SELECT id FROM education_units WHERE organization_id = ? AND code = ? LIMIT 1 FOR SHARE',
-          [auth.organizationId, code],
-        );
-        if (existing?.[0]) {
+        const existing = await repository.findUnitByCodeForShare(tx, {
+          organizationId: auth.organizationId,
+          code,
+        });
+        if (existing) {
           throwDuplicateResource('Education unit code already exists in this organization', AppError);
         }
 
-        let insertResult;
+        let unitId;
         try {
-          [insertResult] = await tx.execute(
-            `INSERT INTO education_units (organization_id, code, name, status, created_at, updated_at)
-             VALUES (?, ?, ?, 'active', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-            [auth.organizationId, code, name],
-          );
+          unitId = await repository.insertUnit(tx, {
+            organizationId: auth.organizationId,
+            code,
+            name,
+          });
         } catch (err) {
           if (isDuplicateEntryError(err)) {
             throwDuplicateResource('Education unit code already exists in this organization', AppError);
           }
           throw err;
         }
-
-        const unitId = insertResult?.insertId !== undefined ? String(insertResult.insertId) : null;
         if (!unitId) {
           fail(500, 'INTERNAL_ERROR', 'Failed to obtain created education unit identifier', undefined, AppError);
         }
@@ -620,17 +595,14 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        const [rows] = await tx.execute(
-          `SELECT id, organization_id, code, name, status, created_at, updated_at
-           FROM education_units
-           WHERE id = ? AND organization_id = ?
-           LIMIT 1 FOR UPDATE`,
-          [id, auth.organizationId],
-        );
-        const current = rows?.[0] ?? null;
+        const current = await repository.findUnitForUpdate(tx, {
+          id,
+          organizationId: auth.organizationId,
+        });
         if (!current) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Education unit not found', undefined, AppError);
         }
@@ -642,22 +614,23 @@ export function createEducationHierarchyService({
         const name = nextNameInput !== undefined ? nextNameInput : current.name;
 
         if (code !== current.code) {
-          const [dupRows] = await tx.execute(
-            'SELECT id FROM education_units WHERE organization_id = ? AND code = ? AND id <> ? LIMIT 1 FOR SHARE',
-            [auth.organizationId, code, id],
-          );
-          if (dupRows?.[0]) {
+          const dup = await repository.findUnitByCodeExcludingIdForShare(tx, {
+            organizationId: auth.organizationId,
+            code,
+            excludeId: id,
+          });
+          if (dup) {
             throwDuplicateResource('Education unit code already exists in this organization', AppError);
           }
         }
 
         try {
-          await tx.execute(
-            `UPDATE education_units
-             SET code = ?, name = ?, updated_at = UTC_TIMESTAMP(3)
-             WHERE id = ? AND organization_id = ?`,
-            [code, name, id, auth.organizationId],
-          );
+          await repository.updateUnit(tx, {
+            id,
+            organizationId: auth.organizationId,
+            code,
+            name,
+          });
         } catch (err) {
           if (isDuplicateEntryError(err)) {
             throwDuplicateResource('Education unit code already exists in this organization', AppError);
@@ -698,17 +671,14 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        const [rows] = await tx.execute(
-          `SELECT id, organization_id, code, name, status, created_at, updated_at
-           FROM education_units
-           WHERE id = ? AND organization_id = ?
-           LIMIT 1 FOR UPDATE`,
-          [id, auth.organizationId],
-        );
-        const current = rows?.[0] ?? null;
+        const current = await repository.findUnitForUpdate(tx, {
+          id,
+          organizationId: auth.organizationId,
+        });
         if (!current) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Education unit not found', undefined, AppError);
         }
@@ -716,12 +686,7 @@ export function createEducationHierarchyService({
           fail(409, 'INVALID_STATE_TRANSITION', 'Education unit is already archived', undefined, AppError);
         }
 
-        await tx.execute(
-          `UPDATE education_units
-           SET status = 'archived', updated_at = UTC_TIMESTAMP(3)
-           WHERE id = ? AND organization_id = ?`,
-          [id, auth.organizationId],
-        );
+        await repository.archiveUnit(tx, { id, organizationId: auth.organizationId });
 
         await assertFailClosedAudit({
           auditWriter,
@@ -760,28 +725,17 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: false,
+          repository,
           AppError,
         });
 
-        const conditions = ['organization_id = ?'];
-        const params = [auth.organizationId];
-        if (statusFilter) {
-          conditions.push('status = ?');
-          params.push(statusFilter);
-        }
-        if (unitFilter) {
-          conditions.push('education_unit_id = ?');
-          params.push(unitFilter);
-        }
-
-        const sql = `SELECT id, organization_id, education_unit_id, code, name, status, created_at, updated_at
-           FROM programs
-           WHERE ${conditions.join(' AND ')}`;
-        const list = parseListQuery(query, PROGRAM_LIST);
-        const listed = list ? await runListQuery(tx, sql, params, list) : null;
-        const rows = listed ? listed.rows : (await tx.execute(`${sql}
-           ORDER BY id ASC`, params))[0];
-        return Object.freeze(withPagination((rows ?? []).map(toProgramDto), listed?.pagination));
+        const { rows, pagination } = await repository.listPrograms(tx, {
+          organizationId: auth.organizationId,
+          statusFilter,
+          unitFilter,
+          query,
+        });
+        return Object.freeze(withPagination(rows.map(toProgramDto), pagination));
       });
     },
 
@@ -803,34 +757,34 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        await assertActiveUnitInOrg({ tx, organizationId: auth.organizationId, educationUnitId, AppError });
+        await assertActiveUnitInOrg({ tx, organizationId: auth.organizationId, educationUnitId, repository, AppError });
 
-        const [existing] = await tx.execute(
-          'SELECT id FROM programs WHERE organization_id = ? AND code = ? LIMIT 1 FOR SHARE',
-          [auth.organizationId, code],
-        );
-        if (existing?.[0]) {
+        const existing = await repository.findProgramByCodeForShare(tx, {
+          organizationId: auth.organizationId,
+          code,
+        });
+        if (existing) {
           throwDuplicateResource('Program code already exists in this organization', AppError);
         }
 
-        let insertResult;
+        let programId;
         try {
-          [insertResult] = await tx.execute(
-            `INSERT INTO programs (organization_id, education_unit_id, code, name, status, created_at, updated_at)
-             VALUES (?, ?, ?, ?, 'active', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-            [auth.organizationId, educationUnitId, code, name],
-          );
+          programId = await repository.insertProgram(tx, {
+            organizationId: auth.organizationId,
+            educationUnitId,
+            code,
+            name,
+          });
         } catch (err) {
           if (isDuplicateEntryError(err)) {
             throwDuplicateResource('Program code already exists in this organization', AppError);
           }
           throw err;
         }
-
-        const programId = insertResult?.insertId !== undefined ? String(insertResult.insertId) : null;
         if (!programId) {
           fail(500, 'INTERNAL_ERROR', 'Failed to obtain created program identifier', undefined, AppError);
         }
@@ -881,17 +835,14 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        const [rows] = await tx.execute(
-          `SELECT id, organization_id, education_unit_id, code, name, status, created_at, updated_at
-           FROM programs
-           WHERE id = ? AND organization_id = ?
-           LIMIT 1 FOR UPDATE`,
-          [id, auth.organizationId],
-        );
-        const current = rows?.[0] ?? null;
+        const current = await repository.findProgramForUpdate(tx, {
+          id,
+          organizationId: auth.organizationId,
+        });
         if (!current) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Program not found', undefined, AppError);
         }
@@ -906,29 +857,37 @@ export function createEducationHierarchyService({
             : String(current.education_unit_id));
 
         if (nextUnitInput !== undefined && nextUnitInput !== null) {
-          await assertActiveUnitInOrg({ tx, organizationId: auth.organizationId, educationUnitId: nextUnitInput, AppError });
+          await assertActiveUnitInOrg({
+            tx,
+            organizationId: auth.organizationId,
+            educationUnitId: nextUnitInput,
+            repository,
+            AppError,
+          });
         }
 
         const code = nextCodeInput !== undefined ? nextCodeInput : current.code;
         const name = nextNameInput !== undefined ? nextNameInput : current.name;
 
         if (code !== current.code) {
-          const [dupRows] = await tx.execute(
-            'SELECT id FROM programs WHERE organization_id = ? AND code = ? AND id <> ? LIMIT 1 FOR SHARE',
-            [auth.organizationId, code, id],
-          );
-          if (dupRows?.[0]) {
+          const dup = await repository.findProgramByCodeExcludingIdForShare(tx, {
+            organizationId: auth.organizationId,
+            code,
+            excludeId: id,
+          });
+          if (dup) {
             throwDuplicateResource('Program code already exists in this organization', AppError);
           }
         }
 
         try {
-          await tx.execute(
-            `UPDATE programs
-             SET education_unit_id = ?, code = ?, name = ?, updated_at = UTC_TIMESTAMP(3)
-             WHERE id = ? AND organization_id = ?`,
-            [educationUnitId, code, name, id, auth.organizationId],
-          );
+          await repository.updateProgram(tx, {
+            id,
+            organizationId: auth.organizationId,
+            educationUnitId,
+            code,
+            name,
+          });
         } catch (err) {
           if (isDuplicateEntryError(err)) {
             throwDuplicateResource('Program code already exists in this organization', AppError);
@@ -970,17 +929,14 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        const [rows] = await tx.execute(
-          `SELECT id, organization_id, education_unit_id, code, name, status, created_at, updated_at
-           FROM programs
-           WHERE id = ? AND organization_id = ?
-           LIMIT 1 FOR UPDATE`,
-          [id, auth.organizationId],
-        );
-        const current = rows?.[0] ?? null;
+        const current = await repository.findProgramForUpdate(tx, {
+          id,
+          organizationId: auth.organizationId,
+        });
         if (!current) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Program not found', undefined, AppError);
         }
@@ -988,12 +944,7 @@ export function createEducationHierarchyService({
           fail(409, 'INVALID_STATE_TRANSITION', 'Program is already archived', undefined, AppError);
         }
 
-        await tx.execute(
-          `UPDATE programs
-           SET status = 'archived', updated_at = UTC_TIMESTAMP(3)
-           WHERE id = ? AND organization_id = ?`,
-          [id, auth.organizationId],
-        );
+        await repository.archiveProgram(tx, { id, organizationId: auth.organizationId });
 
         await assertFailClosedAudit({
           auditWriter,
@@ -1035,29 +986,17 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: false,
+          repository,
           AppError,
         });
 
-        const conditions = ['organization_id = ?'];
-        const params = [auth.organizationId];
-        if (statusFilter) {
-          conditions.push('status = ?');
-          params.push(statusFilter);
-        }
-        if (programFilter) {
-          conditions.push('program_id = ?');
-          params.push(programFilter);
-        }
-
-        const sql = `SELECT id, organization_id, program_id, code, name, term_label,
-                  start_date, end_date, similarity_pool_key, status, created_at, updated_at
-           FROM cohorts
-           WHERE ${conditions.join(' AND ')}`;
-        const list = parseListQuery(query, COHORT_LIST);
-        const listed = list ? await runListQuery(tx, sql, params, list) : null;
-        const rows = listed ? listed.rows : (await tx.execute(`${sql}
-           ORDER BY id ASC`, params))[0];
-        return Object.freeze(withPagination((rows ?? []).map(toCohortDto), listed?.pagination));
+        const { rows, pagination } = await repository.listCohorts(tx, {
+          organizationId: auth.organizationId,
+          statusFilter,
+          programFilter,
+          query,
+        });
+        return Object.freeze(withPagination(rows.map(toCohortDto), pagination));
       });
     },
 
@@ -1096,37 +1035,39 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        await assertActiveProgramInOrg({ tx, organizationId: auth.organizationId, programId, AppError });
+        await assertActiveProgramInOrg({ tx, organizationId: auth.organizationId, programId, repository, AppError });
 
-        const [existing] = await tx.execute(
-          'SELECT id FROM cohorts WHERE organization_id = ? AND code = ? LIMIT 1 FOR SHARE',
-          [auth.organizationId, code],
-        );
-        if (existing?.[0]) {
+        const existing = await repository.findCohortByCodeForShare(tx, {
+          organizationId: auth.organizationId,
+          code,
+        });
+        if (existing) {
           throwDuplicateResource('Cohort code already exists in this organization', AppError);
         }
 
-        let insertResult;
+        let cohortId;
         try {
-          [insertResult] = await tx.execute(
-            `INSERT INTO cohorts (
-               organization_id, program_id, code, name, term_label,
-               start_date, end_date, similarity_pool_key, status,
-               created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-            [auth.organizationId, programId, code, name, termLabel, startDate, endDate, similarityPoolKey, status],
-          );
+          cohortId = await repository.insertCohort(tx, {
+            organizationId: auth.organizationId,
+            programId,
+            code,
+            name,
+            termLabel,
+            startDate,
+            endDate,
+            similarityPoolKey,
+            status,
+          });
         } catch (err) {
           if (isDuplicateEntryError(err)) {
             throwDuplicateResource('Cohort code already exists in this organization', AppError);
           }
           throw err;
         }
-
-        const cohortId = insertResult?.insertId !== undefined ? String(insertResult.insertId) : null;
         if (!cohortId) {
           fail(500, 'INTERNAL_ERROR', 'Failed to obtain created cohort identifier', undefined, AppError);
         }
@@ -1200,18 +1141,14 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        const [rows] = await tx.execute(
-          `SELECT id, organization_id, program_id, code, name, term_label,
-                  start_date, end_date, similarity_pool_key, status, created_at, updated_at
-           FROM cohorts
-           WHERE id = ? AND organization_id = ?
-           LIMIT 1 FOR UPDATE`,
-          [id, auth.organizationId],
-        );
-        const current = rows?.[0] ?? null;
+        const current = await repository.findCohortForUpdate(tx, {
+          id,
+          organizationId: auth.organizationId,
+        });
         if (!current) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Cohort not found', undefined, AppError);
         }
@@ -1223,7 +1160,13 @@ export function createEducationHierarchyService({
           ? nextProgramInput
           : (current.program_id === null || current.program_id === undefined ? null : String(current.program_id));
         if (nextProgramInput !== undefined && nextProgramInput !== null) {
-          await assertActiveProgramInOrg({ tx, organizationId: auth.organizationId, programId: nextProgramInput, AppError });
+          await assertActiveProgramInOrg({
+            tx,
+            organizationId: auth.organizationId,
+            programId: nextProgramInput,
+            repository,
+            AppError,
+          });
         }
 
         const startDate = nextStartDateInput !== undefined ? nextStartDateInput : normalizeDbDateValue(current.start_date);
@@ -1237,24 +1180,29 @@ export function createEducationHierarchyService({
         const status = nextStatusInput !== undefined ? nextStatusInput : current.status;
 
         if (code !== current.code) {
-          const [dupRows] = await tx.execute(
-            'SELECT id FROM cohorts WHERE organization_id = ? AND code = ? AND id <> ? LIMIT 1 FOR SHARE',
-            [auth.organizationId, code, id],
-          );
-          if (dupRows?.[0]) {
+          const dup = await repository.findCohortByCodeExcludingIdForShare(tx, {
+            organizationId: auth.organizationId,
+            code,
+            excludeId: id,
+          });
+          if (dup) {
             throwDuplicateResource('Cohort code already exists in this organization', AppError);
           }
         }
 
         try {
-          await tx.execute(
-            `UPDATE cohorts
-             SET program_id = ?, code = ?, name = ?, term_label = ?,
-                 start_date = ?, end_date = ?, similarity_pool_key = ?, status = ?,
-                 updated_at = UTC_TIMESTAMP(3)
-             WHERE id = ? AND organization_id = ?`,
-            [programId, code, name, termLabel, startDate, endDate, similarityPoolKey, status, id, auth.organizationId],
-          );
+          await repository.updateCohort(tx, {
+            id,
+            organizationId: auth.organizationId,
+            programId,
+            code,
+            name,
+            termLabel,
+            startDate,
+            endDate,
+            similarityPoolKey,
+            status,
+          });
         } catch (err) {
           if (isDuplicateEntryError(err)) {
             throwDuplicateResource('Cohort code already exists in this organization', AppError);
@@ -1304,18 +1252,14 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        const [rows] = await tx.execute(
-          `SELECT id, organization_id, program_id, code, name, term_label,
-                  start_date, end_date, similarity_pool_key, status, created_at, updated_at
-           FROM cohorts
-           WHERE id = ? AND organization_id = ?
-           LIMIT 1 FOR UPDATE`,
-          [id, auth.organizationId],
-        );
-        const current = rows?.[0] ?? null;
+        const current = await repository.findCohortForUpdate(tx, {
+          id,
+          organizationId: auth.organizationId,
+        });
         if (!current) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Cohort not found', undefined, AppError);
         }
@@ -1323,12 +1267,7 @@ export function createEducationHierarchyService({
           fail(409, 'INVALID_STATE_TRANSITION', 'Cohort is already archived', undefined, AppError);
         }
 
-        await tx.execute(
-          `UPDATE cohorts
-           SET status = 'archived', updated_at = UTC_TIMESTAMP(3)
-           WHERE id = ? AND organization_id = ?`,
-          [id, auth.organizationId],
-        );
+        await repository.archiveCohort(tx, { id, organizationId: auth.organizationId });
 
         await assertFailClosedAudit({
           auditWriter,
@@ -1372,33 +1311,24 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: false,
+          repository,
           AppError,
         });
 
-        const [cohortRows] = await tx.execute(
-          'SELECT id FROM cohorts WHERE id = ? AND organization_id = ? LIMIT 1 FOR SHARE',
-          [normalizedCohortId, auth.organizationId],
-        );
-        if (!cohortRows?.[0]) {
+        const cohort = await repository.findCohortIdForShare(tx, {
+          cohortId: normalizedCohortId,
+          organizationId: auth.organizationId,
+        });
+        if (!cohort) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Cohort not found', undefined, AppError);
         }
 
-        const conditions = ['cm.cohort_id = ?'];
-        const params = [normalizedCohortId];
-        if (statusFilter) {
-          conditions.push('cm.status = ?');
-          params.push(statusFilter);
-        }
-
-        const sql = `SELECT cm.id, cm.cohort_id, cm.org_membership_id, cm.user_id, cm.status,
-                  cm.enrolled_at, cm.revoked_at, cm.created_at, cm.updated_at, u.display_name
-           FROM cohort_memberships cm JOIN users u ON u.id = cm.user_id
-           WHERE ${conditions.join(' AND ')}`;
-        const list = parseListQuery(query, MEMBER_LIST);
-        const listed = list ? await runListQuery(tx, sql, params, list) : null;
-        const rows = listed ? listed.rows : (await tx.execute(`${sql}
-           ORDER BY cm.id ASC`, params))[0];
-        return Object.freeze(withPagination((rows ?? []).map(toCohortMemberDto), listed?.pagination));
+        const { rows, pagination } = await repository.listCohortMembers(tx, {
+          cohortId: normalizedCohortId,
+          statusFilter,
+          query,
+        });
+        return Object.freeze(withPagination(rows.map(toCohortMemberDto), pagination));
       });
     },
 
@@ -1414,14 +1344,14 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        const [cohortRows] = await tx.execute(
-          'SELECT id, organization_id, status FROM cohorts WHERE id = ? AND organization_id = ? LIMIT 1 FOR UPDATE',
-          [normalizedCohortId, auth.organizationId],
-        );
-        const cohort = cohortRows?.[0] ?? null;
+        const cohort = await repository.findCohortStatusForUpdate(tx, {
+          id: normalizedCohortId,
+          organizationId: auth.organizationId,
+        });
         if (!cohort) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Cohort not found', undefined, AppError);
         }
@@ -1432,36 +1362,33 @@ export function createEducationHierarchyService({
         const eligible = await assertEligibleTargetUserAndRole({
           tx,
           organizationId: auth.organizationId,
-          targetUserId: await resolveTargetUserId(tx, auth.organizationId, target, AppError),
+          targetUserId: await resolveTargetUserId(tx, auth.organizationId, target, repository, AppError),
           requiredRoleCode: 'learner',
+          repository,
           AppError,
         });
 
-        const [existing] = await tx.execute(
-          'SELECT id, status FROM cohort_memberships WHERE cohort_id = ? AND user_id = ? LIMIT 1 FOR UPDATE',
-          [normalizedCohortId, eligible.userId],
-        );
-        if (existing?.[0]) {
+        const existing = await repository.findCohortMemberByUserForUpdate(tx, {
+          cohortId: normalizedCohortId,
+          userId: eligible.userId,
+        });
+        if (existing) {
           throwDuplicateResource('Cohort membership already exists for this learner', AppError);
         }
 
-        let insertResult;
+        let membershipId;
         try {
-          [insertResult] = await tx.execute(
-            `INSERT INTO cohort_memberships (
-               cohort_id, org_membership_id, user_id, status,
-               enrolled_at, revoked_at, created_at, updated_at
-             ) VALUES (?, ?, ?, 'active', UTC_TIMESTAMP(3), NULL, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-            [normalizedCohortId, eligible.orgMembershipId, eligible.userId],
-          );
+          membershipId = await repository.insertCohortMember(tx, {
+            cohortId: normalizedCohortId,
+            orgMembershipId: eligible.orgMembershipId,
+            userId: eligible.userId,
+          });
         } catch (err) {
           if (isDuplicateEntryError(err)) {
             throwDuplicateResource('Cohort membership already exists for this learner', AppError);
           }
           throw err;
         }
-
-        const membershipId = insertResult?.insertId !== undefined ? String(insertResult.insertId) : null;
         if (!membershipId) {
           fail(500, 'INTERNAL_ERROR', 'Failed to obtain created cohort membership identifier', undefined, AppError);
         }
@@ -1501,26 +1428,22 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        const [cohortRows] = await tx.execute(
-          'SELECT id FROM cohorts WHERE id = ? AND organization_id = ? LIMIT 1 FOR SHARE',
-          [normalizedCohortId, auth.organizationId],
-        );
-        if (!cohortRows?.[0]) {
+        const cohort = await repository.findCohortIdForShare(tx, {
+          cohortId: normalizedCohortId,
+          organizationId: auth.organizationId,
+        });
+        if (!cohort) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Cohort not found', undefined, AppError);
         }
 
-        const [rows] = await tx.execute(
-          `SELECT id, cohort_id, org_membership_id, user_id, status,
-                  enrolled_at, revoked_at, created_at, updated_at
-           FROM cohort_memberships
-           WHERE id = ? AND cohort_id = ?
-           LIMIT 1 FOR UPDATE`,
-          [normalizedMembershipId, normalizedCohortId],
-        );
-        const current = rows?.[0] ?? null;
+        const current = await repository.findCohortMemberForUpdate(tx, {
+          id: normalizedMembershipId,
+          cohortId: normalizedCohortId,
+        });
         if (!current) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Cohort membership not found', undefined, AppError);
         }
@@ -1528,12 +1451,10 @@ export function createEducationHierarchyService({
           fail(409, 'INVALID_STATE_TRANSITION', 'Cohort membership is already revoked', undefined, AppError);
         }
 
-        await tx.execute(
-          `UPDATE cohort_memberships
-           SET status = 'revoked', revoked_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3)
-           WHERE id = ? AND cohort_id = ?`,
-          [normalizedMembershipId, normalizedCohortId],
-        );
+        await repository.revokeCohortMember(tx, {
+          id: normalizedMembershipId,
+          cohortId: normalizedCohortId,
+        });
 
         await assertFailClosedAudit({
           auditWriter,
@@ -1579,37 +1500,26 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: false,
+          repository,
           AppError,
         });
 
-        const [cohortRows] = await tx.execute(
-          'SELECT id FROM cohorts WHERE id = ? AND organization_id = ? LIMIT 1 FOR SHARE',
-          [normalizedCohortId, auth.organizationId],
-        );
-        if (!cohortRows?.[0]) {
+        const cohort = await repository.findCohortIdForShare(tx, {
+          cohortId: normalizedCohortId,
+          organizationId: auth.organizationId,
+        });
+        if (!cohort) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Cohort not found', undefined, AppError);
         }
 
-        const conditions = ['ia.cohort_id = ?', 'ia.organization_id = ?'];
-        const params = [normalizedCohortId, auth.organizationId];
-        if (statusFilter) {
-          conditions.push('ia.status = ?');
-          params.push(statusFilter);
-        }
-        if (roleScopeFilter) {
-          conditions.push('ia.role_scope = ?');
-          params.push(roleScopeFilter);
-        }
-
-        const sql = `SELECT ia.id, ia.cohort_id, ia.org_membership_id, ia.user_id, ia.organization_id,
-                  ia.role_scope, ia.status, ia.assigned_at, ia.revoked_at, ia.created_at, ia.updated_at, u.display_name
-           FROM instructor_assignments ia JOIN users u ON u.id = ia.user_id
-           WHERE ${conditions.join(' AND ')}`;
-        const list = parseListQuery(query, INSTRUCTOR_LIST);
-        const listed = list ? await runListQuery(tx, sql, params, list) : null;
-        const rows = listed ? listed.rows : (await tx.execute(`${sql}
-           ORDER BY ia.id ASC`, params))[0];
-        return Object.freeze(withPagination((rows ?? []).map(toInstructorAssignmentDto), listed?.pagination));
+        const { rows, pagination } = await repository.listCohortInstructors(tx, {
+          cohortId: normalizedCohortId,
+          organizationId: auth.organizationId,
+          statusFilter,
+          roleScopeFilter,
+          query,
+        });
+        return Object.freeze(withPagination(rows.map(toInstructorAssignmentDto), pagination));
       });
     },
 
@@ -1626,14 +1536,14 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        const [cohortRows] = await tx.execute(
-          'SELECT id, organization_id, status FROM cohorts WHERE id = ? AND organization_id = ? LIMIT 1 FOR UPDATE',
-          [normalizedCohortId, auth.organizationId],
-        );
-        const cohort = cohortRows?.[0] ?? null;
+        const cohort = await repository.findCohortStatusForUpdate(tx, {
+          id: normalizedCohortId,
+          organizationId: auth.organizationId,
+        });
         if (!cohort) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Cohort not found', undefined, AppError);
         }
@@ -1644,36 +1554,36 @@ export function createEducationHierarchyService({
         const eligible = await assertEligibleTargetUserAndRole({
           tx,
           organizationId: auth.organizationId,
-          targetUserId: await resolveTargetUserId(tx, auth.organizationId, target, AppError),
+          targetUserId: await resolveTargetUserId(tx, auth.organizationId, target, repository, AppError),
           requiredRoleCode: roleScope,
+          repository,
           AppError,
         });
 
-        const [existing] = await tx.execute(
-          'SELECT id, status FROM instructor_assignments WHERE cohort_id = ? AND user_id = ? AND role_scope = ? LIMIT 1 FOR UPDATE',
-          [normalizedCohortId, eligible.userId, roleScope],
-        );
-        if (existing?.[0]) {
+        const existing = await repository.findInstructorAssignmentByKeyForUpdate(tx, {
+          cohortId: normalizedCohortId,
+          userId: eligible.userId,
+          roleScope,
+        });
+        if (existing) {
           throwDuplicateResource('Instructor assignment already exists for this user, cohort, and role scope', AppError);
         }
 
-        let insertResult;
+        let assignmentId;
         try {
-          [insertResult] = await tx.execute(
-            `INSERT INTO instructor_assignments (
-               cohort_id, org_membership_id, user_id, organization_id, role_scope,
-               status, assigned_at, revoked_at, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, 'active', UTC_TIMESTAMP(3), NULL, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-            [normalizedCohortId, eligible.orgMembershipId, eligible.userId, auth.organizationId, roleScope],
-          );
+          assignmentId = await repository.insertInstructorAssignment(tx, {
+            cohortId: normalizedCohortId,
+            orgMembershipId: eligible.orgMembershipId,
+            userId: eligible.userId,
+            organizationId: auth.organizationId,
+            roleScope,
+          });
         } catch (err) {
           if (isDuplicateEntryError(err)) {
             throwDuplicateResource('Instructor assignment already exists for this user, cohort, and role scope', AppError);
           }
           throw err;
         }
-
-        const assignmentId = insertResult?.insertId !== undefined ? String(insertResult.insertId) : null;
         if (!assignmentId) {
           fail(500, 'INTERNAL_ERROR', 'Failed to obtain created instructor assignment identifier', undefined, AppError);
         }
@@ -1715,26 +1625,23 @@ export function createEducationHierarchyService({
           organizationId,
           allowedRoles: ORG_ADMIN_ONLY_ROLES,
           isMutation: true,
+          repository,
           AppError,
         });
 
-        const [cohortRows] = await tx.execute(
-          'SELECT id FROM cohorts WHERE id = ? AND organization_id = ? LIMIT 1 FOR SHARE',
-          [normalizedCohortId, auth.organizationId],
-        );
-        if (!cohortRows?.[0]) {
+        const cohort = await repository.findCohortIdForShare(tx, {
+          cohortId: normalizedCohortId,
+          organizationId: auth.organizationId,
+        });
+        if (!cohort) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Cohort not found', undefined, AppError);
         }
 
-        const [rows] = await tx.execute(
-          `SELECT id, cohort_id, org_membership_id, user_id, organization_id,
-                  role_scope, status, assigned_at, revoked_at, created_at, updated_at
-           FROM instructor_assignments
-           WHERE id = ? AND cohort_id = ? AND organization_id = ?
-           LIMIT 1 FOR UPDATE`,
-          [normalizedAssignmentId, normalizedCohortId, auth.organizationId],
-        );
-        const current = rows?.[0] ?? null;
+        const current = await repository.findInstructorAssignmentForUpdate(tx, {
+          id: normalizedAssignmentId,
+          cohortId: normalizedCohortId,
+          organizationId: auth.organizationId,
+        });
         if (!current) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Instructor assignment not found', undefined, AppError);
         }
@@ -1742,12 +1649,11 @@ export function createEducationHierarchyService({
           fail(409, 'INVALID_STATE_TRANSITION', 'Instructor assignment is already revoked', undefined, AppError);
         }
 
-        await tx.execute(
-          `UPDATE instructor_assignments
-           SET status = 'revoked', revoked_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3)
-           WHERE id = ? AND cohort_id = ? AND organization_id = ?`,
-          [normalizedAssignmentId, normalizedCohortId, auth.organizationId],
-        );
+        await repository.revokeInstructorAssignment(tx, {
+          id: normalizedAssignmentId,
+          cohortId: normalizedCohortId,
+          organizationId: auth.organizationId,
+        });
 
         await assertFailClosedAudit({
           auditWriter,

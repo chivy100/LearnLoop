@@ -3,7 +3,7 @@ import { stdin as processStdin, stdout as processStdout, stderr as processStderr
 import { pathToFileURL } from 'node:url';
 import { parseEnv } from '../config/env.js';
 import { createDbGateway } from '../db/gateway.js';
-import { AppError } from '../http/error-envelope.js';
+import { AppError } from '../shared/errors/app-error.js';
 import { createAuditWriter } from '../modules/trust-governance/audit-writer.js';
 import { completeIfApproved, lockRequest, requestState } from '../modules/trust-governance/platform-governance.service.js';
 

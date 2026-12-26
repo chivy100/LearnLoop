@@ -1,4 +1,5 @@
 import { EducationError, fail } from './education-errors.js';
+import { educationRepository } from './education.repository.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const POSITIVE_INT_STRING = /^[1-9]\d*$/;
@@ -95,22 +96,16 @@ export function createTransactionRunner({ dbGateway = null, runInTransaction = n
   throw new Error('Education service requires dbGateway.withTransaction or runInTransaction');
 }
 
-function resolveOrgLookup(organizationRef, ErrorClass) {
+async function lookupOrganizationInTx({ tx, organizationRef, repository, ErrorClass }) {
   if (typeof organizationRef === 'string' && UUID_PATTERN.test(organizationRef.trim())) {
-    return {
-      sql: 'SELECT id, public_id, status FROM organizations WHERE public_id = ? LIMIT 1 FOR SHARE',
-      param: organizationRef.trim(),
-    };
+    return repository.findOrganizationByPublicIdForShare(tx, organizationRef.trim());
   }
   if (
     (typeof organizationRef === 'bigint' && organizationRef > 0n)
     || (typeof organizationRef === 'number' && Number.isSafeInteger(organizationRef) && organizationRef > 0)
     || (typeof organizationRef === 'string' && POSITIVE_INT_STRING.test(organizationRef.trim()))
   ) {
-    return {
-      sql: 'SELECT id, public_id, status FROM organizations WHERE id = ? LIMIT 1 FOR SHARE',
-      param: String(organizationRef).trim(),
-    };
+    return repository.findOrganizationByIdForShare(tx, String(organizationRef).trim());
   }
   fail(404, 'RESOURCE_NOT_FOUND', 'Organization resource not found', undefined, ErrorClass);
 }
@@ -120,6 +115,7 @@ export async function assertInstructorCohortAssignmentsInTx({
   organizationId,
   actorUserId,
   cohortIds,
+  repository = educationRepository,
   AppError = EducationError,
 } = {}) {
   const uniqueCohortIds = Array.from(
@@ -127,15 +123,12 @@ export async function assertInstructorCohortAssignmentsInTx({
   );
   if (uniqueCohortIds.length === 0) return;
 
-  const placeholders = uniqueCohortIds.map(() => '?').join(', ');
-  const [assignRows] = await tx.execute(
-    `SELECT cohort_id FROM instructor_assignments
-     WHERE organization_id = ? AND user_id = ? AND role_scope = 'instructor' AND status = 'active'
-       AND cohort_id IN (${placeholders})
-     FOR SHARE`,
-    [organizationId, actorUserId, ...uniqueCohortIds],
-  );
-  const assignedSet = new Set((assignRows ?? []).map((row) => String(row.cohort_id)));
+  const assignRows = await repository.findActiveInstructorAssignmentsForCohortsForShare(tx, {
+    organizationId,
+    actorUserId,
+    cohortIds: uniqueCohortIds,
+  });
+  const assignedSet = new Set(assignRows.map((row) => String(row.cohort_id)));
   for (const cohortId of uniqueCohortIds) {
     if (!assignedSet.has(cohortId)) {
       fail(403, 'FORBIDDEN', 'Instructor is not actively assigned to the requested cohort', undefined, AppError);
@@ -154,22 +147,21 @@ export async function authorizeOrgMemberInTx({
   allowedRoles,
   isMutation = false,
   requiredInstructorCohortIds = null,
+  repository = educationRepository,
   AppError = EducationError,
 } = {}) {
   if (!authContext || !authContext.userId) {
     fail(401, 'UNAUTHORIZED', 'Authentication required', undefined, AppError);
   }
   const actorUserId = normalizePositiveId(authContext.userId, 'userId', AppError);
-  const orgLookup = resolveOrgLookup(organizationId, AppError);
+  const organization = await lookupOrganizationInTx({
+    tx,
+    organizationRef: organizationId,
+    repository,
+    ErrorClass: AppError,
+  });
 
-  const [orgRows] = await tx.execute(orgLookup.sql, [orgLookup.param]);
-  const organization = orgRows?.[0] ?? null;
-
-  const [userRows] = await tx.execute(
-    'SELECT id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? LIMIT 1 FOR SHARE',
-    [actorUserId],
-  );
-  const user = userRows?.[0] ?? null;
+  const user = await repository.findUserForAuthzForShare(tx, actorUserId);
 
   if (!user) {
     fail(401, 'UNAUTHORIZED', 'Authentication required', undefined, AppError);
@@ -199,13 +191,10 @@ export async function authorizeOrgMemberInTx({
     fail(404, 'RESOURCE_NOT_FOUND', 'Organization resource not found', undefined, AppError);
   }
 
-  const [membershipRows] = await tx.execute(
-    `SELECT id, organization_id, user_id, status,
-            CAST(permission_version AS CHAR) AS permission_version
-     FROM org_memberships WHERE organization_id = ? AND user_id = ? LIMIT 1 FOR SHARE`,
-    [organization.id, actorUserId],
-  );
-  const membership = membershipRows?.[0] ?? null;
+  const membership = await repository.findOrgMembershipForAuthzForShare(tx, {
+    organizationId: organization.id,
+    userId: actorUserId,
+  });
 
   // Anti-disclosure: mask non-member cross-org probes as 404 before exposing org lifecycle status.
   if (
@@ -244,11 +233,8 @@ export async function authorizeOrgMemberInTx({
     fail(403, 'ROLE_CONTEXT_STALE', 'Organization permission_version is stale; context refresh required', undefined, AppError);
   }
 
-  const [roleRows] = await tx.execute(
-    "SELECT role_code FROM membership_roles WHERE org_membership_id = ? AND status = 'active' ORDER BY role_code ASC FOR SHARE",
-    [membership.id],
-  );
-  const roles = (roleRows ?? [])
+  const roleRows = await repository.findActiveMembershipRolesForShare(tx, membership.id);
+  const roles = roleRows
     .map((row) => String(row.role_code).toLowerCase())
     .filter((role) => ALL_ORG_ROLES.has(role));
 
@@ -272,6 +258,7 @@ export async function authorizeOrgMemberInTx({
       organizationId: organization.id,
       actorUserId,
       cohortIds: requiredInstructorCohortIds,
+      repository,
       AppError,
     });
   }

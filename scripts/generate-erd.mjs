@@ -1,6 +1,6 @@
 /**
  * Draws docs/erd.png from the live schema (read-only).
- * Usage: node --env-file=backend/.env scripts/generate-erd.mjs
+ * Usage: node --env-file=.env scripts/generate-erd.mjs
  * Run it with a database account that can see every table (the runtime account cannot see the
  * restricted support identity tables): set MYSQL_USER and MYSQL_PASSWORD for that one run.
  */

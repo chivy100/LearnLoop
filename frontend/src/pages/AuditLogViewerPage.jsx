@@ -19,6 +19,9 @@ const ACTION_LABELS = Object.freeze({
   PLATFORM_ORG_ADMIN_ASSIGNED: t('Gán quản trị viên tổ chức'),
   PLATFORM_ORG_DRAFT_CREATED: t('Tạo tổ chức nháp'),
   PLATFORM_ORG_STATUS_CHANGED: t('Đổi trạng thái tổ chức'),
+  CLI_PLATFORM_ROLE_OPERATOR_APPROVAL: t('Người vận hành phê duyệt quyền nền tảng'),
+  PLATFORM_ROLE_APPROVAL_RECORDED: t('Ghi nhận một phê duyệt quyền nền tảng'),
+  PLATFORM_ROLE_APPROVER_RECUSED: t('Người duyệt quyền nền tảng xin không tham gia'),
   PLATFORM_ROLE_REQUESTED: t('Đề nghị cấp hoặc thu hồi quyền nền tảng'),
   PLATFORM_ROLE_REQUEST_APPROVED: t('Duyệt đề nghị quyền nền tảng'),
   PLATFORM_ROLE_REQUEST_REJECTED: t('Từ chối đề nghị quyền nền tảng'),
@@ -27,6 +30,7 @@ const ACTION_LABELS = Object.freeze({
   PLATFORM_MODERATOR_GRANTED: t('Cấp quyền điều phối viên nền tảng'),
   PLATFORM_MODERATOR_REVOKED: t('Thu hồi quyền điều phối viên nền tảng'),
   ACCOUNT_STATUS_CHANGED: t('Đổi trạng thái tài khoản'),
+  ACCOUNT_SECURITY_INCIDENT_REVIEWED: t('Xem xét sự cố bảo mật tài khoản'),
   ACCOUNT_DISABLED_PSEUDONYMIZED: t('Đóng và ẩn danh hóa tài khoản'),
   ACCOUNT_OWNER_SELF_CLOSED: t('Chủ tài khoản tự đóng'),
   CLI_ADMIN_BOOTSTRAP: t('Khởi tạo quản trị viên'),
@@ -60,7 +64,9 @@ const OUTCOME_LABELS = Object.freeze({
 
 const TARGET_TYPE_LABELS = Object.freeze({
   user: t('Người dùng'),
+  account_security_incident: t('Sự cố bảo mật tài khoản'),
   organization: t('Tổ chức'),
+  platform_role_request: t('Đề nghị quyền nền tảng'),
   membership: t('Tư cách thành viên'),
   role: t('Vai trò'),
   feedback_case: t('Hồ sơ phản hồi'),

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { canonicalizeMarketImportTarget } from './import-mapping.js';
 import { normalizeMarketSourceId } from './import-source-preflight.js';
 

@@ -9,12 +9,8 @@ import {
   normalizeExpressMatchPath,
 } from './middleware/cookie-csrf.js';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers.js';
-import {
-  jsonParseErrorMapper,
-  notFoundHandler,
-  createGlobalErrorHandler,
-} from './error-envelope.js';
-import { createHealthRouter } from './routes/health.routes.js';
+import { jsonParseErrorMapper, notFoundHandler, createGlobalErrorHandler } from './error-handler.js';
+import { createHealthRouter } from './health.routes.js';
 
 /**
  * Assemble Express v5 foundation app with this middleware chain:

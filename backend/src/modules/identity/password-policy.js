@@ -1,4 +1,4 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 
 export const PASSWORD_POLICY_RULES = Object.freeze({
   minCodePoints: 15,

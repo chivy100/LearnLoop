@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import express from 'express';
-import { createGlobalErrorHandler } from '../../src/http/error-envelope.js';
-import { createOnboardingContextualDismissalRouter } from '../../src/http/routes/onboarding-contextual-dismissal.routes.js';
+import { createGlobalErrorHandler } from '../../src/http/error-handler.js';
+import { createOnboardingContextualDismissalRouter } from '../../src/modules/onboarding/onboarding.routes.js';
 import { createOnboardingService } from '../../src/modules/onboarding/onboarding.service.js';
 
 function makeGateway({ organization = null, membership = null, roles = [] } = {}) {

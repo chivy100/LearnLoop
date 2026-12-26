@@ -2,18 +2,13 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import express from 'express';
-import {
-  AppError,
-  createGlobalErrorHandler,
-  jsonParseErrorMapper,
-  notFoundHandler,
-  sendSuccess,
-} from '../../src/http/error-envelope.js';
+import { AppError } from '../../src/shared/errors/app-error.js';
+import { createGlobalErrorHandler, jsonParseErrorMapper, notFoundHandler, sendSuccess } from '../../src/http/error-handler.js';
 import { createRl4RateLimiters } from '../../src/http/middleware/rate-limiter.js';
 import { createRequestIdMiddleware } from '../../src/http/middleware/request-id.js';
-import { registerEducationRoutes } from '../../src/http/routes/education.route-handlers.js';
-import { createEducationRouter } from '../../src/http/routes/education.routes.js';
-import { createOrgAssignmentRuntime } from '../../src/http/org-assignment-runtime.js';
+import { registerEducationRoutes } from '../../src/modules/education/education.routes.js';
+import { createEducationRouter } from '../../src/modules/education/education.routes.js';
+import { createAppRuntime } from '../../src/runtime/create-app-runtime.js';
 import { generateBase64UrlSigningKey32 } from '../../src/modules/identity/jwt.service.js';
 
 const ORG_PUBLIC_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -283,7 +278,7 @@ test('RL-4 fails closed on BoundedMemoryStore saturation without evicting active
 });
 
 test('createOrgAssignmentRuntime wires hierarchyService + RL-4 and closes cleanly', async () => {
-  const runtime = createOrgAssignmentRuntime({
+  const runtime = createAppRuntime({
     config: {
       APP_ENV: 'test',
       TRUST_PROXY: false,

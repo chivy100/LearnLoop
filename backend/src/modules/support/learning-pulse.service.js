@@ -1,6 +1,7 @@
 import { parseListQuery } from '../../shared/list-query.js';
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
+import { createLearningPulseRepository } from './learning-pulse.repository.js';
 import { parseLearningPulse } from './learning-pulse.schemas.js';
 
 function userSnapshot(row) {
@@ -29,45 +30,6 @@ function orgContext(organization, user, membership, roles, organizationPublicId)
   };
 }
 
-async function loadOrgContext(tx, { userId, organizationPublicId, lock = false }) {
-  const lockClause = lock ? ' FOR SHARE' : '';
-  const [organizations] = await tx.execute(
-    `SELECT id, public_id, status FROM organizations WHERE public_id = ? LIMIT 1${lockClause}`,
-    [organizationPublicId],
-  );
-  const organization = organizations[0] ?? null;
-  const [users] = await tx.execute(
-    `SELECT id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? LIMIT 1${lockClause}`,
-    [userId],
-  );
-  const user = users[0] ?? null;
-  if (!organization) return orgContext(null, user, null, [], organizationPublicId);
-  const [memberships] = await tx.execute(
-    `SELECT id, organization_id, user_id, status, CAST(permission_version AS CHAR) AS permission_version
-     FROM org_memberships WHERE organization_id = ? AND user_id = ? LIMIT 1${lockClause}`,
-    [organization.id, userId],
-  );
-  const membership = memberships[0] ?? null;
-  let roles = [];
-  if (membership) {
-    const [roleRows] = await tx.execute(
-      `SELECT role_code FROM membership_roles
-       WHERE org_membership_id = ? AND status = 'active' ORDER BY role_code ASC${lockClause}`,
-      [membership.id],
-    );
-    roles = roleRows.map((row) => row.role_code);
-  }
-  return orgContext(organization, user, membership, roles, organizationPublicId);
-}
-
-async function loadPersonalContext(tx, userId, lock = false) {
-  const [rows] = await tx.execute(
-    `SELECT id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? LIMIT 1${lock ? ' FOR SHARE' : ''}`,
-    [userId],
-  );
-  return { user: userSnapshot(rows[0] ?? null), orgScope: null };
-}
-
 function requireIdentity(authContext) {
   if (!authContext?.userId) {
     throw new AppError({ statusCode: 401, code: 'UNAUTHORIZED', message: 'Authentication required' });
@@ -76,12 +38,26 @@ function requireIdentity(authContext) {
 
 const PULSE_LIST = Object.freeze({ search: ['progress_note', 'difficult_topic'], sorts: { submittedAt: 'submitted_at', confidence: 'confidence_score' }, defaultSort: 'submittedAt', defaultOrder: 'desc', tiebreak: 'id' });
 
-export function createLearningPulseService({ coordinator, repository } = {}) {
+export function createLearningPulseService({ coordinator, repository = createLearningPulseRepository() } = {}) {
   if (!coordinator || typeof coordinator.runAuthorizedTransaction !== 'function') {
     throw new Error('Learning Pulse requires the shared authorization coordinator');
   }
   if (!repository || typeof repository.create !== 'function' || typeof repository.list !== 'function') {
     throw new Error('Learning Pulse requires a repository');
+  }
+
+  async function loadOrgContext(tx, { userId, organizationPublicId, lock = false }) {
+    const organization = await repository.findOrganizationByPublicId(tx, organizationPublicId, { lock });
+    const user = await repository.findUserById(tx, userId, { lock });
+    if (!organization) return orgContext(null, user, null, [], organizationPublicId);
+    const membership = await repository.findOrgMembership(tx, organization.id, userId, { lock });
+    const roles = membership ? await repository.findActiveOrgRoles(tx, membership.id, { lock }) : [];
+    return orgContext(organization, user, membership, roles, organizationPublicId);
+  }
+
+  async function loadPersonalContext(tx, userId, lock = false) {
+    const user = await repository.findUserById(tx, userId, { lock });
+    return { user: userSnapshot(user), orgScope: null };
   }
 
   async function execute({ authContext, organizationPublicId = null, input, operation, query = undefined }) {

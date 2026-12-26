@@ -1,4 +1,5 @@
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
+import { createCommunityRepository } from './community.repository.js';
 
 export const COMMUNITY_CLOSURE_PARTICIPANT_NAME = 'ep06-community-closure';
 
@@ -128,7 +129,7 @@ function isMemberEligible(member, visibility) {
  * Executes strictly within the caller-owned transaction (`tx`) and preserves community_posts,
  * post_comments, content_reports, and moderation_actions untouched.
  */
-export function createCommunityClosureParticipant({ auditWriter = null } = {}) {
+export function createCommunityClosureParticipant({ auditWriter = null, repository = createCommunityRepository() } = {}) {
   if (auditWriter !== null && (typeof auditWriter !== 'object' || typeof auditWriter.record !== 'function')) {
     throw new TypeError('Community closure participant auditWriter must provide a record() function');
   }
@@ -149,24 +150,7 @@ export function createCommunityClosureParticipant({ auditWriter = null } = {}) {
       const { successorMap } = parsed;
 
       // 1. Lock all pending/active group memberships of the closing user in deterministic sg.id ASC order.
-      const [userMemberships] = await tx.execute(
-        `SELECT gm.id AS membership_id,
-                gm.study_group_id,
-                gm.user_id,
-                gm.role_code,
-                gm.status AS membership_status,
-                sg.public_id AS group_public_id,
-                sg.visibility,
-                sg.organization_id,
-                sg.status AS group_status
-         FROM group_memberships gm
-         JOIN study_groups sg ON sg.id = gm.study_group_id
-         WHERE gm.user_id = ?
-           AND gm.status IN ('pending', 'active')
-         ORDER BY sg.id ASC
-         FOR UPDATE`,
-        [parsed.userId],
-      );
+      const userMemberships = await repository.lockUserMembershipsForClosure(tx, parsed.userId);
 
       const archivedGroups = [];
       const transferredGroups = [];
@@ -182,40 +166,13 @@ export function createCommunityClosureParticipant({ auditWriter = null } = {}) {
           row.group_status === 'active';
 
         if (!isActiveGroupOwner) {
-          await tx.execute(
-            `UPDATE group_memberships
-             SET status = 'removed', role_code = 'member', updated_at = UTC_TIMESTAMP(3)
-             WHERE id = ?`,
-            [row.membership_id],
-          );
+          await repository.removeMembershipOnClosure(tx, row.membership_id);
           removedMemberships.push(groupPublicId);
           continue;
         }
 
         // Lock all active memberships of this group in deterministic gm.user_id ASC order.
-        const [activeMembers] = await tx.execute(
-          `SELECT gm.id AS membership_id,
-                  gm.user_id,
-                  gm.role_code,
-                  gm.status AS membership_status,
-                  u.public_id AS user_public_id,
-                  u.status AS user_status,
-                  u.email_verified_at,
-                  om.status AS org_membership_status,
-                  EXISTS (SELECT 1 FROM membership_roles mr WHERE mr.org_membership_id = om.id AND mr.status = 'active'
-                    AND mr.role_code IN ('learner', 'instructor', 'mentor', 'org_admin')) AS has_internal_org_role,
-                  o.status AS organization_status
-           FROM group_memberships gm
-           JOIN study_groups sg ON sg.id = gm.study_group_id
-           JOIN users u ON u.id = gm.user_id
-           LEFT JOIN org_memberships om ON om.organization_id = sg.organization_id AND om.user_id = gm.user_id
-           LEFT JOIN organizations o ON o.id = sg.organization_id
-           WHERE gm.study_group_id = ?
-             AND gm.status = 'active'
-           ORDER BY gm.user_id ASC
-           FOR UPDATE`,
-          [row.study_group_id],
-        );
+        const activeMembers = await repository.lockActiveGroupMembersForClosure(tx, row.study_group_id);
 
         const hasEligibleCoOwner = activeMembers.some(
           (member) =>
@@ -225,12 +182,7 @@ export function createCommunityClosureParticipant({ auditWriter = null } = {}) {
         );
 
         if (hasEligibleCoOwner) {
-          await tx.execute(
-            `UPDATE group_memberships
-             SET status = 'removed', role_code = 'member', updated_at = UTC_TIMESTAMP(3)
-             WHERE id = ?`,
-            [row.membership_id],
-          );
+          await repository.removeMembershipOnClosure(tx, row.membership_id);
           removedMemberships.push(groupPublicId);
           continue;
         }
@@ -250,18 +202,8 @@ export function createCommunityClosureParticipant({ auditWriter = null } = {}) {
             );
           }
 
-          await tx.execute(
-            `UPDATE study_groups
-             SET status = 'archived', updated_at = UTC_TIMESTAMP(3)
-             WHERE id = ?`,
-            [row.study_group_id],
-          );
-          await tx.execute(
-            `UPDATE group_memberships
-             SET status = 'removed', role_code = 'member', updated_at = UTC_TIMESTAMP(3)
-             WHERE id = ?`,
-            [row.membership_id],
-          );
+          await repository.archiveGroupOnClosure(tx, row.study_group_id);
+          await repository.removeMembershipOnClosure(tx, row.membership_id);
 
           if (auditWriter) {
             await auditWriter.record({
@@ -303,18 +245,8 @@ export function createCommunityClosureParticipant({ auditWriter = null } = {}) {
 
         successorEntry.consumed = true;
 
-        await tx.execute(
-          `UPDATE group_memberships
-           SET role_code = 'group_owner', updated_at = UTC_TIMESTAMP(3)
-           WHERE id = ?`,
-          [successor.membership_id],
-        );
-        await tx.execute(
-          `UPDATE group_memberships
-           SET status = 'removed', role_code = 'member', updated_at = UTC_TIMESTAMP(3)
-           WHERE id = ?`,
-          [row.membership_id],
-        );
+        await repository.promoteSuccessorToOwnerOnClosure(tx, successor.membership_id);
+        await repository.removeMembershipOnClosure(tx, row.membership_id);
 
         if (auditWriter) {
           await auditWriter.record({

@@ -1,5 +1,5 @@
 import { runListQuery } from '../../shared/list-query.js';
-import { AppError } from '../../http/error-envelope.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeMarketSourceId } from './import-source-preflight.js';
 
 const SOURCE_COLUMNS = `id, source_key, name, publisher_owner, reference_url, evidence_reference_url,

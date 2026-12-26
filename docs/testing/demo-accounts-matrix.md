@@ -2,7 +2,7 @@
 
 Tài liệu này liệt kê 36 tài khoản mẫu, dữ liệu đi kèm và cách trình diễn LearnLoop. Toàn bộ là dữ liệu giả lập để học tập, không phản ánh người thật hay thị trường thật.
 
-**Mật khẩu:** tất cả tài khoản dùng chung một mật khẩu, không ghi trong mã nguồn. Nếu cài bằng `npm run setup:local`, mở `backend/.env` và tìm dòng `LEARNLOOP_DEMO_SEED_PASSWORD=`. Nếu tự nạp dữ liệu mẫu, đó là mật khẩu bạn đã đặt (ít nhất 15 ký tự).
+**Mật khẩu:** tất cả tài khoản dùng chung một mật khẩu, không ghi trong mã nguồn. Nếu cài bằng `npm run setup:local`, mở `.env` ở thư mục gốc và tìm dòng `LEARNLOOP_DEMO_SEED_PASSWORD=`. Nếu tự nạp dữ liệu mẫu, đó là mật khẩu bạn đã đặt (ít nhất 15 ký tự).
 
 ## 1. Bảng 36 tài khoản mẫu
 
