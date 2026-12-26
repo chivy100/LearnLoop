@@ -1,6 +1,7 @@
 import ListControls from '../components/ui/list-controls.jsx';
 import { useListQuery } from '../components/ui/use-list-query.js';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ListChecks, Plus, Trash2 } from 'lucide-react';
 import { marketApi } from '../api/market.js';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
@@ -13,6 +14,7 @@ import { Card } from '../components/ui/card.jsx';
 import StatusNotice from '../components/ui/status-notice.jsx';
 import { SkeletonCardList } from '../components/ui/skeleton.jsx';
 import { cleanSyntheticTitle } from '../components/ui/display-hygiene.js';
+import { watchlistEntryPath } from '../features/market/watchlist-links.js';
 import { t } from '../i18n/locale.js';
 
 export default function WatchlistsPage() {
@@ -312,7 +314,9 @@ export default function WatchlistsPage() {
                         : (savedJob ? jobOptionLabel(savedJob) : t('Việc làm #{jobPostingId}', { jobPostingId: entry.jobPostingId }));
                     return (
                       <li key={entry.id} className="flex items-center justify-between gap-2 rounded-lg bg-subtle/60 px-3 py-2 text-sm">
-                        <span>{label || t('Mục không còn khả dụng')}</span>
+                        {label && watchlistEntryPath(entry, savedJob)
+                          ? <Link className="font-semibold text-teal-900 underline underline-offset-2" to={watchlistEntryPath(entry, savedJob)}>{label}</Link>
+                          : <span>{label || t('Mục không còn khả dụng')}</span>}
                         <Button variant="quiet" type="button" disabled={busy} onClick={() => removeItem(item.id, entry.id)}>{t('Gỡ')}</Button>
                       </li>
                     );

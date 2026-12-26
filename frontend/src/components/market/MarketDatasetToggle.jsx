@@ -51,7 +51,7 @@ export default function MarketDatasetToggle({ value = 'real', onChange, classNam
               tabIndex={active ? 0 : -1}
               className={`min-h-8 rounded-lg px-3 py-1 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/30 ${
                 active
-                  ? 'bg-teal-900 text-white shadow-sm'
+                  ? 'bg-teal-900 text-surface shadow-sm'
                   : 'text-text-secondary hover:bg-surface hover:text-ink'
               }`}
               onClick={() => onChange?.(option.value)}

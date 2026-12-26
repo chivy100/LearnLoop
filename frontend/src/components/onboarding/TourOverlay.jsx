@@ -81,7 +81,7 @@ export default function TourOverlay({
                   aria-current={isActive ? 'step' : undefined}
                   className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium border transition-colors ${
                     isActive
-                      ? 'border-teal-700 bg-teal-700 text-white'
+                      ? 'border-teal-700 bg-teal-700 text-surface'
                       : 'border-hairline bg-subtle text-text-secondary hover:border-teal-700/50'
                   }`}
                 >

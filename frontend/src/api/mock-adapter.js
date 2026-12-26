@@ -457,7 +457,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
     ],
   };
   const watchlists = [];
-  const jobs = [{ id: 'demo-job-1', title: 'Software Engineer (sample)', companyName: 'Demo employer', canonicalRole: { id: '1', code: 'software-engineer', name: 'Software Engineer' }, itDomain: 'SE', careerLevel: 'junior', geography: 'vn_eligible_remote', locationLabel: 'Remote for Vietnam', sourceName: 'LearnLoop synthetic fixture', sourceKind: 'synthetic', collectedAt: '2026-12-01T00:00:00.000Z', sourcePublishedAt: null, sourceUpdatedAt: null, freshnessStatus: 'unknown' }];
+  const jobs = [{ skillIds: ['1'], id: 'demo-job-1', title: 'Software Engineer (sample)', companyName: 'Demo employer', canonicalRole: { id: '1', code: 'software-engineer', name: 'Software Engineer' }, itDomain: 'SE', careerLevel: 'junior', geography: 'vn_eligible_remote', locationLabel: 'Remote for Vietnam', sourceName: 'LearnLoop synthetic fixture', sourceKind: 'synthetic', collectedAt: '2026-12-01T00:00:00.000Z', sourcePublishedAt: null, sourceUpdatedAt: null, freshnessStatus: 'unknown' }];
 
   function sourceAllowed(status, source) {
     if (status === 'verified_active') return ['candidate', 'hidden'].includes(source.status)
@@ -1766,7 +1766,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       if (!['real', 'synthetic', 'all'].includes(effectiveDataset)) {
         return fail(axios, config, 422, 'VALIDATION_ERROR', 'Invalid datasetType');
       }
-      return response(config, 200, jobs.filter((item) => (!q || `${item.title} ${item.companyName}`.toLowerCase().includes(q)) && (!filter.itDomain || item.itDomain === filter.itDomain) && (!filter.roleId || item.canonicalRole.id === String(filter.roleId)) && (!filter.careerLevel || item.careerLevel === filter.careerLevel) && (!filter.geography || item.geography === filter.geography) && (effectiveDataset === 'all' || item.sourceKind === effectiveDataset) && (!filter.freshness || item.freshnessStatus === filter.freshness)), { pagination: { mode: 'cursor', limit: Number(filter.limit) || 20, hasNext: false, nextCursor: null } });
+      return response(config, 200, jobs.filter((item) => (!q || `${item.title} ${item.companyName}`.toLowerCase().includes(q)) && (!filter.itDomain || item.itDomain === filter.itDomain) && (!filter.roleId || item.canonicalRole.id === String(filter.roleId)) && (!filter.skillId || (item.skillIds ?? []).includes(String(filter.skillId))) && (!filter.careerLevel || item.careerLevel === filter.careerLevel) && (!filter.geography || item.geography === filter.geography) && (effectiveDataset === 'all' || item.sourceKind === effectiveDataset) && (!filter.freshness || item.freshnessStatus === filter.freshness)), { pagination: { mode: 'cursor', limit: Number(filter.limit) || 20, hasNext: false, nextCursor: null } });
     }
     if (method === 'get' && path === '/market/reports') {
       const filter = config.params || Object.fromEntries(url.searchParams);

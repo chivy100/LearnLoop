@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Briefcase, Clock, LayoutGrid, SlidersHorizontal, MapPin, Search, Table2, X } from 'lucide-react';
 import { marketApi } from '../api/market.js';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
@@ -18,6 +18,7 @@ import { intlLocale, t } from '../i18n/locale.js';
 import { useModalFocus } from '../components/ui/use-modal-focus.js';
 import { useExitAnimation } from '../components/ui/use-exit-animation.js';
 import { useMarketDatasetMode } from '../features/market/market-dataset-mode.js';
+import { readIdParam } from '../features/market/watchlist-links.js';
 
 const LEVEL_LABELS = {
   intern: t('Thực tập sinh'),
@@ -43,7 +44,11 @@ function jobProvenance(job) {
 export default function MarketJobsPage() {
   const { jobId } = useParams();
   const [query, setQuery] = useState('');
-  const [roleId, setRoleId] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [roleId, setRoleId] = useState(() => readIdParam(searchParams, 'roleId'));
+  // Set only by a link (a saved skill); it has no control of its own in the form.
+  const [skillId, setSkillId] = useState(() => readIdParam(searchParams, 'skillId'));
+  const [skills, setSkills] = useState([]);
   const [careerLevel, setCareerLevel] = useState('');
   const [geography, setGeography] = useState('');
   const [itDomain, setItDomain] = useState('');
@@ -71,7 +76,7 @@ export default function MarketJobsPage() {
   useEffect(() => {
     const controller = new AbortController();
     marketApi.taxonomy({ signal: controller.signal })
-      .then((data) => setRoles(data.roles))
+      .then((data) => { setRoles(data.roles); setSkills(data.skills ?? []); })
       .catch((next) => { if (next.code !== 'ERR_CANCELED') setError(next); });
     return () => controller.abort();
   }, []);
@@ -83,6 +88,7 @@ export default function MarketJobsPage() {
     marketApi.searchJobs({
       q: query || undefined,
       roleId: roleId || undefined,
+      skillId: skillId || undefined,
       careerLevel: careerLevel || undefined,
       geography: geography || undefined,
       itDomain: itDomain || undefined,
@@ -99,7 +105,7 @@ export default function MarketJobsPage() {
       .catch((next) => { if (next.code !== 'ERR_CANCELED') setError(next); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [query, roleId, careerLevel, geography, itDomain, datasetType, freshness, sortBy, reloadTick]);
+  }, [query, roleId, skillId, careerLevel, geography, itDomain, datasetType, freshness, sortBy, reloadTick]);
 
   // A posting opened by address need not be on the current result page.
   useEffect(() => {
@@ -119,6 +125,7 @@ export default function MarketJobsPage() {
       const result = await marketApi.searchJobs({
         q: query || undefined,
         roleId: roleId || undefined,
+        skillId: skillId || undefined,
         careerLevel: careerLevel || undefined,
         geography: geography || undefined,
         itDomain: itDomain || undefined,
@@ -135,6 +142,15 @@ export default function MarketJobsPage() {
     } finally {
       setLoadingMore(false);
     }
+  }
+
+  function clearSkillFilter() {
+    setSkillId('');
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.delete('skillId');
+      return next;
+    }, { replace: true });
   }
 
   const columns = [
@@ -173,7 +189,7 @@ export default function MarketJobsPage() {
     },
   ];
 
-  const activeFilterCount = [roleId, itDomain, careerLevel, geography, datasetType !== 'real' ? datasetType : ''].filter(Boolean).length;
+  const activeFilterCount = [roleId, skillId, itDomain, careerLevel, geography, datasetType !== 'real' ? datasetType : ''].filter(Boolean).length;
 
   return (
     <div className="market-source-page ll-enter">
@@ -200,6 +216,12 @@ export default function MarketJobsPage() {
                 : t('Đang hiển thị cả dữ liệu thực tế và mô phỏng — mỗi bản ghi đều gắn nhãn nguồn riêng.')}
           </p>
         </div>
+        {skillId && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-subtle/60 px-3 py-2 text-sm">
+            <span>{t('Đang lọc theo kỹ năng:')}{' '}<strong>{skills.find((skill) => String(skill.id) === skillId)?.name ?? `#${skillId}`}</strong></span>
+            <Button type="button" variant="quiet" onClick={clearSkillFilter}>{t('Bỏ lọc kỹ năng')}</Button>
+          </div>
+        )}
         <div id="market-job-filters" className={`ll-filter-form grid gap-3 sm:grid-cols-2 lg:grid-cols-4 ${filtersOpen ? 'is-open' : ''}`}>
           <label className="field sm:col-span-2" htmlFor="market-job-query">
             <span>{t('Từ khóa')}</span>

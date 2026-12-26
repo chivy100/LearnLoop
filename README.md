@@ -51,7 +51,7 @@ Dự án phân biệt rõ hai loại dữ liệu:
 Đây là luồng quan trọng nhất của LearnLoop, nối các phần trên thành một hành trình:
 
 1. Xem tin tuyển dụng và báo cáo thị trường.
-2. Lưu vai trò hoặc kỹ năng quan tâm vào danh sách theo dõi.
+2. Lưu vai trò hoặc kỹ năng quan tâm vào danh sách theo dõi, rồi bấm vào mục đã lưu để xem việc làm liên quan.
 3. Đặt mục tiêu nghề nghiệp.
 4. Xem kỹ năng còn thiếu hoặc chưa có minh chứng so với mục tiêu.
 5. Lập lộ trình học và thêm các mốc cần đạt.

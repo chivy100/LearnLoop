@@ -53,7 +53,7 @@ Lần đăng nhập đầu của mỗi tài khoản có hộp chào mừng, bấ
 |---|---|---|
 | 1 | Đăng nhập | Vào không gian cá nhân |
 | 2 | Mở **Việc làm IT**, ở **Chế độ dữ liệu** chọn **Demo**, rồi tìm và lọc tin | Danh sách tin mẫu, có phân trang |
-| 3 | Mở **Danh sách theo dõi**, tạo danh sách và thêm một vai trò | Danh sách mới xuất hiện |
+| 3 | Mở **Danh sách theo dõi**, tạo danh sách, thêm một vai trò rồi bấm vào tên vai trò | Danh sách mới xuất hiện; bấm vào mục mở trang việc làm đã lọc theo vai trò đó |
 | 4 | Mở **Báo cáo thị trường** (giữ chế độ **Demo**), bấm **Diễn giải báo cáo** | Phần diễn giải theo quy tắc, có nhắc cỡ mẫu nhỏ |
 | 5 | Mở **Mục tiêu nghề nghiệp**, xem hoặc thêm mục tiêu chính | Mục tiêu dùng làm cơ sở phân tích |
 | 6 | Mở **Phân tích khoảng trống** | Kỹ năng còn thiếu hoặc chưa có minh chứng |

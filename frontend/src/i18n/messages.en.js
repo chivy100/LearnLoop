@@ -507,6 +507,8 @@ export const EN = Object.freeze({
   'Quản trị viên nền tảng': 'Platform Admin',
   'Việt Nam (tại chỗ / hybrid)': 'Vietnam (on-site / hybrid)',
   'Mục này đã có trong danh sách theo dõi.': 'This item is already in the watchlist.',
+  'Đang lọc theo kỹ năng:': 'Filtering by skill:',
+  'Bỏ lọc kỹ năng': 'Clear skill filter',
   'Từ xa (chấp nhận Việt Nam)': 'Remote (open to Vietnam)',
   'Quốc tế': 'International',
   'Chưa có': 'None',

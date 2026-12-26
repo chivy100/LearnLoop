@@ -46,7 +46,7 @@ export default function CompletionModal({
             <Link
               to={nextRoute}
               onClick={onClose}
-              className="inline-flex min-h-10 items-center rounded-xl border border-teal-700 bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800 no-underline"
+              className="inline-flex min-h-10 items-center rounded-xl border border-teal-700 bg-teal-700 px-4 text-sm font-semibold text-surface hover:bg-teal-800 no-underline"
             >
               {t('Mở nghiệp vụ chính')}
             </Link>
