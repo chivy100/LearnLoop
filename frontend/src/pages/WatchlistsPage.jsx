@@ -1,6 +1,6 @@
 import ListControls from '../components/ui/list-controls.jsx';
 import { useListQuery } from '../components/ui/use-list-query.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ListChecks, Plus, Trash2 } from 'lucide-react';
 import { marketApi } from '../api/market.js';
@@ -21,11 +21,14 @@ export default function WatchlistsPage() {
   const [items, setItems] = useState([]);
   const list = useListQuery('createdAt', 'desc');
   const [pagination, setPagination] = useState(null);
-  const [catalog, setCatalog] = useState({ roles: [], skills: [], jobs: [] });
+  const [catalog, setCatalog] = useState({ roles: [], skills: [] });
   const [resolvedJobs, setResolvedJobs] = useState({});
-  const [jobQuery, setJobQuery] = useState('');
-  const [jobCursor, setJobCursor] = useState(null);
-  const [loadingJobs, setLoadingJobs] = useState(false);
+  // Job search is per list: typed text, and the results of the last submitted search.
+  const [queries, setQueries] = useState({});
+  const [searches, setSearches] = useState({});
+  const [searchingId, setSearchingId] = useState(null);
+  // A reply that arrives after the box was cleared or searched again is dropped.
+  const searchTokens = useRef({});
   const [name, setName] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -33,7 +36,7 @@ export default function WatchlistsPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  const [target, setTarget] = useState('');
+  const [targets, setTargets] = useState({});
   const [draftNames, setDraftNames] = useState({});
 
   function mergeUniqueJobs(existing, incoming) {
@@ -42,71 +45,40 @@ export default function WatchlistsPage() {
     return [...byId.values()];
   }
 
-  function defaultTargetFrom(nextCatalog) {
-    if (nextCatalog.roles.length > 0) return `role:${nextCatalog.roles[0].id}`;
-    if (nextCatalog.skills.length > 0) return `skill:${nextCatalog.skills[0].id}`;
-    if (nextCatalog.jobs.length > 0) return `job:${nextCatalog.jobs[0].id}`;
-    return '';
-  }
-
-  function hasTargetInCatalog(value, nextCatalog) {
-    if (!value || !value.includes(':')) return false;
-    const [kind, id] = value.split(':');
-    if (kind === 'role') return nextCatalog.roles.some((r) => String(r.id) === String(id));
-    if (kind === 'skill') return nextCatalog.skills.some((s) => String(s.id) === String(id));
-    if (kind === 'job') return nextCatalog.jobs.some((j) => String(j.id) === String(id));
-    return false;
-  }
+  const defaultTarget = catalog.roles.length > 0
+    ? `role:${catalog.roles[0].id}`
+    : catalog.skills.length > 0 ? `skill:${catalog.skills[0].id}` : '';
 
   function jobOptionLabel(job) {
     const clean = cleanSyntheticTitle(job.title);
     return job.sourceKind === 'synthetic' ? `${clean} (${t('Minh họa')})` : clean;
   }
 
-  async function resolveMissingSavedJobs(detailedLists, loadedJobs) {
-    const knownIds = new Set(loadedJobs.map((j) => String(j.id)));
-    const missingIds = [...new Set(
-      detailedLists
-        .flatMap((wl) => wl.items || [])
-        .map((entry) => entry.jobPostingId)
-        .filter((id) => id && !knownIds.has(String(id)) && !resolvedJobs[String(id)]),
-    )];
-    if (missingIds.length === 0) return;
-    const entries = await Promise.all(
-      missingIds.map(async (id) => {
-        try {
-          const job = await marketApi.getJob(id);
-          return [String(id), job];
-        } catch {
-          return [String(id), null];
-        }
-      }),
-    );
-    setResolvedJobs((current) => {
-      const next = { ...current };
-      for (const [id, job] of entries) {
-        if (job) next[id] = job;
+  /** Saved postings are read one by one so their titles show; a removed one stays unnamed. */
+  async function resolveSavedJobs(detailedLists) {
+    const ids = [...new Set(detailedLists.flatMap((wl) => wl.items || []).map((entry) => entry.jobPostingId).filter(Boolean).map(String))];
+    const entries = await Promise.all(ids.map(async (id) => {
+      try {
+        return [id, await marketApi.getJob(id)];
+      } catch {
+        return [id, null];
       }
-      return next;
-    });
+    }));
+    setResolvedJobs(Object.fromEntries(entries.filter(([, job]) => job)));
   }
 
   async function load() {
     setError(null);
     try {
-      const [lists, nextCatalog, jobs] = await Promise.all([
+      const [lists, taxonomy] = await Promise.all([
         marketApi.watchlists({ params: list.params }),
         marketApi.taxonomy(),
-        marketApi.searchJobs({ q: jobQuery.trim() || undefined, datasetType: 'all', limit: 20 }),
       ]);
-      const mergedCatalog = { ...nextCatalog, jobs: mergeUniqueJobs([], jobs.items) };
-      setCatalog(mergedCatalog);
-      setJobCursor(jobs.nextCursor ?? null);
-      setTarget((current) => (hasTargetInCatalog(current, mergedCatalog) ? current : defaultTargetFrom(mergedCatalog)));
+      setCatalog({ roles: taxonomy.roles, skills: taxonomy.skills });
       setPagination(lists.pagination ?? null);
       const detailedLists = await Promise.all(lists.map(async (item) => ({ ...item, ...(await marketApi.getWatchlist(item.id)) })));
+      await resolveSavedJobs(detailedLists);
       setItems(detailedLists);
-      void resolveMissingSavedJobs(detailedLists, mergedCatalog.jobs);
     } catch (next) {
       setError(next);
     } finally {
@@ -114,39 +86,45 @@ export default function WatchlistsPage() {
     }
   }
 
-  async function searchJobsForSelect(event) {
-    event.preventDefault();
-    if (loadingJobs) return;
-    setLoadingJobs(true);
+  function clearSearch(listId) {
+    searchTokens.current[listId] = (searchTokens.current[listId] ?? 0) + 1;
+    setSearches((current) => {
+      const next = { ...current };
+      delete next[listId];
+      return next;
+    });
+  }
+
+  function changeQuery(listId, value) {
+    setQueries((current) => ({ ...current, [listId]: value }));
+    if (!value.trim()) clearSearch(listId);
+  }
+
+  async function runSearch(listId, query, previous = null) {
+    const token = (searchTokens.current[listId] ?? 0) + 1;
+    searchTokens.current[listId] = token;
+    setSearchingId(listId);
     setError(null);
     try {
-      const result = await marketApi.searchJobs({ q: jobQuery.trim() || undefined, datasetType: 'all', limit: 20 });
-      setCatalog((current) => {
-        const next = { ...current, jobs: mergeUniqueJobs([], result.items) };
-        setTarget((curTarget) => (hasTargetInCatalog(curTarget, next) ? curTarget : defaultTargetFrom(next)));
-        return next;
-      });
-      setJobCursor(result.nextCursor ?? null);
+      const result = await marketApi.searchJobs({ q: query, datasetType: 'all', limit: 20, cursor: previous?.cursor });
+      if (searchTokens.current[listId] !== token) return;
+      setSearches((current) => ({
+        ...current,
+        [listId]: { query, results: mergeUniqueJobs(previous?.results ?? [], result.items), cursor: result.nextCursor ?? null },
+      }));
     } catch (next) {
       setError(next);
     } finally {
-      setLoadingJobs(false);
+      setSearchingId(null);
     }
   }
 
-  async function loadMoreJobs() {
-    if (!jobCursor || loadingJobs) return;
-    setLoadingJobs(true);
-    setError(null);
-    try {
-      const result = await marketApi.searchJobs({ q: jobQuery.trim() || undefined, datasetType: 'all', cursor: jobCursor, limit: 20 });
-      setCatalog((current) => ({ ...current, jobs: mergeUniqueJobs(current.jobs, result.items) }));
-      setJobCursor(result.nextCursor ?? null);
-    } catch (next) {
-      setError(next);
-    } finally {
-      setLoadingJobs(false);
-    }
+  function submitSearch(event, listId) {
+    event.preventDefault();
+    if (searchingId) return;
+    const query = (queries[listId] ?? '').trim();
+    if (!query) { clearSearch(listId); return; }
+    void runSearch(listId, query);
   }
 
   useEffect(() => { void load(); }, [list.params]);
@@ -187,9 +165,9 @@ export default function WatchlistsPage() {
     } catch (next) { setError(next); } finally { setBusy(false); }
   }
 
-  async function addItem(id) {
-    if (busy || !target || !target.includes(':')) return;
-    const [kind, targetId] = target.split(':');
+  async function addItem(id, picked) {
+    if (busy || !picked || !picked.includes(':')) return;
+    const [kind, targetId] = picked.split(':');
     if (!targetId) return;
     setBusy(true); setError(null); setNotice('');
     try {
@@ -220,7 +198,7 @@ export default function WatchlistsPage() {
       <PageHeader
         eyebrow={t('Theo dõi cá nhân')}
         title={t('Danh sách theo dõi của tôi')}
-        description={t('Lưu các vai trò, kỹ năng và tin tuyển dụng bạn quan tâm trong không gian riêng. Ô chọn việc làm hiển thị cả tin thực tế và tin mô phỏng (luôn gắn nhãn "Minh họa").')}
+        description={t('Lưu các vai trò, kỹ năng và tin tuyển dụng bạn quan tâm trong không gian riêng. Tìm việc làm ra cả tin thực tế và tin mô phỏng (luôn gắn nhãn "Minh họa").')}
         actions={
           <Button type="button" variant="primary" onClick={() => setCreateOpen(true)}>
             <Plus size={15} aria-hidden="true" />
@@ -266,37 +244,60 @@ export default function WatchlistsPage() {
                   <Button variant="secondary" type="submit" disabled={busy}>{t('Lưu tên')}</Button>
                 </form>
 
-                <div className="grid gap-2">
-                  <form className="flex flex-wrap items-end gap-2" onSubmit={searchJobsForSelect}>
+                <div className="grid gap-3 content-start">
+                  <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => submitSearch(event, item.id)}>
                     <label className="field flex-1 min-w-[12rem]" htmlFor={`watchlist-job-search-${item.id}`}>
-                      <span>{t('Tìm thêm việc làm IT')}</span>
+                      <span>{t('Tìm việc làm để thêm')}</span>
                       <Input
                         id={`watchlist-job-search-${item.id}`}
                         name={`watchlistJobSearch_${item.id}`}
                         type="search"
-                        value={jobQuery}
-                        onChange={(e) => setJobQuery(e.target.value)}
-                        placeholder={t('Nhập từ khóa để lọc việc làm…')}
+                        value={queries[item.id] ?? ''}
+                        onChange={(e) => changeQuery(item.id, e.target.value)}
+                        placeholder={t('Gõ từ khóa, ví dụ: Node, Data…')}
                       />
                     </label>
-                    <Button type="submit" variant="secondary" disabled={loadingJobs}>{loadingJobs ? t('Đang tải…') : t('Lọc việc làm')}</Button>
-                    {jobCursor && (
-                      <Button type="button" variant="quiet" disabled={loadingJobs} onClick={() => { void loadMoreJobs(); }}>
-                        {t('Tải thêm việc làm')}
-                      </Button>
-                    )}
+                    <Button type="submit" variant="secondary" disabled={Boolean(searchingId) || !(queries[item.id] ?? '').trim()}>
+                      {searchingId === item.id ? t('Đang tải…') : t('Tìm tin')}
+                    </Button>
                   </form>
+                  {searches[item.id] && (
+                    <div className="grid gap-2 rounded-lg border border-hairline p-3" role="status">
+                      <p className="text-xs text-muted">
+                        {searches[item.id].results.length
+                          ? t('Đang hiện {count} tin khớp. Bấm Thêm để lưu vào danh sách này.', { count: searches[item.id].results.length })
+                          : t('Không có tin nào khớp từ khóa.')}
+                      </p>
+                      {searches[item.id].results.length > 0 && (
+                        <ul className="grid gap-1 list-none p-0 m-0 max-h-64 overflow-y-auto">
+                          {searches[item.id].results.map((job) => {
+                            const saved = (item.items ?? []).some((entry) => String(entry.jobPostingId) === String(job.id));
+                            return (
+                              <li key={job.id} className="flex items-center justify-between gap-2 text-sm">
+                                <span>{jobOptionLabel(job)}{job.companyName ? ` — ${job.companyName}` : ''}</span>
+                                <Button type="button" variant="quiet" disabled={busy || saved} onClick={() => addItem(item.id, `job:${job.id}`)}>{saved ? t('Đã lưu') : t('Thêm')}</Button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                      {searches[item.id].cursor && (
+                        <Button type="button" variant="quiet" disabled={Boolean(searchingId)} onClick={() => { void runSearch(item.id, searches[item.id].query, searches[item.id]); }}>
+                          {t('Xem thêm kết quả')}
+                        </Button>
+                      )}
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-end gap-2">
                     <label className="field flex-1 min-w-[12rem]" htmlFor={`watchlist-target-${item.id}`}>
-                      <span>{t('Thêm mục theo dõi')}</span>
-                      <select id={`watchlist-target-${item.id}`} name={`watchlistTarget_${item.id}`} value={target} onChange={(e) => setTarget(e.target.value)}>
-                        {!target && <option value="">{t('— Chọn mục —')}</option>}
+                      <span>{t('Thêm vai trò hoặc kỹ năng')}</span>
+                      <select id={`watchlist-target-${item.id}`} name={`watchlistTarget_${item.id}`} value={targets[item.id] ?? defaultTarget} onChange={(e) => setTargets((current) => ({ ...current, [item.id]: e.target.value }))}>
+                        {!defaultTarget && <option value="">{t('— Chọn mục —')}</option>}
                         {catalog.roles.map((role) => <option key={`role-${role.id}`} value={`role:${role.id}`}>{t('Vai trò: {name}', { name: role.name })}</option>)}
                         {catalog.skills.map((skill) => <option key={`skill-${skill.id}`} value={`skill:${skill.id}`}>{t('Kỹ năng: {name}', { name: skill.name })}</option>)}
-                        {catalog.jobs.map((job) => <option key={`job-${job.id}`} value={`job:${job.id}`}>{t('Việc làm: {value}', { value: jobOptionLabel(job) })}</option>)}
                       </select>
                     </label>
-                    <Button type="button" variant="secondary" disabled={busy || !target} onClick={() => addItem(item.id)}>{t('Thêm')}</Button>
+                    <Button type="button" variant="secondary" disabled={busy || !(targets[item.id] ?? defaultTarget)} onClick={() => addItem(item.id, targets[item.id] ?? defaultTarget)}>{t('Thêm')}</Button>
                   </div>
                 </div>
               </div>
@@ -305,7 +306,7 @@ export default function WatchlistsPage() {
                 <ul className="grid gap-2 list-none p-0 m-0 border-t border-hairline pt-3">
                   {item.items.map((entry) => {
                     const savedJob = entry.jobPostingId
-                      ? (catalog.jobs.find((job) => String(job.id) === String(entry.jobPostingId)) || resolvedJobs[String(entry.jobPostingId)])
+                      ? resolvedJobs[String(entry.jobPostingId)]
                       : null;
                     const label = entry.canonicalRoleId
                       ? catalog.roles.find((role) => String(role.id) === String(entry.canonicalRoleId))?.name

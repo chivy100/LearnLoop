@@ -4,14 +4,17 @@ import test from 'node:test';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
-test('WatchlistsPage avoids hardcoded role:1 and supports job search + cursor pagination', () => {
+test('WatchlistsPage adds postings from the search and roles or skills from the picker', () => {
   const src = read('../src/pages/WatchlistsPage.jsx');
   assert.equal(src.includes("useState('role:1')"), false, 'must not hardcode role:1');
   assert.match(src, /datasetType:\s*'all'/u);
-  assert.match(src, /searchJobsForSelect/u);
-  assert.match(src, /loadMoreJobs/u);
-  assert.match(src, /mergeUniqueJobs/u);
-  assert.match(src, /resolveMissingSavedJobs/u);
+  // Postings are added from search results only; the picker offers roles and skills.
+  assert.equal(/<option[^>]*job:/u.test(src), false);
+  // An empty box clears the results instead of listing every posting, per list.
+  assert.match(src, /if \(!value\.trim\(\)\) clearSearch\(listId\)/u);
+  assert.match(src, /if \(!query\) \{ clearSearch\(listId\); return; \}/u);
+  assert.match(src, /searches\[item\.id\]\.cursor/u);
+  assert.match(src, /resolveSavedJobs/u);
 });
 
 test('HelpReplayPage accurately separates platform_admin from community moderation roles', () => {

@@ -148,7 +148,7 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 
 > **Cách `ai-suggest` chọn gợi ý:** kỹ năng hoặc tên gọi đã có trong danh mục (và viết tắt quen thuộc như `JS`, `k8s`) được trả ngay từ danh mục, không gọi mô hình. Chức danh (có từ như Engineer, Developer, lập trình viên) được mô hình gán vào vai trò chuẩn gần nhất. Từ còn lại được coi là kỹ năng mới, không bao giờ bị ép thành vai trò. Mỗi gợi ý có `targetKind` (`ROLE` hoặc `SKILL`). Mọi gợi ý đều cần người duyệt.
 
-> **Mở mục theo dõi:** Trong danh sách theo dõi, bấm vào mục đã lưu để mở lại: tin tuyển dụng mở trang chi tiết; vai trò hoặc kỹ năng mở trang việc làm đã lọc sẵn theo mục đó (cả dữ liệu thực tế và mô phỏng). Danh sách không gửi thông báo khi có tin mới.
+> **Danh sách theo dõi:** Trên giao diện, tin cụ thể được thêm từ kết quả ô **Tìm việc làm để thêm** (để trống thì không tìm); vai trò và kỹ năng được thêm từ ô chọn riêng. Bấm vào mục đã lưu để mở lại: tin tuyển dụng mở trang chi tiết; vai trò hoặc kỹ năng mở trang việc làm đã lọc sẵn theo mục đó (cả dữ liệu thực tế và mô phỏng). Danh sách không gửi thông báo khi có tin mới.
 
 > **Kích hoạt nguồn dữ liệu:** Kích hoạt một nguồn dữ liệu cần **người thứ hai**: Quản trị nền tảng đã tạo hoặc sửa phiếu thẩm định gần nhất không được tự kích hoạt (`403 SOURCE_SECOND_ADMIN_REQUIRED`); Quản trị nền tảng khác bấm kích hoạt. Áp dụng cả khi bật lại nguồn đang ẩn. Đăng ký, chấm, sửa, tạm ẩn, lưu trữ và từ chối vẫn chỉ cần một người. `GET /admin/market/data-sources/:sourceId` trả `needsAnotherAdminToActivate` cho người đang gọi.
 
