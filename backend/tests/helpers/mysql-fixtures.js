@@ -69,13 +69,13 @@ export async function createTsk008Fixtures({
       return userId;
     };
 
-    const actorUserId = await insertUser(actorEmail, 'Synthetic G5 Org Admin');
-    const targetUserId = await insertUser(targetEmail, 'Synthetic G5 Learner');
+    const actorUserId = await insertUser(actorEmail, 'Synthetic Org Admin');
+    const targetUserId = await insertUser(targetEmail, 'Synthetic Learner');
     const [organizationResult] = await tx.execute(
       "INSERT INTO organizations " +
         "(public_id, slug, name, status, created_by_user_id, verified_by_user_id, verified_at) " +
         "VALUES (?, ?, ?, 'approved', ?, ?, UTC_TIMESTAMP(3))",
-      [organizationPublicId, organizationSlug, 'Synthetic G5 ' + runId, actorUserId, actorUserId],
+      [organizationPublicId, organizationSlug, 'Synthetic ' + runId, actorUserId, actorUserId],
     );
     const organizationId = Number(organizationResult?.insertId);
     if (!Number.isSafeInteger(organizationId) || organizationId <= 0) {

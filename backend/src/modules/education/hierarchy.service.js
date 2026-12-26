@@ -458,7 +458,7 @@ async function assertEligibleTargetUserAndRole({
 
 /**
  * Academic Hierarchy CRUD Service.
- * Uses only the 5 existing Batch 005 tables:
+ * Uses only the 5 existing tables:
  * education_units, programs, cohorts, cohort_memberships, instructor_assignments
  * (plus read-only FOR SHARE eligibility checks on users, org_memberships, membership_roles).
  *

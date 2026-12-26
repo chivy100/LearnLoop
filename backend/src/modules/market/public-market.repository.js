@@ -39,7 +39,11 @@ export function createPublicMarketRepository({ dbGateway } = {}) {
         if (input.skillId) { where.push('EXISTS (SELECT 1 FROM job_posting_skills AS js WHERE js.job_posting_id = j.id AND js.canonical_skill_id = ?)'); params.push(input.skillId); }
         if (input.careerLevel) { where.push('j.career_level = ?'); params.push(input.careerLevel); }
         if (input.geography) { where.push('j.geography_scope = ?'); params.push(input.geography); }
-        if (input.datasetType) { where.push('s.source_kind = ?'); params.push(input.datasetType); }
+        const effectiveDatasetType = input.datasetType ?? 'real';
+        if (effectiveDatasetType !== 'all') {
+          where.push('s.source_kind = ?');
+          params.push(effectiveDatasetType);
+        }
         if (input.freshness) { where.push('j.freshness_status = ?'); params.push(input.freshness); }
         if (input.q) {
           const pattern = `%${escapeLike(input.q)}%`;
@@ -82,9 +86,18 @@ export function createPublicMarketRepository({ dbGateway } = {}) {
         return rows[0] ? jobDto(rows[0]) : null;
       });
     },
-    async reports(limit, list = null, datasetType = null) {
+    async reports(limit, list = null, datasetType = 'real') {
       return dbGateway.withTransaction(async (tx) => {
         requireTx(tx);
+        const effectiveDatasetType = datasetType ?? 'real';
+        let datasetWhere = '';
+        let filterParams = [];
+        if (effectiveDatasetType === 'real') {
+          // Real-only reports must include a real source and exclude any synthetic contamination.
+          datasetWhere = "WHERE EXISTS (SELECT 1 FROM market_report_sources m JOIN data_sources d ON d.id = m.data_source_id WHERE m.market_report_id = mr.id AND d.source_kind = 'real') AND NOT EXISTS (SELECT 1 FROM market_report_sources m JOIN data_sources d ON d.id = m.data_source_id WHERE m.market_report_id = mr.id AND d.source_kind = 'synthetic')";
+        } else if (effectiveDatasetType === 'synthetic') {
+          datasetWhere = "WHERE EXISTS (SELECT 1 FROM market_report_sources m JOIN data_sources d ON d.id = m.data_source_id WHERE m.market_report_id = mr.id AND d.source_kind = 'synthetic')";
+        }
         const select = `SELECT mr.public_id, mr.canonical_role_id, r.name AS role_name, mr.geography_scope,
                   mr.period_start_date, mr.period_end_date, mr.sample_size, mr.freshness_unknown_count,
                   mr.provenance_summary, mr.metrics_snapshot_json, mr.generated_at,
@@ -95,9 +108,8 @@ export function createPublicMarketRepository({ dbGateway } = {}) {
            LEFT JOIN canonical_roles r ON r.id = mr.canonical_role_id
            LEFT JOIN market_report_sources mrs ON mrs.market_report_id = mr.id
            LEFT JOIN data_sources ds ON ds.id = mrs.data_source_id
-           ${datasetType ? 'WHERE mr.id IN (SELECT m.market_report_id FROM market_report_sources m JOIN data_sources d ON d.id = m.data_source_id WHERE d.source_kind = ?)' : ''}
+           ${datasetWhere}
            GROUP BY mr.id`;
-        const filterParams = datasetType ? [datasetType] : [];
         const found = list ? await runListQuery(tx, select, filterParams, list) : null;
         const rows = found ? found.rows : (await tx.execute(`${select} ORDER BY mr.generated_at DESC, mr.id DESC LIMIT ?`, [...filterParams, limit]))[0];
         return withPagination(rows.map((row) => ({

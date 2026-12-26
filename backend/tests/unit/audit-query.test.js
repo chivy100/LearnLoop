@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAuditQueryService } from '../../src/modules/trust-governance/audit-query.service.js';
+import { ORG_ACTION_CODES, PLATFORM_ACTION_CODES, createAuditQueryService } from '../../src/modules/trust-governance/audit-query.service.js';
 import { createAuthzTransactionCoordinator } from '../../src/modules/trust-governance/authz-tx.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
 
@@ -43,7 +43,7 @@ test('Org audit query is pinned to live authorized organization and returns stri
   assert.equal(auditQueries.length, 2);
   for (const query of auditQueries) {
     assert.match(query.sql, /a\.organization_id = \?/u);
-    assert.match(query.sql, /a\.action_code IN \((\?, ){8}\?\)/u);
+    assert.match(query.sql, /a\.action_code IN \((\?, ){9}\?\)/u);
     assert.doesNotMatch(query.sql, /metadata_json|reason_text|target_ref|actor_user_id/u);
     assert.equal(query.params[0], 8);
     assert.ok(query.params.includes('2026-12-01 00:00:00.000'));
@@ -173,5 +173,34 @@ test('support events are platform-only metadata-only and strictly excluded from 
   for (const query of orgUnfiltered.calls.filter(({ sql }) => sql.includes('FROM audit_logs'))) {
     assert.equal(query.params.includes('SUPPORT_EXCEPTIONAL_IDENTITY_ACCESS'), false);
     assert.equal(query.params.includes('SUPPORT_AUDIENCE_NARROWED'), false);
+  }
+});
+
+test('every PLATFORM_ACTION_CODES and ORG_ACTION_CODES entry is accepted in its scope and platform-only codes fail 422 in org scope', async () => {
+  const authContext = { userId: 3, tokenVersion: '4' };
+  const platform = serviceFor();
+  for (const code of PLATFORM_ACTION_CODES) {
+    const result = await platform.service.listPlatform({ authContext, actionType: code });
+    assert.ok(Array.isArray(result.items), code);
+  }
+  const org = serviceFor();
+  for (const code of ORG_ACTION_CODES) {
+    const result = await org.service.listOrganization({ authContext, orgPublicId: ORG, actionType: code });
+    assert.ok(Array.isArray(result.items), code);
+  }
+  const orgSet = new Set(ORG_ACTION_CODES);
+  const platformOnly = PLATFORM_ACTION_CODES.filter((code) => !orgSet.has(code));
+  assert.ok(platformOnly.length > 0);
+  for (const code of platformOnly) {
+    await assert.rejects(
+      () => org.service.listOrganization({ authContext, orgPublicId: ORG, actionType: code }),
+      (error) => error.statusCode === 422,
+      code,
+    );
+  }
+  // Unapproved module operational events remain denied on both scopes.
+  for (const unapproved of ['COMMUNITY_CONTENT_REPORTED', 'EDU_PROPOSAL_CREATED', 'GROWTH_JOURNAL_CONSENT_GRANTED', 'SUPPORT_FEEDBACK_SUBMITTED']) {
+    await assert.rejects(() => platform.service.listPlatform({ authContext, actionType: unapproved }), (e) => e.statusCode === 422);
+    await assert.rejects(() => org.service.listOrganization({ authContext, orgPublicId: ORG, actionType: unapproved }), (e) => e.statusCode === 422);
   }
 });

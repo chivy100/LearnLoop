@@ -186,6 +186,8 @@ Mở trình duyệt và truy cập:
 
 Bạn có thể đăng nhập bằng một trong các tài khoản mẫu ở Mục 4.
 
+**Lưu ý về trang thị trường:** trang **Việc làm IT** và **Báo cáo thị trường** mặc định hiển thị dữ liệu **Thực tế**. Ngay sau khi cài đặt chưa có dữ liệu thực tế nên danh sách sẽ trống. Hãy chọn **Demo** ở mục **Chế độ dữ liệu** để xem 26 tin mẫu, hoặc đồng bộ dữ liệu thật theo Mục 8.
+
 Nếu muốn kiểm tra riêng phần xử lý phía máy chủ, mở địa chỉ `http://127.0.0.1:3000/api/v1/healthz`. Địa chỉ này dùng để kiểm tra máy chủ có đang hoạt động hay không; người dùng thông thường không cần truy cập.
 
 ---
@@ -356,6 +358,8 @@ Việc này làm theo **hai đợt**, theo đúng thứ tự: đợt `g5-foundat
    mysql -u root -p learnloop_dev -e "source db/provision/03_app_grants.sql"
    mysql -u root -p learnloop_dev -e "source db/provision/04_support_identity_boundary.sql"
    ```
+
+   > **Lưu ý khi nâng cấp database đã tạo trước đó:** `db/provision/03_app_grants.sql` có quyền `DELETE` phạm vi riêng trên bảng `learnloop_dev.job_posting_skills` để đồng bộ thị trường xóa các kỹ năng lỗi thời của tin tuyển dụng. Khi nâng cấp môi trường có sẵn, người dùng cài theo Mục 3 chỉ cần chạy `npm run migrate`; với MySQL tự quản lý, người quản trị cần áp dụng lại `03_app_grants.sql` hoặc cấp riêng `GRANT SELECT, INSERT, DELETE ON learnloop_dev.job_posting_skills TO 'learnloop_app'@'localhost';`.
 
 6. **Kiểm tra kết nối.** Tại thư mục `backend/`:
 

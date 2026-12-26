@@ -259,8 +259,11 @@ export function createSupportRepository() {
       }
       params.push(isAdmin ? 1 : 0, userId, userId);
       const select = `SELECT sc.id, sc.created_at AS createdAt, sc.case_ref AS caseRef, sc.status, fs.topic, fs.body,
-              fs.display_period_bucket AS displayPeriodBucket
-            FROM support_cases sc JOIN feedback_submissions fs ON fs.id = sc.feedback_id
+              fs.display_period_bucket AS displayPeriodBucket,
+              hu.public_id AS assignedHandlerPublicId, hu.display_name AS assignedHandlerDisplayName
+            FROM support_cases sc
+            JOIN feedback_submissions fs ON fs.id = sc.feedback_id
+            LEFT JOIN users hu ON hu.id = sc.assigned_handler_user_id
             WHERE sc.organization_id = ?${cursorClause} AND (? = 1 OR sc.assigned_handler_user_id = ?
               OR (sc.assigned_handler_user_id IS NULL AND fs.target_recipient_user_id = ?))`;
       if (list) {
@@ -273,12 +276,31 @@ export function createSupportRepository() {
       return { rows, pagination: null };
     },
 
+    async findUserByPublicIdForShare(tx, publicId) {
+      const [rows] = await tx.execute(
+        'SELECT id, public_id, display_name, status, email_verified_at FROM users WHERE public_id = ? LIMIT 1 FOR SHARE',
+        [publicId],
+      );
+      return rows[0] ?? null;
+    },
+
+    async findUserPublicIdById(tx, userId) {
+      const [rows] = await tx.execute(
+        'SELECT id, public_id, display_name FROM users WHERE id = ? LIMIT 1',
+        [userId],
+      );
+      return rows[0] ?? null;
+    },
+
     async findHandlerCaseDetail(tx, { caseRef, organizationId }) {
       const [rows] = await tx.execute(
         `SELECT sc.id, sc.case_ref AS caseRef, sc.status, fs.topic, fs.body,
               fs.display_period_bucket AS displayPeriodBucket,
-              sc.assigned_handler_user_id AS assignedHandlerUserId, fs.target_recipient_user_id AS targetRecipientUserId
-            FROM support_cases sc JOIN feedback_submissions fs ON fs.id = sc.feedback_id
+              sc.assigned_handler_user_id AS assignedHandlerUserId, fs.target_recipient_user_id AS targetRecipientUserId,
+              hu.public_id AS assignedHandlerPublicId, hu.display_name AS assignedHandlerDisplayName
+            FROM support_cases sc
+            JOIN feedback_submissions fs ON fs.id = sc.feedback_id
+            LEFT JOIN users hu ON hu.id = sc.assigned_handler_user_id
             WHERE sc.case_ref = ? AND sc.organization_id = ? LIMIT 1`,
         [caseRef, organizationId],
       );
@@ -382,6 +404,7 @@ export function createSupportRepository() {
     async listSenderCases(tx, { senderRef, list = null }) {
       const select = `SELECT sc.id, sc.case_ref AS caseRef, sc.status, fs.topic, fs.body,
               fs.created_at AS submittedAt, sc.sender_rating AS rating,
+              (sc.assigned_handler_user_id IS NOT NULL) AS isAssigned,
               (SELECT MAX(d.sender_visible_at) FROM support_identity_disclosures d
                 WHERE d.support_case_id = sc.id) AS identityAccessedAt
             FROM feedback_sender_refs fsr
@@ -436,7 +459,7 @@ export function createSupportRepository() {
 
     async lockSenderCaseForUpdate(tx, { caseId, feedbackId }) {
       const [rows] = await tx.execute(
-        'SELECT id, case_ref, status FROM support_cases WHERE id = ? AND feedback_id = ? FOR UPDATE',
+        'SELECT id, case_ref, status, assigned_handler_user_id FROM support_cases WHERE id = ? AND feedback_id = ? FOR UPDATE',
         [caseId, feedbackId],
       );
       return rows[0] ?? null;

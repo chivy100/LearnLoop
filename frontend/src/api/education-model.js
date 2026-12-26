@@ -309,15 +309,11 @@ export function getRecentFinalizedPeriodBuckets({ now = new Date(), count = 6 } 
  * Suppression display helpers (never infer counts < 10 or expose suppressed values).
  */
 export function isCellSuppressed(cell) {
-  if (!cell || typeof cell !== 'object') return true;
+  if (!cell || typeof cell !== 'object' || Array.isArray(cell)) return true;
   if (cell.suppressed === true) return true;
-  if (cell.status === 'INSUFFICIENT_DATA') return true;
-  if (
-    cell.suppressionState === SUPPRESSION_STATES.PRIMARY
-    || cell.suppressionState === SUPPRESSION_STATES.COMPLEMENTARY
-  ) {
-    return true;
-  }
+  if (cell.suppressed !== undefined && cell.suppressed !== false) return true;
+  if (cell.status !== undefined && cell.status !== 'AVAILABLE') return true;
+  if (cell.suppressionState !== SUPPRESSION_STATES.VISIBLE) return true;
   return false;
 }
 

@@ -53,15 +53,16 @@ export default function FeedbackCasesPage() {
   }
 
   async function close(item) {
+    const isWithdrawal = ['received', 'classified'].includes(item.status);
     if (!closeReason.trim()) {
-      setError(t('Vui lòng nhập lý do đóng hồ sơ.'));
+      setError(isWithdrawal ? t('Vui lòng nhập lý do rút phản hồi.') : t('Vui lòng nhập lý do đóng hồ sơ.'));
       return;
     }
     setBusyRef(item.caseRef);
     setError(null);
     try {
       await feedbackApi.verifyOrClose(item.caseRef, { action: 'close', reason: closeReason.trim() });
-      setNotice(t('Đã đóng hồ sơ phản hồi.'));
+      setNotice(isWithdrawal ? t('Đã rút phản hồi.') : t('Đã đóng hồ sơ phản hồi.'));
       setCloseRef(null);
       setCloseReason('');
       await load();
@@ -130,11 +131,14 @@ export default function FeedbackCasesPage() {
                   </Button>
                 </div>
               )}
-              {['assigned', 'in_progress', 'responded'].includes(item.status) && (
-                closeRef === item.caseRef ? (
+              {((['received', 'classified'].includes(item.status) && !item.isAssigned) || ['assigned', 'in_progress', 'responded'].includes(item.status)) && (() => {
+                const isWithdrawal = ['received', 'classified'].includes(item.status);
+                const actionLabel = isWithdrawal ? t('Rút phản hồi') : t('Đóng hồ sơ');
+                const reasonLabel = isWithdrawal ? t('Lý do rút phản hồi') : t('Lý do đóng hồ sơ');
+                return closeRef === item.caseRef ? (
                   <form className="mt-4 grid gap-3" onSubmit={(event) => { event.preventDefault(); void close(item); }}>
                     <label className="field" htmlFor={`close-reason-${item.caseRef}`}>
-                      <span>{t('Lý do đóng hồ sơ')}</span>
+                      <span>{reasonLabel}</span>
                       <textarea
                         id={`close-reason-${item.caseRef}`}
                         name={`closeReason_${item.caseRef}`}
@@ -146,16 +150,16 @@ export default function FeedbackCasesPage() {
                       />
                     </label>
                     <div className="flex gap-2">
-                      <Button type="submit" disabled={busyRef === item.caseRef}>{t('Đóng hồ sơ')}</Button>
+                      <Button type="submit" disabled={busyRef === item.caseRef}>{actionLabel}</Button>
                       <Button type="button" variant="quiet" onClick={() => setCloseRef(null)}>{t('Hủy')}</Button>
                     </div>
                   </form>
                 ) : (
                   <Button className="mt-4" variant="quiet" disabled={busyRef === item.caseRef} onClick={() => { setCloseRef(item.caseRef); setCloseReason(''); }}>
-                    {t('Đóng hồ sơ')}
+                    {actionLabel}
                   </Button>
-                )
-              )}
+                );
+              })()}
             </li>
           ))}
         </ul>

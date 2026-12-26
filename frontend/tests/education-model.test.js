@@ -92,6 +92,22 @@ test('suppression display helpers never expose suppressed values', () => {
     complementarySuppressed: 1,
     hasSuppressed: true,
   });
+
+  // fail-closed when suppressionState is missing, empty, or unrecognized.
+  for (const invalidCell of [
+    null,
+    undefined,
+    { id: '1', label: 'Missing state', value: 4.5 },
+    { id: '2', label: 'Null state', value: 4.5, suppressionState: null },
+    { id: '3', label: 'Empty state', value: 4.5, suppressionState: '' },
+    { id: '4', label: 'Generic suppressed', value: 4.5, suppressionState: 'suppressed' },
+    { id: '5', label: 'Unknown state', value: 4.5, suppressionState: 'partial_hidden' },
+    { id: '6', label: 'String suppressed', value: 4.5, suppressionState: 'visible', suppressed: 'false' },
+    { id: '7', label: 'Bad status', value: 4.5, suppressionState: 'visible', status: 'UNKNOWN' },
+  ]) {
+    assert.equal(isCellSuppressed(invalidCell), true);
+    assert.equal(formatSuppressedValue(invalidCell, { reportCode: REPORT_CODES.COHORT_PULSE_CONFIDENCE }), '—');
+  }
 });
 
 test('8-state proposal lifecycle and mandatory fields validator', () => {

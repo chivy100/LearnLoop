@@ -22,7 +22,7 @@ function coordinatorFor({ queueRows = [], senderRows = [] } = {}) {
         if (sql.includes('FROM users WHERE id =')) return [[{ id: 9, status: 'active', token_version: '1' }]];
         if (sql.includes('FROM org_memberships WHERE organization_id = ? AND user_id = ?')) return [[{ id: 19, organization_id: 20, user_id: 9, status: 'active', permission_version: '1' }]];
         if (sql.includes('FROM membership_roles WHERE org_membership_id = ?')) return [[{ role_code: 'instructor' }]];
-        if (sql.includes('FROM support_cases sc JOIN feedback_submissions fs')) return [queueRows];
+        if (sql.includes('FROM support_cases sc') && sql.includes('JOIN feedback_submissions fs')) return [queueRows];
         if (sql.includes('FROM feedback_sender_refs fsr')) return [senderRows];
         if (sql.includes('FROM case_status_history')) return [[{ fromStatus: null, toStatus: 'received', actorRole: 'learner', reason: null, changedAt: '2026-12-20 12:00:00' }]];
         if (sql.includes('FROM case_responses')) return [[]];

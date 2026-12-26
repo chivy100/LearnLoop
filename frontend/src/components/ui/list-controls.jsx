@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Button from './button.jsx';
 import Input from './input.jsx';
 import { t } from '../../i18n/locale.js';
@@ -6,6 +6,7 @@ import { t } from '../../i18n/locale.js';
 /** Search box, sort picker and pager for a list that the Backend searches, sorts and pages. */
 export default function ListControls({ list, label, sorts, pagination, hideSearch = false, filters = [] }) {
   const [term, setTerm] = useState(list.q);
+  useEffect(() => { setTerm(list.q); }, [list.q]);
   const total = pagination?.total;
   const limit = pagination?.limit ?? 20;
   const from = total ? list.offset + 1 : 0;

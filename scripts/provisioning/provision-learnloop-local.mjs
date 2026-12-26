@@ -539,7 +539,7 @@ export function g5TestAppGrantGate(schema, migrationPlan) {
   // (All 9 executable SQL files including excluded 010 total 62 tables, 146 FKs, 53 UNIQUE defs, 86 explicit secondary indexes.)
   if (schema.tableCount !== 55 || schema.foreignKeyCount !== 126 || schema.uniqueDefinitionCount !== 45
     || schema.poDb01CompliantTableCount !== 55) {
-    return failResult('Test schema metadata does not meet the G5 table/FK/unique/PO-DB-01 postflight counts.');
+    return failResult('Test schema metadata does not meet the expected table, foreign key and unique index counts.');
   }
   const requiredTables = Object.values(manifest.app.testProfileGroups).flat();
   if (!requiredTables.every((table) => schema.tables?.includes(table))) {

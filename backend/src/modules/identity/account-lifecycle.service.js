@@ -238,6 +238,9 @@ export function createAccountLifecycleService({
         if (closing) await finalClose(tx, { target, actorUserId: liveContext.user.id, reason: cleanReason, requestId: eventId, deletionSource: 'platform_admin' });
         else {
           await repository.revokeActiveAndRotatedSessions(tx, target.id);
+          if (status === 'suspended') {
+            await repository.revokeUserSecurityTokens(tx, target.id);
+          }
           await repository.updateUserStatus(tx, { status, userId: target.id });
           await repository.insertAccountStatusHistory(tx, {
             userId: target.id,

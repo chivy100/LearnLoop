@@ -14,15 +14,16 @@ function invoke(middleware, req = {}) {
   }, {}, (error) => resolve(error ?? null)));
 }
 
-test('approved policy classes have isolated stores and exact bounded capacities', async (t) => {
+test('approved policy classes have isolated IP and actor stores and exact bounded capacities', async (t) => {
   const limiters = createAuthRateLimiters();
   t.after(() => limiters.shutdown());
   assert.notEqual(limiters.platformAdminIpLimiter, limiters.accountClosureIpLimiter);
-  const platformStore = limiters.trackedStores.find((store) => store === limiters.trackedStores.at(-2));
-  const closureStore = limiters.trackedStores.at(-1);
-  assert.notEqual(platformStore, closureStore);
-  assert.equal(platformStore.maxEntries, 10_000);
-  assert.equal(closureStore.maxEntries, 10_000);
+  const [platformIpStore, platformActorStore, closureIpStore, closureActorStore] = limiters.trackedStores.slice(-4);
+  const distinct = new Set([platformIpStore, platformActorStore, closureIpStore, closureActorStore]);
+  assert.equal(distinct.size, 4, 'IP and actor limiters must not share BoundedMemoryStore instances');
+  for (const store of distinct) {
+    assert.equal(store.maxEntries, 10_000);
+  }
 });
 
 test('Platform Admin IP and actor buckets enforce shared 60 and 30 limits', async (t) => {
@@ -53,12 +54,30 @@ test('bounded store saturation and store exceptions fail closed without leaking 
   const denied = await invoke(limiters.platformAdminIpLimiter, { socket: { remoteAddress: '127.0.0.8' } });
   assert.equal(denied?.statusCode, 429);
   assert.equal(denied?.code, 'RATE_LIMIT_EXCEEDED');
-  const platformStore = limiters.trackedStores.at(-2);
-  platformStore.consume = () => { throw new Error('private store detail'); };
+  // IP store saturation must NOT block legitimate actor buckets.
+  assert.equal(await invoke(limiters.platformAdminActorLimiter, { auth: { userId: 77 } }), null);
+  const platformIpStore = limiters.trackedStores.at(-4);
+  platformIpStore.consume = () => { throw new Error('private store detail'); };
   const unavailable = await invoke(limiters.platformAdminIpLimiter);
   assert.equal(unavailable?.statusCode, 503);
   assert.equal(unavailable?.code, 'SERVICE_UNAVAILABLE');
   assert.doesNotMatch(unavailable.message, /private store detail/u);
+});
+
+test('IP flood does not exhaust actor quota for platformAdmin or accountClosure', async (t) => {
+  const limiters = createAuthRateLimiters({ maxEntries: 3 });
+  t.after(() => limiters.shutdown());
+  for (let i = 1; i <= 5; i += 1) {
+    await invoke(limiters.platformAdminIpLimiter, { socket: { remoteAddress: `127.0.1.${i}` } });
+    await invoke(limiters.accountClosureIpLimiter, { socket: { remoteAddress: `127.0.2.${i}` } });
+  }
+  assert.equal((await invoke(limiters.platformAdminIpLimiter, { socket: { remoteAddress: '127.0.1.99' } }))?.statusCode, 429);
+  assert.equal((await invoke(limiters.accountClosureIpLimiter, { socket: { remoteAddress: '127.0.2.99' } }))?.statusCode, 429);
+  assert.equal(await invoke(limiters.platformAdminActorLimiter, { auth: { userId: 501 } }), null);
+  assert.equal(await invoke(limiters.accountClosureActorLimiter, { auth: { userId: 502 } }), null);
+  for (const store of limiters.trackedStores.slice(-4)) {
+    assert.ok(store.getActiveEntryCount() <= 3);
+  }
 });
 
 test('actor buckets reject missing or client-supplied identities', async (t) => {

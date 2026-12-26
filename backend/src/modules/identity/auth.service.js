@@ -483,24 +483,8 @@ export function createAuthService({
       resetContext.revokedAt !== null ||
       !Number.isFinite(expiresMs) ||
       currentNow.getTime() >= expiresMs ||
-      resetContext.userStatus === 'disabled_pseudonymized' ||
-      resetContext.userStatus === 'pending_verification'
+      resetContext.userStatus !== 'active'
     ) {
-      throw new AppError({
-        statusCode: 401,
-        code: 'INVALID_RESET_TOKEN',
-        message: 'Password reset token is invalid or expired',
-      });
-    }
-
-    if (resetContext.userStatus === 'suspended') {
-      throw new AppError({
-        statusCode: 403,
-        code: 'ACCOUNT_SUSPENDED',
-        message: 'Account is suspended',
-      });
-    }
-    if (resetContext.userStatus !== 'active') {
       throw new AppError({
         statusCode: 401,
         code: 'INVALID_RESET_TOKEN',

@@ -11,6 +11,7 @@ import {
   getEducationCapabilities,
   getRecentFinalizedPeriodBuckets,
   getSuppressionBadge,
+  isCellSuppressed,
   summarizeSuppression,
   validatePeriodBucket,
 } from '../api/education-model.js';
@@ -52,11 +53,20 @@ export default function EducationDashboardPage() {
 
   const [reportData, setReportData] = useState(null);
   const [topicsData, setTopicsData] = useState(null);
+  const [topicsLoading, setTopicsLoading] = useState(false);
+  const [topicsError, setTopicsError] = useState(null);
   const [snapshotResult, setSnapshotResult] = useState(null);
   const [validationMessage, setValidationMessage] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [persisting, setPersisting] = useState(false);
+
+  function parseStrictCorrectionVersion(raw) {
+    const trimmed = String(raw ?? '').trim();
+    if (!/^[1-9]\d*$/.test(trimmed)) return null;
+    const numeric = Number(trimmed);
+    return Number.isSafeInteger(numeric) && numeric >= 1 ? numeric : null;
+  }
 
   useEffect(() => {
     if (
@@ -83,8 +93,8 @@ export default function EducationDashboardPage() {
       return;
     }
 
-    const trimmedVersion = correctionVersion.trim();
-    if (trimmedVersion && !/^[1-9]\d*$/.test(trimmedVersion)) {
+    const parsedVersion = parseStrictCorrectionVersion(correctionVersion);
+    if (parsedVersion === null) {
       setValidationMessage(t('Phiên bản hiệu chỉnh phải là số nguyên ≥ 1.'));
       return;
     }
@@ -92,13 +102,14 @@ export default function EducationDashboardPage() {
     setValidationMessage(null);
     setError(null);
     setLoading(true);
+    setTopicsError(null);
 
     const signal = getOrganizationRequestSignal();
     const queryParams = {
       reportCode,
       periodBucket: periodCheck.key,
       cohortId: trimmedCohort || undefined,
-      correctionVersion: trimmedVersion || '1',
+      correctionVersion: String(parsedVersion),
     };
 
     try {
@@ -106,22 +117,31 @@ export default function EducationDashboardPage() {
       setReportData(nextReport);
 
       if (capabilities.canViewTopics) {
+        setTopicsLoading(true);
         try {
           const nextTopics = await educationApi.getEducationTopics(
             orgId,
             {
               periodBucket: periodCheck.key,
               cohortId: trimmedCohort || undefined,
-              correctionVersion: trimmedVersion || '1',
+              correctionVersion: String(parsedVersion),
             },
             { signal },
           );
           setTopicsData(nextTopics);
-        } catch {
-          setTopicsData(null);
+          setTopicsError(null);
+        } catch (nextTopicsError) {
+          if (nextTopicsError?.name !== 'CanceledError' && nextTopicsError?.code !== 'ERR_CANCELED') {
+            setTopicsData(null);
+            setTopicsError(nextTopicsError);
+          }
+        } finally {
+          setTopicsLoading(false);
         }
       } else {
         setTopicsData(null);
+        setTopicsError(null);
+        setTopicsLoading(false);
       }
     } catch (requestError) {
       if (requestError?.name !== 'CanceledError' && requestError?.code !== 'ERR_CANCELED') {
@@ -151,6 +171,12 @@ export default function EducationDashboardPage() {
       return;
     }
 
+    const parsedVersion = parseStrictCorrectionVersion(correctionVersion);
+    if (parsedVersion === null) {
+      setValidationMessage(t('Phiên bản hiệu chỉnh phải là số nguyên ≥ 1.'));
+      return;
+    }
+
     setPersisting(true);
     setValidationMessage(null);
     setError(null);
@@ -160,7 +186,7 @@ export default function EducationDashboardPage() {
       const payload = {
         reportCode,
         periodBucket: periodCheck.key,
-        correctionVersion: Number(correctionVersion.trim() || '1'),
+        correctionVersion: parsedVersion,
       };
       if (trimmedCohort) payload.cohortId = Number(trimmedCohort);
       const saved = await educationApi.persistEducationSnapshot(orgId, payload, {
@@ -183,7 +209,7 @@ export default function EducationDashboardPage() {
   const reportSummary = useMemo(() => summarizeSuppression(reportData?.cells || []), [reportData]);
   const topicsSummary = useMemo(() => summarizeSuppression(topicsData?.cells || []), [topicsData]);
   const chartItems = useMemo(() => (reportData?.cells || []).map((cell) => {
-    const isSuppressed = cell.suppressionState && cell.suppressionState !== 'visible';
+    const isSuppressed = isCellSuppressed(cell);
     if (isSuppressed) {
       const badge = getSuppressionBadge(cell);
       return {
@@ -358,7 +384,7 @@ export default function EducationDashboardPage() {
               <strong>{t('Đã lưu bản chốt số liệu #{id}', { id: snapshotResult.id })}</strong>{' '}{t('({periodBucketKey} · {reportCatalogueCode}). Trạng thái:', { periodBucketKey: snapshotResult.periodBucketKey, reportCatalogueCode: snapshotResult.reportCatalogueCode })}{' '}
               {snapshotResult.suppressionState === 'visible'
                 ? t('Hiển thị ({distinctContributorsCount} người đóng góp khác nhau) — đủ điều kiện liên kết với Đề xuất cải tiến.', { distinctContributorsCount: snapshotResult.distinctContributorsCount })
-                : t('{suppressionState} — đã bị ẩn (< {MIN_DISTINCT_CONTRIBUTORS} hoặc ẩn bổ sung); không thể liên kết với Đề xuất cải tiến.', { suppressionState: snapshotResult.suppressionState, MIN_DISTINCT_CONTRIBUTORS })}
+                : t('{suppressionLabel} — không thể liên kết với Đề xuất cải tiến.', { suppressionLabel: getSuppressionBadge(snapshotResult).label })}
             </Alert>
           )}
         </CardContent>
@@ -391,7 +417,9 @@ export default function EducationDashboardPage() {
         title={`${reportMeta.label}${reportData?.periodBucket ? ` · ${reportData.periodBucket}` : ''}`}
         cells={reportData?.cells || []}
         preSuppressed
-        formatValue={(row) => formatSuppressedValue(row, { reportCode })}
+        formatValue={(row) => (row.suppressed
+          ? '—'
+          : formatSuppressedValue({ ...row, status: 'AVAILABLE', suppressionState: 'visible' }, { reportCode }))}
         emptyMessage={loading ? t('Đang tải báo cáo tổng hợp…') : t('Chưa có dữ liệu tổng hợp đã chốt cho kỳ này.')}
       />
 
@@ -412,7 +440,11 @@ export default function EducationDashboardPage() {
                 {t('{suppressedCells} nhóm chủ đề bị ẩn theo ngưỡng riêng tư N ≥ {MIN_DISTINCT_CONTRIBUTORS} người đóng góp khác nhau.', { suppressedCells: topicsSummary.suppressedCells, MIN_DISTINCT_CONTRIBUTORS })}
               </Alert>
             )}
-            {(!topicsData?.cells || topicsData.cells.length === 0) ? (
+            {topicsLoading ? (
+              <SkeletonTable rows={2} cols={3} />
+            ) : topicsError ? (
+              <CanonicalErrorAlert error={topicsError} onRetry={() => { void loadAnalytics(); }} />
+            ) : (!topicsData?.cells || topicsData.cells.length === 0) ? (
               <EmptyState
                 compact
                 icon={MessageSquare}

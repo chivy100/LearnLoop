@@ -55,6 +55,15 @@ test('[GATED MYSQL INTEGRATION] aggregate report ledger', {
       assert.equal((await admit(org, alice, [people(100, 112)])).recorded, 1, 'a disjoint group is allowed');
     });
 
+    await t.test('within-response overlapping cells differing by 1 to 9 are refused atomically', async () => {
+      const org = await organization();
+      await blocked(admit(org, alice, [people(1, 20), people(1, 21)]));
+      await blocked(admit(org, alice, [people(1, 20), people(1, 29)]));
+      assert.equal(await entries(org), 0, 'rejected multi-cell response must not write anything');
+      assert.equal((await admit(org, alice, [people(1, 20), people(1, 30)])).recorded, 2);
+      assert.equal((await admit(org, alice, [people(200, 212), people(300, 312)])).recorded, 2);
+    });
+
     await t.test('another account, another report of the dataset and an overlapping period are correlated', async () => {
       const org = await organization();
       await admit(org, alice, [people(1, 20)]);

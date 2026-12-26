@@ -329,7 +329,37 @@ export function createEducationRepository() {
       }
 
       const sql = `SELECT id, organization_id, cohort_id, aggregate_snapshot_id, owner_user_id,
-                created_by_user_id, (SELECT COUNT(*) FROM proposal_reviews r WHERE r.improvement_proposal_id = improvement_proposals.id AND r.decision = 'approve') AS approving_reviews,
+                created_by_user_id,
+                (CASE
+                  WHEN EXISTS (
+                    SELECT 1 FROM proposal_reviews rr
+                    WHERE rr.improvement_proposal_id = improvement_proposals.id
+                      AND rr.decision = 'reject'
+                      AND EXISTS (
+                        SELECT 1 FROM org_memberships om
+                          JOIN users u ON u.id = om.user_id AND u.status = 'active'
+                          JOIN membership_roles mr ON mr.org_membership_id = om.id
+                            AND mr.status = 'active' AND mr.role_code IN ('instructor', 'org_admin')
+                        WHERE om.organization_id = improvement_proposals.organization_id
+                          AND om.user_id = rr.reviewer_user_id AND om.status = 'active'
+                      )
+                  ) THEN 0
+                  ELSE (
+                    SELECT COUNT(DISTINCT r.reviewer_user_id)
+                    FROM proposal_reviews r
+                    WHERE r.improvement_proposal_id = improvement_proposals.id
+                      AND r.decision = 'approve'
+                      AND (improvement_proposals.owner_user_id IS NULL OR r.reviewer_user_id <> improvement_proposals.owner_user_id)
+                      AND EXISTS (
+                        SELECT 1 FROM org_memberships om
+                          JOIN users u ON u.id = om.user_id AND u.status = 'active'
+                          JOIN membership_roles mr ON mr.org_membership_id = om.id
+                            AND mr.status = 'active' AND mr.role_code IN ('instructor', 'org_admin')
+                        WHERE om.organization_id = improvement_proposals.organization_id
+                          AND om.user_id = r.reviewer_user_id AND om.status = 'active'
+                      )
+                  )
+                END) AS approving_reviews,
                 title, problem_summary, evidence_summary, status,
                 decision_reason, implementation_note, outcome_summary,
                 created_at, updated_at
@@ -348,7 +378,37 @@ export function createEducationRepository() {
     async findProposalById(tx, { id, organizationId }) {
       const [rows] = await tx.execute(
         `SELECT id, organization_id, cohort_id, aggregate_snapshot_id, owner_user_id,
-                created_by_user_id, (SELECT COUNT(*) FROM proposal_reviews r WHERE r.improvement_proposal_id = improvement_proposals.id AND r.decision = 'approve') AS approving_reviews,
+                created_by_user_id,
+                (CASE
+                  WHEN EXISTS (
+                    SELECT 1 FROM proposal_reviews rr
+                    WHERE rr.improvement_proposal_id = improvement_proposals.id
+                      AND rr.decision = 'reject'
+                      AND EXISTS (
+                        SELECT 1 FROM org_memberships om
+                          JOIN users u ON u.id = om.user_id AND u.status = 'active'
+                          JOIN membership_roles mr ON mr.org_membership_id = om.id
+                            AND mr.status = 'active' AND mr.role_code IN ('instructor', 'org_admin')
+                        WHERE om.organization_id = improvement_proposals.organization_id
+                          AND om.user_id = rr.reviewer_user_id AND om.status = 'active'
+                      )
+                  ) THEN 0
+                  ELSE (
+                    SELECT COUNT(DISTINCT r.reviewer_user_id)
+                    FROM proposal_reviews r
+                    WHERE r.improvement_proposal_id = improvement_proposals.id
+                      AND r.decision = 'approve'
+                      AND (improvement_proposals.owner_user_id IS NULL OR r.reviewer_user_id <> improvement_proposals.owner_user_id)
+                      AND EXISTS (
+                        SELECT 1 FROM org_memberships om
+                          JOIN users u ON u.id = om.user_id AND u.status = 'active'
+                          JOIN membership_roles mr ON mr.org_membership_id = om.id
+                            AND mr.status = 'active' AND mr.role_code IN ('instructor', 'org_admin')
+                        WHERE om.organization_id = improvement_proposals.organization_id
+                          AND om.user_id = r.reviewer_user_id AND om.status = 'active'
+                      )
+                  )
+                END) AS approving_reviews,
                 title, problem_summary, evidence_summary, status,
                 decision_reason, implementation_note, outcome_summary,
                 created_at, updated_at

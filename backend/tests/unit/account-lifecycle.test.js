@@ -3,6 +3,7 @@ import test from 'node:test';
 import { AppError } from '../../src/shared/errors/app-error.js';
 import { createAuthzTransactionCoordinator } from '../../src/modules/trust-governance/authz-tx.js';
 import { createAccountLifecycleService } from '../../src/modules/identity/account-lifecycle.service.js';
+import { createAuthService } from '../../src/modules/identity/auth.service.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -522,4 +523,60 @@ test('refuses to close or self-delete an account that still holds Platform Admin
     currentPassword: 'test-only-password',
   }), (error) => error.code === 'PLATFORM_ROLE_MUST_BE_REVOKED');
   assert.equal(state.participantClosures.length, 0);
+});
+
+test('suspending an account revokes outstanding user_security_tokens and reset confirm does not leak suspended status', async () => {
+  const { state, service } = makeAdminTargetHarness();
+  await service.changeStatus({
+    authContext: { userId: 1, tokenVersion: '4' },
+    targetUserPublicId: TARGET,
+    status: 'suspended',
+    reason: 'Suspicious activity',
+    stepUpPassword: 'test-only-password',
+  });
+  assert.ok(
+    state.statements.some(([sql]) => sql.includes('UPDATE user_security_tokens SET revoked_at = UTC_TIMESTAMP(3)') && sql.includes('consumed_at IS NULL AND revoked_at IS NULL')),
+    'expected suspension to revoke active user_security_tokens',
+  );
+
+  // Rollback must leave user active when audit fails after token revocation statement.
+  const rolledBack = makeAdminTargetHarness({ auditFailure: new Error('audit down') });
+  await assert.rejects(
+    rolledBack.service.changeStatus({
+      authContext: { userId: 1, tokenVersion: '4' },
+      targetUserPublicId: TARGET,
+      status: 'suspended',
+      reason: 'Should roll back',
+      stepUpPassword: 'test-only-password',
+    }),
+    /audit down/u,
+  );
+  assert.equal(rolledBack.state.users[1].status, 'active');
+  assert.equal(rolledBack.state.rollbacks, 1);
+
+  // confirmPasswordReset must return uniform 401 INVALID_RESET_TOKEN for suspended users (never 403 ACCOUNT_SUSPENDED).
+  const authService = createAuthService({
+    authRepository: {
+      findResetContextByTokenHash: async () => ({
+        tokenPurpose: 'password_reset',
+        consumedAt: null,
+        revokedAt: null,
+        expiresAt: new Date(Date.now() + 60_000),
+        userStatus: 'suspended',
+        emailNormalized: 'user@example.test',
+        displayName: 'User',
+      }),
+      confirmPasswordReset: async () => { throw new Error('must not be called'); },
+    },
+    jwtService: {},
+    mailer: {},
+    config: { APP_BASE_URL: 'http://localhost:5173', EMAIL_VERIFY_TTL_MINUTES: 60, PASSWORD_RESET_TTL_MINUTES: 30 },
+  });
+  await assert.rejects(
+    authService.confirmPasswordReset({
+      payload: { token: 'A'.repeat(43), newPassword: 'ValidPassword!12345' },
+      requestId: '22222222-2222-4222-8222-222222222222',
+    }),
+    (error) => error instanceof AppError && error.statusCode === 401 && error.code === 'INVALID_RESET_TOKEN',
+  );
 });

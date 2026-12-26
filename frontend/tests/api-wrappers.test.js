@@ -150,7 +150,7 @@ test('mock adapter emits meta.ai on AI endpoints and enforces org scoping on sha
   assert.equal(aiSuggestUnknown.data.meta.ai.mode, 'mock_deterministic');
   assert.equal(aiSuggestUnknown.data.meta.ai.fallbackReason, 'NO_DETERMINISTIC_FIXTURE');
 
-  const reports = await api.get('/market/reports');
+  const reports = await api.get('/market/reports', { params: { datasetType: 'synthetic' } });
   const interpreted = await api.post(`/market/reports/${reports.data.data[0].publicId}/interpret`);
   assert.equal(interpreted.data.meta.ai.mode, 'mock_deterministic');
 

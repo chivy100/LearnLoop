@@ -1311,15 +1311,6 @@ export function createAuthRepository({ dbGateway, auditWriter, logger = null }) 
         };
       }
       const user = userRows[0];
-      if (user.status === 'suspended') {
-        return {
-          domainError: new AppError({
-            statusCode: 403,
-            code: 'ACCOUNT_SUSPENDED',
-            message: 'Account is suspended',
-          }),
-        };
-      }
       if (user.status !== 'active') {
         return {
           domainError: new AppError({

@@ -119,13 +119,15 @@ export function createMarketSyncRepository({ dbGateway } = {}) {
 
     async updateJobPosting(tx, { id, job, roleId, collectedAtUtc, sourcePublishedAtUtc, sourceUpdatedAtUtc }) {
       requireTransaction(tx);
+      const explicitInactive = job.isActive === false || job.explicitStatus === 'inactive' || job.explicitStatus === 'expired';
+      const activeClause = explicitInactive ? ', is_active = 0' : '';
       await tx.execute(
         `UPDATE job_postings
          SET title = ?, company_name = ?, canonical_role_id = ?, career_level = ?,
              geography_scope = ?, location_label = ?, salary_min = ?, salary_max = ?, currency_code = ?,
              description_summary = ?, source_url = ?, collected_at = ?, source_published_at = ?,
-             source_updated_at = ?, freshness_status = ?, dedup_fingerprint = ?, fingerprint_version = ?,
-             is_active = 1, updated_at = UTC_TIMESTAMP(3)
+             source_updated_at = ?, freshness_status = ?, dedup_fingerprint = ?, fingerprint_version = ?${activeClause},
+             updated_at = UTC_TIMESTAMP(3)
          WHERE id = ?`,
         [
           job.title, job.companyName, roleId, job.careerLevel,
@@ -165,11 +167,53 @@ export function createMarketSyncRepository({ dbGateway } = {}) {
       );
     },
 
+    async deleteStaleJobPostingSkills(tx, { jobPostingId, keepSkillIds }) {
+      requireTransaction(tx);
+      if (!Array.isArray(keepSkillIds) || keepSkillIds.length === 0) {
+        const [result] = await tx.execute(
+          "DELETE FROM job_posting_skills WHERE job_posting_id = ? AND extraction_source = 'import'",
+          [jobPostingId],
+        );
+        return result?.affectedRows ?? 0;
+      }
+      const placeholders = keepSkillIds.map(() => '?').join(', ');
+      const [result] = await tx.execute(
+        `DELETE FROM job_posting_skills
+         WHERE job_posting_id = ? AND extraction_source = 'import'
+           AND canonical_skill_id NOT IN (${placeholders})`,
+        [jobPostingId, ...keepSkillIds],
+      );
+      return result?.affectedRows ?? 0;
+    },
+
     async deactivateJobPosting(tx, { dataSourceId, externalRecordId }) {
       requireTransaction(tx);
       const [result] = await tx.execute(
         'UPDATE job_postings SET is_active = 0, updated_at = UTC_TIMESTAMP(3) WHERE data_source_id = ? AND external_record_id = ? AND is_active = 1',
         [dataSourceId, externalRecordId],
+      );
+      return result?.affectedRows ?? 0;
+    },
+
+    async deactivateAbsentProviderJobs(tx, { dataSourceId, keepExternalIds }) {
+      requireTransaction(tx);
+      if (!Array.isArray(keepExternalIds)) {
+        throw new TypeError('deactivateAbsentProviderJobs requires a complete external ID array');
+      }
+      if (keepExternalIds.length === 0) {
+        const [result] = await tx.execute(
+          'UPDATE job_postings SET is_active = 0, updated_at = UTC_TIMESTAMP(3) WHERE data_source_id = ? AND external_record_id IS NOT NULL AND is_active = 1',
+          [dataSourceId],
+        );
+        return result?.affectedRows ?? 0;
+      }
+      const placeholders = keepExternalIds.map(() => '?').join(', ');
+      const [result] = await tx.execute(
+        `UPDATE job_postings
+         SET is_active = 0, updated_at = UTC_TIMESTAMP(3)
+         WHERE data_source_id = ? AND external_record_id IS NOT NULL AND is_active = 1
+           AND external_record_id NOT IN (${placeholders})`,
+        [dataSourceId, ...keepExternalIds],
       );
       return result?.affectedRows ?? 0;
     },

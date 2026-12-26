@@ -132,6 +132,13 @@ export function createAccountLifecycleRepository() {
     );
   }
 
+  async function revokeUserSecurityTokens(tx, userId) {
+    await tx.execute(
+      'UPDATE user_security_tokens SET revoked_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND consumed_at IS NULL AND revoked_at IS NULL',
+      [userId],
+    );
+  }
+
   async function deleteUserSecurityTokens(tx, userId) {
     await tx.execute('DELETE FROM user_security_tokens WHERE user_id = ?', [userId]);
   }
@@ -252,6 +259,7 @@ export function createAccountLifecycleRepository() {
     findCredentialPasswordHashForShare,
     revokeAndDeleteSessions,
     revokeActiveAndRotatedSessions,
+    revokeUserSecurityTokens,
     deleteUserSecurityTokens,
     deleteCredentials,
     redactPersonalData,

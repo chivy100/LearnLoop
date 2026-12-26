@@ -239,7 +239,7 @@ export async function runShowcaseSeed({
       let proposalId = await find('improvement_proposals', { organization_id: orgId, title });
       if (proposalId) continue;
       proposalId = await insert('improvement_proposals', {
-        organization_id: orgId, title, cohort_id: cohortA, owner_user_id: users.instructor, status, problem_summary: problem,
+        organization_id: orgId, title, cohort_id: cohortA, owner_user_id: users.instructor, created_by_user_id: users.instructor, status, problem_summary: problem,
         evidence_summary: 'DEMO: Tổng hợp pulse của lớp Alpha (đủ ngưỡng ẩn danh).',
         decision_reason: ['approved', 'rejected', 'deferred', 'implemented'].includes(status) ? 'DEMO: Quyết định của ban đào tạo.' : null,
         implementation_note: status === 'implemented' ? 'DEMO: Đã quay lại và tải lên video mới.' : null,

@@ -44,8 +44,8 @@ GRANT SELECT, INSERT, UPDATE ON learnloop_dev.import_batches TO 'learnloop_app'@
 GRANT SELECT, INSERT, UPDATE ON learnloop_dev.import_rows TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON learnloop_dev.improvement_proposals TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON learnloop_dev.instructor_assignments TO 'learnloop_app'@'localhost';
--- SELECT, INSERT: used by the demo seed only (npm run db:seed:demo).
-GRANT SELECT, INSERT ON learnloop_dev.job_posting_skills TO 'learnloop_app'@'localhost';
+-- SELECT, INSERT: used by demo seed; DELETE: removes stale import-extracted skills during market sync.
+GRANT SELECT, INSERT, DELETE ON learnloop_dev.job_posting_skills TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON learnloop_dev.job_postings TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE ON learnloop_dev.learner_profiles TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE ON learnloop_dev.learning_journals TO 'learnloop_app'@'localhost';

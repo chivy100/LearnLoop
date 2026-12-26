@@ -39,22 +39,26 @@ function zodValidateNewPassword(rawPassword, context, ctx, pathKey) {
   }
 }
 
-export const loginPasswordSchema = z.string().superRefine((val, ctx) => {
-  try {
-    validateLoginPasswordInput(val, 'password');
-  } catch (err) {
-    const firstDetail = err?.details?.[0];
-    ctx.addIssue({
-      code: 'custom',
-      message: err?.message || 'Invalid password input',
-      params: {
-        appErrorCode: 'VALIDATION_ERROR',
-        issueCode: firstDetail?.issue || 'VALIDATION_ERROR',
-        issueMessage: firstDetail?.message || err?.message || 'Invalid password input',
-      },
-    });
-  }
-}).transform((val) => val.normalize('NFC'));
+function createLoginPasswordSchema(fieldName = 'password') {
+  return z.string().superRefine((val, ctx) => {
+    try {
+      validateLoginPasswordInput(val, fieldName);
+    } catch (err) {
+      const firstDetail = err?.details?.[0];
+      ctx.addIssue({
+        code: 'custom',
+        message: err?.message || 'Invalid password input',
+        params: {
+          appErrorCode: 'VALIDATION_ERROR',
+          issueCode: firstDetail?.issue || 'VALIDATION_ERROR',
+          issueMessage: firstDetail?.message || err?.message || 'Invalid password input',
+        },
+      });
+    }
+  }).transform((val) => val.normalize('NFC'));
+}
+
+export const loginPasswordSchema = createLoginPasswordSchema('password');
 
 export const registerBodySchema = z
   .strictObject({
@@ -144,7 +148,7 @@ export const passwordChangeBodySchema = createPasswordChangeBodySchema();
 
 export const accountCloseBodySchema = z.object({
   confirmation: z.literal(true),
-  currentPassword: z.string().min(1).max(128),
+  currentPassword: createLoginPasswordSchema('currentPassword'),
 }).strict();
 
 export function parseStrictDto(schema, payload) {

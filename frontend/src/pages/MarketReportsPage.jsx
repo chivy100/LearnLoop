@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { BarChart3, Clock, Database, Sparkles } from 'lucide-react';
 import { marketApi } from '../api/market.js';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
+import MarketDatasetToggle from '../components/market/MarketDatasetToggle.jsx';
 import AiModeBadge from '../components/ui/ai-mode-badge.jsx';
 import Button from '../components/ui/button.jsx';
 import DataTable from '../components/ui/data-table.jsx';
@@ -16,6 +17,7 @@ import { SkeletonCardList } from '../components/ui/skeleton.jsx';
 import { cleanSyntheticTitle } from '../components/ui/display-hygiene.js';
 import { GEOGRAPHY_LABELS_VI } from '../i18n/vi.js';
 import { t } from '../i18n/locale.js';
+import { useMarketDatasetMode } from '../features/market/market-dataset-mode.js';
 
 const METRIC_COLUMNS = [
   { key: 'label', label: t('Chỉ số'), rowHeader: true },
@@ -30,6 +32,7 @@ const METRIC_COLUMNS = [
 
 export default function MarketReportsPage() {
   const [reports, setReports] = useState([]);
+  const [datasetType, setDatasetType] = useMarketDatasetMode();
   const list = useListQuery('generatedAt', 'desc');
   const [interpretations, setInterpretations] = useState({});
   const [interpretingId, setInterpretingId] = useState(null);
@@ -39,7 +42,7 @@ export default function MarketReportsPage() {
   function loadReports(signal) {
     setLoading(true);
     setError(null);
-    return marketApi.reports({ signal, params: list.params })
+    return marketApi.reports({ signal, params: { ...list.params, datasetType } })
       .then(setReports)
       .catch((next) => { if (next.code !== 'ERR_CANCELED') setError(next); })
       .finally(() => { if (!signal?.aborted) setLoading(false); });
@@ -49,7 +52,7 @@ export default function MarketReportsPage() {
     const controller = new AbortController();
     void loadReports(controller.signal);
     return () => controller.abort();
-  }, [list.params]);
+  }, [list.params, datasetType]);
 
   async function interpret(report) {
     if (interpretingId) return;
@@ -85,17 +88,19 @@ export default function MarketReportsPage() {
         eyebrow={t('Phân tích thị trường · Nguồn gốc minh bạch')}
         title={t('Báo cáo thị trường IT')}
         description={t('Số lượng tin tuyển dụng không đồng nghĩa với số lượt tuyển thực tế hay tổng nhu cầu toàn thị trường. Hãy luôn kiểm tra cỡ mẫu và nguồn dữ liệu.')}
-        actions={<Link className="button button-secondary" to="/market/jobs">{t('Tìm việc làm IT')}</Link>}
+        actions={<Link className="button button-secondary" to={`/market/jobs?datasetType=${encodeURIComponent(datasetType)}`}>{t('Tìm việc làm IT')}</Link>}
       />
 
-      <label className="text-sm text-muted">
-        {t('Loại dữ liệu')}{' '}
-        <select className="ml-1 rounded-md border border-hairline bg-canvas px-2 py-1 text-ink" value={list.filters.datasetType ?? ''} onChange={(event) => list.filter('datasetType', event.target.value)}>
-          <option value="">{t('Tất cả nguồn')}</option>
-          <option value="real">{t('Dữ liệu trực tiếp')}</option>
-          <option value="synthetic">{t('Dữ liệu minh họa')}</option>
-        </select>
-      </label>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline bg-surface px-4 py-3 shadow-card">
+        <MarketDatasetToggle value={datasetType} onChange={setDatasetType} />
+        <p className="text-xs text-muted">
+          {datasetType === 'real'
+            ? t('Mặc định chỉ hiển thị báo cáo từ dữ liệu thực tế (không lẫn Demo).')
+            : datasetType === 'synthetic'
+              ? t('Đang hiển thị báo cáo dữ liệu mô phỏng (Demo).')
+              : t('Đang hiển thị cả báo cáo thực tế và Demo — số lượng bản ghi thực tế và mô phỏng luôn tách riêng.')}
+        </p>
+      </div>
       <ListControls list={list} label={t('Tìm báo cáo')} sorts={[['generatedAt', t('Thời điểm tạo')], ['role', t('Vai trò')], ['sampleSize', t('Cỡ mẫu')]]} pagination={reports.pagination} />
       {loading ? (
         <SkeletonCardList count={2} />
@@ -104,9 +109,9 @@ export default function MarketReportsPage() {
       ) : reports.length === 0 ? (
         <EmptyState
           icon={BarChart3}
-          title={list.q || list.filters.datasetType ? t('Không tìm thấy kết quả phù hợp') : t('Chưa có báo cáo thị trường nào')}
-          description={list.filters.datasetType === 'real' && !list.q ? t('Chưa có báo cáo từ dữ liệu trực tiếp. Chọn "Dữ liệu minh họa" để xem bản demo.') : list.q || list.filters.datasetType ? t('Hãy thử từ khóa khác.') : t('Khi có báo cáo được phát hành, các phân bố và giới hạn mẫu sẽ hiển thị tại đây.')}
-          action={<Link className="button button-primary" to="/market/jobs">{t('Khám phá việc làm IT')}</Link>}
+          title={list.q ? t('Không tìm thấy kết quả phù hợp') : datasetType === 'real' ? t('Chưa có báo cáo từ dữ liệu thực tế') : t('Chưa có báo cáo thị trường nào')}
+          description={datasetType === 'real' && !list.q ? t('Chưa có báo cáo từ dữ liệu thực tế. Chuyển sang chế độ "Demo" để xem bản mô phỏng.') : list.q ? t('Hãy thử từ khóa khác.') : t('Khi có báo cáo được phát hành, các phân bố và giới hạn mẫu sẽ hiển thị tại đây.')}
+          action={<Link className="button button-primary" to={`/market/jobs?datasetType=${encodeURIComponent(datasetType)}`}>{t('Khám phá việc làm IT')}</Link>}
         />
       ) : (
         <div className="grid gap-10">
@@ -117,6 +122,16 @@ export default function MarketReportsPage() {
               ? report.metrics.topSkill.trim()
               : null;
             const hasSynthetic = (report.provenance?.syntheticCount ?? 0) > 0;
+            const hasCsvImported = Boolean(
+              report.provenance?.importedFromFile
+              || (report.provenance?.csvImportedCount ?? 0) > 0
+              || report.metrics?.dataOrigin === 'csv_import',
+            );
+            const reportProvenance = hasSynthetic
+              ? 'SYNTHETIC_DEMO_DATABASE'
+              : hasCsvImported
+                ? 'CSV_IMPORTED'
+                : 'LIVE_BACKEND_DATABASE';
             const sourceNamesText = (report.provenance?.sourceNames || []).map(cleanSyntheticTitle).filter(Boolean).join(', ') || t('Chưa ghi nhận');
 
             return (
@@ -133,7 +148,7 @@ export default function MarketReportsPage() {
                       </p>
                     </div>
                     <ProvenanceBadge
-                      classification={hasSynthetic ? 'SYNTHETIC_DEMO_DATABASE' : 'LIVE_BACKEND_DATABASE'}
+                      classification={reportProvenance}
                       sourceName={sourceNamesText}
                       limitation={hasSynthetic ? t('Mẫu dữ liệu này có bao gồm dữ liệu minh họa, không phản ánh toàn bộ thị trường tuyển dụng.') : null}
                     />
@@ -143,6 +158,9 @@ export default function MarketReportsPage() {
                     items={[
                       { key: 'sample', label: t('Cỡ mẫu quan sát'), value: report.sampleSize, hint: t('Tổng số tin trong kỳ'), icon: BarChart3 },
                       { key: 'real', label: t('Bản ghi thực tế'), value: report.provenance?.realCount ?? 0, hint: t('Từ nguồn đã xác minh'), icon: Database, tone: 'success' },
+                      ...(hasSynthetic || datasetType !== 'real'
+                        ? [{ key: 'synthetic', label: t('Bản ghi mô phỏng'), value: report.provenance?.syntheticCount ?? 0, hint: t('Dữ liệu Demo tách riêng'), icon: Database, tone: 'warning' }]
+                        : []),
                       { key: 'fresh', label: t('Chưa rõ độ mới'), value: report.freshnessUnknownCount ?? 0, hint: t('Thiếu mốc thời gian gốc'), icon: Clock, tone: (report.freshnessUnknownCount ?? 0) > 0 ? 'warning' : 'success' },
                     ]}
                   />

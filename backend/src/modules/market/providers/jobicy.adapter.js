@@ -70,7 +70,7 @@ export function normalizeJobicyJobs(payload, { collectedAt = new Date().toISOStr
       sourceUrl,
       collectedAt,
       sourcePublishedAt: publishedAt,
-      sourceUpdatedAt: parseSourceTimestamp(payload?.lastUpdate),
+      sourceUpdatedAt: parseSourceTimestamp(job.updatedAt ?? job.dateModified),
       freshnessStatus: publishedAt ? 'known' : 'unknown',
       dedupFingerprint: computeDedupFingerprint({
         companyName: job.companyName,
@@ -111,6 +111,8 @@ export function createJobicyAdapter(options = {}) {
         attempts: response.attempts,
         rawCount: Array.isArray(response.payload?.jobs) ? response.payload.jobs.length : 0,
         records,
+        snapshotComplete: false,
+        snapshotCompletenessReason: 'ROLLING_WINDOW_CAPPED_NO_PAGINATION',
         rejectedExternalIds: (response.payload?.jobs ?? []).filter((job) => job?.id !== undefined && job.jobTitle && !roleOf(job).isItRole).map((job) => String(job.id)),
       };
     },

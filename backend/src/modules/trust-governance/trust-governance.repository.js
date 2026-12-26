@@ -343,6 +343,19 @@ export function createTrustGovernanceRepository() {
       return rows;
     },
 
+    async findActiveOrgAdminUserIds(tx, organizationId) {
+      const [rows] = await tx.execute(
+        `SELECT DISTINCT om.user_id
+         FROM org_memberships om
+         JOIN membership_roles mr ON mr.org_membership_id = om.id
+           AND mr.role_code = 'org_admin' AND mr.status = 'active'
+         WHERE om.organization_id = ? AND om.status = 'active'
+         ORDER BY om.user_id ASC`,
+        [organizationId],
+      );
+      return rows;
+    },
+
     async findOrgMembershipUserIdById(tx, membershipId, organizationId) {
       const [rows] = await tx.execute(
         'SELECT user_id FROM org_memberships WHERE id = ? AND organization_id = ? LIMIT 1',

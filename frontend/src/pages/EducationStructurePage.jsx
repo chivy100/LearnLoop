@@ -78,7 +78,7 @@ function ConfirmDialog({ target, busy, error, onConfirm, onClose }) {
   );
 }
 
-function Roster({ orgId, cohort, kind, members }) {
+function Roster({ orgId, cohort, kind, members, membersPagination, memberQuery, setMemberQuery, onSearchMembers, onLoadMoreMembers, loadingMembers }) {
   const isInstructors = kind === 'instructors';
   const [items, setItems] = useState([]);
   const [version, setVersion] = useState(0);
@@ -146,10 +146,30 @@ function Roster({ orgId, cohort, kind, members }) {
           )}
           <label className="grid min-w-56 flex-1 gap-1 text-sm font-semibold">
             {t('Chọn thành viên tổ chức')}
+            <div className="flex flex-wrap gap-2">
+              <Input
+                type="search"
+                value={memberQuery}
+                onChange={(event) => setMemberQuery(event.target.value)}
+                placeholder={t('Tìm theo tên hoặc email thành viên…')}
+                className="min-w-40 flex-1"
+              />
+              <Button type="button" variant="secondary" disabled={loadingMembers} onClick={() => { void onSearchMembers(memberQuery); }}>
+                {loadingMembers ? t('Đang tải…') : t('Tìm thành viên')}
+              </Button>
+            </div>
             <select className={SELECT_CLASS} value={personId} required onChange={(event) => setPersonId(event.target.value)}>
               <option value="">{t('— Chọn —')}</option>
               {candidates.map((member) => <option key={member.membershipId} value={member.membershipId}>{member.displayName} ({member.email})</option>)}
             </select>
+            {membersPagination && members.length < membersPagination.total && (
+              <div className="flex items-center justify-between gap-2 text-xs text-muted">
+                <span>{t('Đang hiển thị {shown} / {total} thành viên.', { shown: members.length, total: membersPagination.total })}</span>
+                <Button type="button" variant="quiet" disabled={loadingMembers} onClick={() => { void onLoadMoreMembers(); }}>
+                  {loadingMembers ? t('Đang tải…') : t('Tải thêm thành viên')}
+                </Button>
+              </div>
+            )}
           </label>
           <Button type="submit" disabled={busy || !personId}>{t('Thêm')}</Button>
         </form>
@@ -165,7 +185,7 @@ function Roster({ orgId, cohort, kind, members }) {
   );
 }
 
-function StructureSection({ orgId, kind, members }) {
+function StructureSection({ orgId, kind, members, membersPagination, memberQuery, setMemberQuery, onSearchMembers, onLoadMoreMembers, loadingMembers }) {
   const config = KINDS[kind];
   const list = useListQuery('createdAt', 'desc');
   const [items, setItems] = useState([]);
@@ -282,8 +302,8 @@ function StructureSection({ orgId, kind, members }) {
           </div>
           {kind === 'cohorts' && openRoster === item.id && (
             <div className="grid gap-4 border-t border-hairline pt-3 md:grid-cols-2">
-              <Roster orgId={orgId} cohort={item} kind="members" members={members} />
-              <Roster orgId={orgId} cohort={item} kind="instructors" members={members} />
+              <Roster orgId={orgId} cohort={item} kind="members" members={members} membersPagination={membersPagination} memberQuery={memberQuery} setMemberQuery={setMemberQuery} onSearchMembers={onSearchMembers} onLoadMoreMembers={onLoadMoreMembers} loadingMembers={loadingMembers} />
+              <Roster orgId={orgId} cohort={item} kind="instructors" members={members} membersPagination={membersPagination} memberQuery={memberQuery} setMemberQuery={setMemberQuery} onSearchMembers={onSearchMembers} onLoadMoreMembers={onLoadMoreMembers} loadingMembers={loadingMembers} />
             </div>
           )}
         </Card>
@@ -303,13 +323,67 @@ export default function EducationStructurePage() {
   const { orgId } = useParams();
   const [kind, setKind] = useState('units');
   const [members, setMembers] = useState([]);
+  const [membersPagination, setMembersPagination] = useState(null);
+  const [memberQuery, setMemberQuery] = useState('');
+  const [loadingMembers, setLoadingMembers] = useState(false);
   const [membersError, setMembersError] = useState(null);
+
+  function mergeUniqueMembers(existing, incoming) {
+    const byId = new Map(existing.map((item) => [String(item.membershipId), item]));
+    for (const item of incoming) byId.set(String(item.membershipId), item);
+    return [...byId.values()];
+  }
+
+  async function searchMembers(nextQuery = memberQuery) {
+    setLoadingMembers(true);
+    setMembersError(null);
+    try {
+      const trimmed = nextQuery.trim();
+      const result = await listOrganizationMembers(apiClient, orgId, {
+        limit: 100,
+        offset: 0,
+        ...(trimmed ? { q: trimmed } : {}),
+      });
+      setMembers(result.items);
+      setMembersPagination(result.pagination ?? null);
+    } catch (requestError) {
+      setMembersError(requestError);
+    } finally {
+      setLoadingMembers(false);
+    }
+  }
+
+  async function loadMoreMembers() {
+    if (loadingMembers || !membersPagination) return;
+    if (members.length >= membersPagination.total) return;
+    setLoadingMembers(true);
+    setMembersError(null);
+    try {
+      const trimmed = memberQuery.trim();
+      const result = await listOrganizationMembers(apiClient, orgId, {
+        limit: 100,
+        offset: members.length,
+        ...(trimmed ? { q: trimmed } : {}),
+      });
+      setMembers((current) => mergeUniqueMembers(current, result.items));
+      setMembersPagination(result.pagination ?? null);
+    } catch (requestError) {
+      setMembersError(requestError);
+    } finally {
+      setLoadingMembers(false);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
-    listOrganizationMembers(apiClient, orgId, { limit: 100, signal: controller.signal })
-      .then((result) => setMembers(result.items))
-      .catch((requestError) => { if (!controller.signal.aborted) setMembersError(requestError); });
+    setLoadingMembers(true);
+    listOrganizationMembers(apiClient, orgId, { limit: 100, offset: 0, signal: controller.signal })
+      .then((result) => {
+        setMembers(result.items);
+        setMembersPagination(result.pagination ?? null);
+      })
+      .catch((requestError) => { if (!controller.signal.aborted) setMembersError(requestError); })
+      .finally(() => { if (!controller.signal.aborted) setLoadingMembers(false); });
     return () => controller.abort();
   }, [orgId]);
 
@@ -322,7 +396,18 @@ export default function EducationStructurePage() {
       />
       <CanonicalErrorAlert error={membersError} />
       <Tabs label={t('Loại mục')} items={Object.entries(KINDS).map(([id, config]) => [id, config.tab()])} value={kind} onChange={setKind} />
-      <StructureSection key={`${orgId}-${kind}`} orgId={orgId} kind={kind} members={members} />
+      <StructureSection
+        key={`${orgId}-${kind}`}
+        orgId={orgId}
+        kind={kind}
+        members={members}
+        membersPagination={membersPagination}
+        memberQuery={memberQuery}
+        setMemberQuery={setMemberQuery}
+        onSearchMembers={searchMembers}
+        onLoadMoreMembers={loadMoreMembers}
+        loadingMembers={loadingMembers}
+      />
     </div>
   );
 }

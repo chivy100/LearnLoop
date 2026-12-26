@@ -121,17 +121,17 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 | `POST` | `/api/v1/orgs/:orgId/members/me/leave` | Thành viên | Tự rời tổ chức (`reason`); Org Admin cuối cùng nhận `409` |
 | `POST` | `/api/v1/orgs/:orgId/members/:membershipId/shares` | `org_admin` | Chia sẻ một mục cho Employer (`shareCode`: `ORG_COMPARABLE_COHORT_PULSE` hoặc `ORG_PUBLISHED_OUTCOMES`, `reason`) |
 | `POST` | `/api/v1/orgs/:orgId/members/:membershipId/shares/revoke` | `org_admin` | Ngừng chia sẻ; yêu cầu kế tiếp của Employer nhận `403 REPORT_NOT_SHARED` |
-| `GET` | `/api/v1/orgs/:orgId/audit-logs` | `org_admin` | Audit Viewer phạm vi org (`ORG_ACTION_CODES` — không lộ metadata/reason/PII) |
-| `GET` | `/api/v1/platform-admin/audit-logs` | `platform_admin` | Audit Viewer phạm vi platform (`PLATFORM_ACTION_CODES` — không lộ metadata/reason/PII) |
+| `GET` | `/api/v1/orgs/:orgId/audit-logs` | `org_admin` | Audit Viewer phạm vi org (`ORG_ACTION_CODES`, 10 mã — gồm `SUPPORT_CASE_REASSIGNED`, không lộ metadata/reason/PII) |
+| `GET` | `/api/v1/platform-admin/audit-logs` | `platform_admin` | Audit Viewer phạm vi platform (`PLATFORM_ACTION_CODES`, 54 mã — không lộ metadata/reason/PII) |
 
-> **Lưu ý hành vi Audit Viewer:** Hai endpoint chỉ hiển thị các **governance mutation action codes** được allowlist; các sự kiện login/logout/read thường nhật (`AUTH_LOGIN_SUCCESS`, `AUTH_LOGOUT`, `EDU_ANALYTICS_REPORT_VIEW`, ...) không hiển thị trong bảng này.
+> **Lưu ý hành vi Audit Viewer:** Hai endpoint có allowlist tách biệt hoàn toàn giữa Platform và Organization; backend là nguồn quyết định cuối cùng (dropdown UI đồng bộ 1:1 với allowlist tương ứng). `PLATFORM_ACTION_CODES` bao gồm các sự kiện quản trị org, bảo mật xác thực (`AUTH_*`), quản trị nền tảng (trên giao diện và bằng công cụ dòng lệnh), vòng đời tài khoản, truy cập đặc biệt hỗ trợ (chỉ metadata), quản trị nguồn/import Market và quản trị Taxonomy. Các sự kiện nghiệp vụ `COMMUNITY_*`, `EDU_*`, `GROWTH_*` và `SUPPORT_*` của người gửi/xử lý case vẫn bị từ chối mặc định (không hiển thị trên Audit Viewer).
 
 ### 3.4. Market Intelligence & AI Governance
 | Method | Path | Auth / Role | Mô tả |
 |---|---|---|---|
-| `GET` | `/api/v1/market/jobs` | Public | Tìm kiếm việc làm đã duyệt (`q`, `roleId`, `itDomain`, `careerLevel`, `geography`, `datasetType`, `freshness`) |
+| `GET` | `/api/v1/market/jobs` | Public | Tìm kiếm việc làm đã duyệt (`q`, `roleId`, `itDomain`, `careerLevel`, `geography`, `datasetType=real\|synthetic\|all` mặc định `real`, `freshness`) |
 | `GET` | `/api/v1/market/jobs/:jobId` | Public | Chi tiết posting |
-| `GET` | `/api/v1/market/reports` | Public | Danh sách market reports; `datasetType=real\|synthetic` lọc theo loại nguồn (bỏ trống = tất cả) |
+| `GET` | `/api/v1/market/reports` | Public | Danh sách market reports; `datasetType=real\|synthetic\|all` mặc định `real` (chế độ `real` loại bỏ báo cáo có lẫn dữ liệu mô phỏng; chế độ `all` tách riêng `realCount`/`syntheticCount`) |
 | `POST` | `/api/v1/market/reports/:reportId/interpret` | Public | `AI-UC-02` diễn giải report (**deterministic tiếng Việt** V1, `market-summary-v1`, không gọi Ollama; trả kèm `meta.ai`) |
 | `GET` | `/api/v1/market/taxonomy` | Public | Canonical roles, skills, aliases |
 | `GET` | `/api/v1/market/taxonomy/admin` | `platform_admin` | Danh mục đầy đủ để quản trị (`includeDeprecated`) |
@@ -146,7 +146,7 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 | `POST` | `/api/v1/admin/market/import-batches/:batchId/cancel` | `platform_admin` | Hủy batch chưa commit |
 | `GET`/`POST` | `/api/v1/admin/market/taxonomy/proposals` (`/:id/review`, `/ai-suggest`) | `platform_admin` | Đề xuất & duyệt taxonomy (`AI-UC-01`: tùy chọn `local_ollama` `gemma3:1b-it-qat` với Low-RAM guard `1.5 GiB` + fallback tất định HTTP `200`, trả kèm `meta.ai`) |
 
-> Nhập CSV (V1): dòng có chữ ở cột `role` hoặc `skills_raw` được xem trước nhưng không xác nhận được (`TAXONOMY_MAPPING_REQUIRED`) vì chưa có ánh xạ tất định được duyệt. Một lượt nhập dùng chung một `Idempotency-Key` cho tạo, xem trước, xác nhận và hủy.
+> Nhập CSV (V1): dòng có chữ ở cột `role` hoặc `skills_raw`, cấp bậc không hợp lệ, hoặc trường vượt độ dài đều được gắn trạng thái `invalid` ngay ở bước xem trước (`TAXONOMY_MAPPING_REQUIRED`, `INVALID_CAREER_LEVEL`, `FIELD_TOO_LONG`) khớp hoàn toàn với bước xác nhận. Bước xác nhận khóa dòng `data_sources` và kiểm tra trùng URL với `FOR UPDATE` để tránh ghi trùng khi chạy đồng thời. Một lượt nhập dùng chung một `Idempotency-Key` cho tạo, xem trước, xác nhận và hủy.
 
 ### 3.5. Personal Growth (`RL-AUTH-STD`)
 - **Profile:** `GET /api/v1/profiles/:publicUserRef`, `GET`/`PATCH /api/v1/growth/profile`
@@ -164,12 +164,14 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 | `GET`/`POST` | `/api/v1/growth/pulses` | Bearer | Pulse cá nhân; cần ít nhất một câu trả lời |
 | `GET`/`POST` | `/api/v1/orgs/:orgId/pulses` | `learner` của tổ chức | Pulse của chính người học; cần ít nhất một câu trả lời; server tự gắn lớp đang hoạt động tham gia gần nhất; vai trò khác nhận 403 |
 | `POST` | `/api/v1/orgs/:orgId/feedback` | Org Member | Gửi feedback ẩn danh (`feedback_restricted_linkages` tách biệt); server tự gắn lớp đang hoạt động tham gia gần nhất cho báo cáo tổng hợp |
+| `GET` | `/api/v1/orgs/:orgId/recipients?purpose=support_handler&q=` | `org_admin` | Danh sách người xử lý Support Case hợp lệ trong đúng tổ chức (`instructor`/`mentor`/`org_admin`, tài khoản & email đã xác minh, membership đang hoạt động); chỉ `userId`, `publicUserRef`, `displayName`; tối đa 20 |
 | `GET` | `/api/v1/orgs/:orgId/recipients?purpose=proposal_owner&q=` | `instructor`/`org_admin` | Người có thể phụ trách đề xuất cải tiến: thành viên trong tổ chức đang hoạt động (không gồm người chỉ có vai trò `employer`), tài khoản đang hoạt động; chỉ `userId`, `displayName`; tối đa 20. Phê duyệt kiểm tra lại ở server |
 | `GET` | `/api/v1/orgs/:orgId/recipients?q=` | Thành viên đang hoạt động (`learner`/`instructor`/`mentor`/`org_admin`) | Tối đa 20 `instructor`/`mentor` đủ điều kiện trong đúng tổ chức: `userId`, `publicUserRef`, `displayName` (không email). Lọc theo tên bằng `q`; không phân trang; `RL-AUTH-STD` |
-| `GET` | `/api/v1/me/feedback-cases` | Sender | Theo dõi case của mình |
-| `POST` | `/api/v1/me/feedback-cases/:caseRef/verify-rate` | Sender | Xác minh/đánh giá sau xử lý |
-| `GET` | `/api/v1/orgs/:orgId/support-cases` (`/:caseRef`) | `org_admin`/`mentor`/`instructor` | Danh sách/chi tiết case (ẩn sender identity) |
-| `PATCH`/`POST` | `/api/v1/orgs/:orgId/support-cases/:caseRef/{assign,transition,responses}` | Handler | Phân công, chuyển trạng thái, phản hồi |
+| `GET` | `/api/v1/me/feedback-cases` | Sender | Theo dõi case của mình (kèm cờ `isAssigned` không lộ danh tính handler) |
+| `POST` | `/api/v1/me/feedback-cases/:caseRef/verify-rate` | Sender | Xác minh/đánh giá sau xử lý (`action: "verify"` ở `responded`); đóng case (`action: "close"` kèm `reason`) ở `assigned`/`in_progress`/`responded` hoặc **rút phản hồi sớm** ở `received`/`classified` **chỉ khi chưa có handler (`assigned_handler_user_id IS NULL`)** (khóa `FOR UPDATE`) |
+| `GET` | `/api/v1/orgs/:orgId/support-cases` (`/:caseRef`) | `org_admin`/`mentor`/`instructor` | Danh sách/chi tiết case (ẩn sender identity; `org_admin` thấy thêm `assignedHandlerPublicId`, `assignedHandlerDisplayName`) |
+| `PATCH` | `/api/v1/orgs/:orgId/support-cases/:caseRef/assign` | Handler (`{}`) hoặc `org_admin` (`{ assigneePublicId, reason }`) | `{}`: tự nhận xử lý theo luồng cũ. `{ assigneePublicId, reason }`: **chỉ `org_admin`** phân công/phân công lại cho `instructor`/`mentor`/`org_admin` active+verified trong đúng tổ chức ở trạng thái `received`/`classified`/`assigned`/`in_progress` (từ chối tự gán sender của case hoặc gán trùng handler cũ; lưu lịch sử `case_status_history` + audit `SUPPORT_CASE_REASSIGNED`) |
+| `POST` | `/api/v1/orgs/:orgId/support-cases/:caseRef/{transition,responses}` | Handler | Chuyển trạng thái, phản hồi |
 | `POST` | `/api/v1/admin/support/cases/:caseRef/exceptional-access` | `platform_admin` + Step-Up | Mở danh tính ngoại lệ bằng **single-use hash-only `approvalRef`** |
 | `PATCH` | `/api/v1/admin/support/cases/:caseRef/audience` | `platform_admin` + Step-Up | Thu hẹp phạm vi audience (chỉ monotonic narrowing) |
 

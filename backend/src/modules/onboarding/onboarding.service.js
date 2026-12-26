@@ -416,12 +416,18 @@ export function createOnboardingService({
       const input = parseOnboardingProgressBody(payload);
 
       if (input.action === 'replay') {
-        await dbGateway.withTransaction(async (tx) => {
-          const snapshot = await loadContext(repository, tx, authContext, scope);
-          authorize(snapshot, authContext, false);
-          return snapshot;
+        const snapshot = await dbGateway.withTransaction(async (tx) => {
+          const ctx = await loadContext(repository, tx, authContext, scope);
+          authorize(ctx, authContext, false);
+          return ctx;
         });
-        return { programKey: ONBOARDING_PROGRAM_KEY, programVersion: catalog.version, replay: true };
+        const programKey = buildOnboardingProgramKey({
+          contextType: snapshot.contextType,
+          organizationId: snapshot.orgScope?.requestedOrgId ?? null,
+          groupId: snapshot.contextType === 'group' ? snapshot.contextId : null,
+          effectiveRole: snapshot.effectiveRole,
+        });
+        return { programKey, programVersion: catalog.version, replay: true };
       }
 
       return dbGateway.withTransaction(async (tx) => {

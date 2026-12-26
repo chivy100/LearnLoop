@@ -55,7 +55,9 @@ export function createFoundationApp({
           && (/^\/api\/v1\/orgs\/[^/]+\/members$/u.test(path)
             || path === '/api/v1/users/me/delete-request'
             || path === '/api/v1/admin/orgs'
-            || /^\/api\/v1\/admin\/orgs\/[^/]+\/org-admins$/u.test(path))
+            || /^\/api\/v1\/admin\/orgs\/[^/]+\/org-admins(?:\/revoke)?$/u.test(path)
+            || /^\/api\/v1\/admin\/platform-role-requests(?:\/[^/]+\/decision)?$/u.test(path)
+            || /^\/api\/v1\/admin\/security-incidents\/[^/]+\/review$/u.test(path))
         ) return false;
         if (
           method === 'PATCH'

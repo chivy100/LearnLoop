@@ -14,13 +14,28 @@ test('organization audit URL encodes path scope and omits empty filters', () => 
   assert.equal(buildAuditLogUrl('/orgs/org%2Fkey/audit-logs', { from: '', outcome: '', limit: 20, offset: 0 }), '/orgs/org%2Fkey/audit-logs?limit=20&offset=0');
 });
 
-test('every action the audit API can return has a Vietnamese label', () => {
+test('every action the audit API can return has a Vietnamese label and exact scope parity', () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
   const service = read('../../backend/src/modules/trust-governance/audit-query.service.js');
   const page = read('../src/pages/AuditLogViewerPage.jsx');
-  const codes = service.match(/'(?:AUTH|ACCOUNT|ORG|PLATFORM|SUPPORT|CLI)_[A-Z_]+'/g) ?? [];
-  assert.ok(codes.length > 20);
-  for (const code of new Set(codes.map((value) => value.slice(1, -1)))) {
+  const extractArray = (src, name) => {
+    const match = src.match(new RegExp(`export const ${name} = Object\\.freeze\\(\\[([\\s\\S]*?)\\]\\);`, 'u'));
+    assert.ok(match, `Missing ${name}`);
+    const spreadOrg = match[1].includes('...ORG_');
+    const items = [...match[1].matchAll(/'([A-Z0-9_]+)'/g)].map((m) => m[1]);
+    return { spreadOrg, items };
+  };
+  const beOrg = extractArray(service, 'ORG_ACTION_CODES').items;
+  const feOrg = extractArray(page, 'ORG_AUDIT_ACTIONS').items;
+  assert.deepEqual([...new Set(feOrg)].sort(), [...new Set(beOrg)].sort(), 'ORG audit action parity');
+
+  const bePlatRaw = extractArray(service, 'PLATFORM_ACTION_CODES');
+  const fePlatRaw = extractArray(page, 'PLATFORM_AUDIT_ACTIONS');
+  const bePlat = bePlatRaw.spreadOrg ? [...new Set([...beOrg, ...bePlatRaw.items])] : bePlatRaw.items;
+  const fePlat = fePlatRaw.spreadOrg ? [...new Set([...feOrg, ...fePlatRaw.items])] : fePlatRaw.items;
+  assert.deepEqual([...new Set(fePlat)].sort(), [...new Set(bePlat)].sort(), 'PLATFORM audit action parity');
+
+  for (const code of bePlat) {
     assert.match(page, new RegExp(`\\b${code}: t\\(`), code);
   }
 });

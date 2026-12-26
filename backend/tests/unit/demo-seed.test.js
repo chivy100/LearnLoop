@@ -106,7 +106,7 @@ function createStatefulMockDbGateway({ liveDb = 'learnloop_dev', failOnTable = n
                 case 'feedback_sender_refs': return [params[0]];
                 case 'support_cases': return [params[0]];
                 case 'case_status_history': return [params[0]];
-                case 'aggregate_snapshots': return [params[0], params[2]];
+                case 'aggregate_snapshots': return [params[0], params[2], params[3]];
                 case 'improvement_proposals': return [params[0], 'DEMO: Thêm buổi lab gỡ lỗi bất đồng bộ có hướng dẫn'];
                 case 'proposal_updates': return [params[0]];
                 case 'you_said_we_did_items': return [params[0], 'DEMO: Đã thêm giờ hỏi đáp ngoài buổi học'];

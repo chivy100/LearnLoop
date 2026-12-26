@@ -116,7 +116,7 @@ test('mock import lifecycle enforces admin auth, verified source, taxonomy block
 
   const sourceId = await createSource(client, 'verified_active');
 
-  // Batch 1: taxonomy-bearing row must fail closed at Confirm, then cancel cleanly
+  // taxonomy-bearing row must fail closed at Confirm, then cancel cleanly
   const key1 = 'batch-key-taxonomy-1';
   const batch1 = await api.createBatch({ sourceId, originalFilename: 'tax.csv', idempotencyKey: key1 });
   assert.equal(batch1.status, 'created');
@@ -155,7 +155,7 @@ test('mock import lifecycle enforces admin auth, verified source, taxonomy block
     (error) => error.response?.status === 409 && error.response?.data?.error?.code === 'IDEMPOTENCY_CONFLICT',
   );
 
-  // Batch 2: duplicates, invalid rollover date, known vs unknown freshness, confirm + replay
+  // duplicates, invalid rollover date, known vs unknown freshness, confirm + replay
   const key2 = 'batch-key-valid-2';
   const batch2 = await api.createBatch({ sourceId, originalFilename: 'clean.csv', idempotencyKey: key2 });
   const cleanFile = makeCsvFile([
@@ -195,7 +195,7 @@ test('mock import lifecycle enforces admin auth, verified source, taxonomy block
     (error) => error.response?.status === 409 && error.response?.data?.error?.code === 'BATCH_ALREADY_COMMITTED',
   );
 
-  const jobs = (await client.get('/market/jobs')).data.data;
+  const jobs = (await client.get('/market/jobs', { params: { datasetType: 'synthetic' } })).data.data;
   const knownJob = jobs.find((job) => job.sourceUrl === 'https://jobs.example.test/p1');
   const unknownJob = jobs.find((job) => job.sourceUrl === 'https://jobs.example.test/p2');
   assert.equal(knownJob?.freshnessStatus, 'known');
@@ -203,7 +203,7 @@ test('mock import lifecycle enforces admin auth, verified source, taxonomy block
   assert.equal(unknownJob?.freshnessStatus, 'unknown');
   assert.equal(unknownJob?.sourcePublishedAt, null);
 
-  // Batch 3: re-importing p1 marks it duplicate_existing
+  // re-importing p1 marks it duplicate_existing
   const key3 = 'batch-key-dup-3';
   const batch3 = await api.createBatch({ sourceId, originalFilename: 'dup.csv', idempotencyKey: key3 });
   const dupFile = makeCsvFile('title,external_ref\nPlatform Engineer,https://jobs.example.test/p1\n', 'dup.csv');

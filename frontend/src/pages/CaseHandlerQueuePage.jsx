@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Inbox } from 'lucide-react';
 import { feedbackApi } from '../api/feedback.js';
+import { useAuth } from '../auth/AuthProvider.jsx';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
 import Button from '../components/ui/button.jsx';
 import { Card } from '../components/ui/card.jsx';
@@ -16,6 +17,9 @@ import { CASE_STATUS_LABELS } from '../features/support/case-status.js';
 
 export default function CaseHandlerQueuePage() {
   const { orgId } = useParams();
+  const { orgContexts } = useAuth();
+  const activeOrg = (orgContexts || []).find((ctx) => ctx.organizationPublicId === orgId) || null;
+  const isOrgAdmin = Boolean(activeOrg?.roles?.map((r) => String(r).toLowerCase()).includes('org_admin'));
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busyRef, setBusyRef] = useState(null);
@@ -24,8 +28,22 @@ export default function CaseHandlerQueuePage() {
   const [details, setDetails] = useState({});
   const [draftAction, setDraftAction] = useState(null);
   const [draftText, setDraftText] = useState('');
+  const [handlers, setHandlers] = useState([]);
+  const [selectedHandlerPublicId, setSelectedHandlerPublicId] = useState('');
   const [pagination, setPagination] = useState(null);
   const list = useListQuery('createdAt', 'desc');
+
+  useEffect(() => {
+    if (!isOrgAdmin || !orgId) {
+      setHandlers([]);
+      return undefined;
+    }
+    let active = true;
+    feedbackApi.listEligibleHandlers(orgId)
+      .then((rows) => { if (active) setHandlers(Array.isArray(rows) ? rows : []); })
+      .catch(() => { if (active) setHandlers([]); });
+    return () => { active = false; };
+  }, [isOrgAdmin, orgId]);
 
   const load = useCallback(async (cursor = null, append = false) => {
     if (!append) setLoading(true);
@@ -44,6 +62,34 @@ export default function CaseHandlerQueuePage() {
   useEffect(() => { void load(); }, [load]);
 
   async function act(item, nextStatus, text = '') {
+    if (nextStatus === 'reassign') {
+      if (!selectedHandlerPublicId) {
+        setError(t('Vui lòng chọn người xử lý mới.'));
+        return;
+      }
+      if (!text.trim()) {
+        setError(t('Vui lòng nhập lý do phân công lại.'));
+        return;
+      }
+      setBusyRef(item.caseRef);
+      setError(null);
+      try {
+        const result = await feedbackApi.assign(orgId, item.caseRef, {
+          assigneePublicId: selectedHandlerPublicId,
+          reason: text.trim(),
+        });
+        setNotice(t('Đã phân công hồ sơ cho {name}.', { name: result.assignedHandlerDisplayName || t('người xử lý mới') }));
+        setDraftAction(null);
+        setDraftText('');
+        setSelectedHandlerPublicId('');
+        await load();
+      } catch (requestError) {
+        setError(requestError);
+      } finally {
+        setBusyRef(null);
+      }
+      return;
+    }
     if (['rejected', 'closed'].includes(nextStatus) && !text.trim()) {
       setError(t('Vui lòng nhập lý do trước khi tiếp tục.'));
       return;
@@ -114,19 +160,64 @@ export default function CaseHandlerQueuePage() {
                 </div>
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{item.body}</p>
                 <p className="fine-print mt-2 tabular-nums">{t('Kỳ gửi: {displayPeriodBucket}', { displayPeriodBucket: item.displayPeriodBucket })}</p>
+                {isOrgAdmin && (
+                  <p className="fine-print mt-1">
+                    {t('Người xử lý hiện tại: {name}', { name: item.assignedHandlerDisplayName || t('Chưa phân công') })}
+                  </p>
+                )}
                 <div className="mt-4 flex flex-wrap gap-2">
                   {item.status === 'received' && <Button disabled={busyRef === item.caseRef} onClick={() => act(item, 'classified')}>{t('Phân loại')}</Button>}
                   {item.status === 'classified' && <Button disabled={busyRef === item.caseRef} onClick={() => act(item, 'assigned')}>{t('Nhận xử lý')}</Button>}
                   {item.status === 'assigned' && <Button disabled={busyRef === item.caseRef} onClick={() => act(item, 'in_progress')}>{t('Bắt đầu xử lý')}</Button>}
                   {item.status === 'in_progress' && <Button disabled={busyRef === item.caseRef} onClick={() => { setDraftAction({ caseRef: item.caseRef, nextStatus: 'responded' }); setDraftText(''); }}>{t('Phản hồi')}</Button>}
+                  {isOrgAdmin && ['received', 'classified', 'assigned', 'in_progress'].includes(item.status) && (
+                    <Button
+                      variant="secondary"
+                      disabled={busyRef === item.caseRef}
+                      onClick={() => {
+                        setDraftAction({ caseRef: item.caseRef, nextStatus: 'reassign' });
+                        setDraftText('');
+                        setSelectedHandlerPublicId('');
+                      }}
+                    >
+                      {item.assignedHandlerPublicId ? t('Phân công lại') : t('Phân công người xử lý')}
+                    </Button>
+                  )}
                   <Button variant="quiet" disabled={busyRef === item.caseRef} onClick={() => showDetails(item)}>{details[item.caseRef] ? t('Tải lại lịch sử') : t('Xem lịch sử')}</Button>
                   {['received', 'classified', 'assigned', 'in_progress'].includes(item.status) && <Button variant="quiet" disabled={busyRef === item.caseRef} onClick={() => { setDraftAction({ caseRef: item.caseRef, nextStatus: 'rejected' }); setDraftText(''); }}>{t('Từ chối')}</Button>}
                   {['assigned', 'in_progress', 'responded'].includes(item.status) && <Button variant="quiet" disabled={busyRef === item.caseRef} onClick={() => { setDraftAction({ caseRef: item.caseRef, nextStatus: 'closed' }); setDraftText(''); }}>{t('Đóng')}</Button>}
                 </div>
                 {draftAction?.caseRef === item.caseRef && (
                   <form className="mt-4 grid gap-3" onSubmit={(event) => { event.preventDefault(); void act(item, draftAction.nextStatus, draftText); }}>
+                    {draftAction.nextStatus === 'reassign' && (
+                      <label className="field" htmlFor={`case-assignee-${item.caseRef}`}>
+                        <span>{t('Chọn người xử lý hợp lệ')}</span>
+                        <select
+                          id={`case-assignee-${item.caseRef}`}
+                          name={`caseAssignee_${item.caseRef}`}
+                          required
+                          value={selectedHandlerPublicId}
+                          onChange={(event) => setSelectedHandlerPublicId(event.target.value)}
+                        >
+                          <option value="">{t('— Chọn người xử lý —')}</option>
+                          {handlers
+                            .filter((h) => h.publicUserRef !== item.assignedHandlerPublicId)
+                            .map((h) => (
+                              <option key={h.publicUserRef} value={h.publicUserRef}>{h.displayName}</option>
+                            ))}
+                        </select>
+                      </label>
+                    )}
                     <label className="field" htmlFor={`case-draft-${item.caseRef}`}>
-                      <span>{draftAction.nextStatus === 'responded' ? t('Nội dung phản hồi gửi người học') : t('Lý do ({nextStatus})', { nextStatus: draftAction.nextStatus })}</span>
+                      <span>
+                        {draftAction.nextStatus === 'responded'
+                          ? t('Nội dung phản hồi gửi người học')
+                          : draftAction.nextStatus === 'reassign'
+                            ? t('Lý do phân công lại')
+                            : draftAction.nextStatus === 'rejected'
+                              ? t('Lý do từ chối')
+                              : t('Lý do đóng hồ sơ')}
+                      </span>
                       <textarea
                         id={`case-draft-${item.caseRef}`}
                         name={`caseDraft_${item.caseRef}`}

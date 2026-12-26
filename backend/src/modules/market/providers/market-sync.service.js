@@ -109,6 +109,11 @@ export async function runMarketProviderSync({
         rawCount: result.rawCount,
         normalizedCount: result.records.length,
         rejectedExternalIds: result.rejectedExternalIds ?? [],
+        snapshotComplete: result.snapshotComplete === true,
+        snapshotCompletenessReason: result.snapshotCompletenessReason ?? (result.snapshotComplete === true ? 'COMPLETE' : 'INCOMPLETE_OR_UNVERIFIED_FEED'),
+        seenExternalIds: result.snapshotComplete === true && Array.isArray(result.seenExternalIds)
+          ? result.seenExternalIds
+          : null,
         sourceLastUpdate: result.sourceLastUpdate ?? null,
         collectedAt: result.collectedAt,
         refreshCadence: adapter.source.refreshCadence,
@@ -134,6 +139,10 @@ export async function runMarketProviderSync({
         attempts: null,
         rawCount: 0,
         normalizedCount: 0,
+        rejectedExternalIds: [],
+        snapshotComplete: false,
+        snapshotCompletenessReason: 'PROVIDER_FETCH_FAILED',
+        seenExternalIds: null,
         sourceLastUpdate: null,
         collectedAt: now().toISOString(),
         refreshCadence: adapter.source.refreshCadence,
@@ -225,6 +234,7 @@ export async function persistMarketSyncToDb({
     jobsUpdated: 0,
     jobsDeactivated: 0,
     reportsUpserted: 0,
+    staleDeactivationSkippedProviders: [],
   };
 
   return runTransaction(async (tx) => {
@@ -319,6 +329,7 @@ export async function persistMarketSyncToDb({
       const collectedAtUtc = toMysqlDatetimeUtc(job.collectedAt);
       const sourcePublishedAtUtc = toMysqlDatetimeUtc(job.sourcePublishedAt);
       const sourceUpdatedAtUtc = toMysqlDatetimeUtc(job.sourceUpdatedAt);
+      let persistedJobId = existingJobId;
       if (existingJobId) {
         await repo.updateJobPosting(tx, {
           id: existingJobId,
@@ -339,26 +350,68 @@ export async function persistMarketSyncToDb({
           sourceUpdatedAtUtc,
         });
         counters.jobsInserted += 1;
-      }
-      const skillIds = matchSkills(job.matchText ?? [job.title, ...(job.skillsRaw ?? [])].join('\n'));
-      for (const skillId of skillIds) postingsBySkill.set(skillId, (postingsBySkill.get(skillId) ?? 0) + 1);
-      for (const skillId of skillIds) {
-        await repo.insertJobPostingSkillIgnore(tx, {
+        persistedJobId = await repo.findJobPostingId(tx, {
           dataSourceId,
           externalRecordId: job.externalRecordId,
-          skillId,
         });
+      }
+      // Distinguish absent skill payload (leave existing skills intact) from present payload (reconcile).
+      const hasSkillPayload = job.matchText !== undefined || Array.isArray(job.skillsRaw);
+      if (hasSkillPayload) {
+        const skillIds = matchSkills(job.matchText ?? [job.title, ...(job.skillsRaw ?? [])].join('\n'));
+        if (existingJobId && persistedJobId && typeof repo.deleteStaleJobPostingSkills === 'function') {
+          await repo.deleteStaleJobPostingSkills(tx, {
+            jobPostingId: persistedJobId,
+            keepSkillIds: skillIds,
+          });
+        }
+        for (const skillId of skillIds) postingsBySkill.set(skillId, (postingsBySkill.get(skillId) ?? 0) + 1);
+        for (const skillId of skillIds) {
+          await repo.insertJobPostingSkillIgnore(tx, {
+            dataSourceId,
+            externalRecordId: job.externalRecordId,
+            skillId,
+          });
+        }
       }
       jobsContributedBySource.set(dataSourceId, (jobsContributedBySource.get(dataSourceId) ?? 0) + 1);
     }
 
-    // A posting the source still lists but the IT filter now rejects is withdrawn, not deleted.
+    // Safe deactivation:
+    // 1) Never touch sources whose fetch failed.
+    // 2) Always withdraw postings still in the feed that the IT filter rejects.
+    // 3) Reconcile absent postings ONLY when the provider explicitly guarantees a complete snapshot.
     for (const provider of syncResult.providerResults) {
+      if (provider.category !== 'job_postings') continue;
       const dataSourceId = sourceIdsByKey.get(provider.sourceKey);
-      for (const externalId of (dataSourceId ? provider.rejectedExternalIds ?? [] : [])) {
+      if (!dataSourceId || provider.ok !== true) {
+        counters.staleDeactivationSkippedProviders.push({
+          provider: provider.provider,
+          sourceKey: provider.sourceKey,
+          reason: provider.ok === true ? 'MISSING_DATA_SOURCE' : (provider.snapshotCompletenessReason ?? 'PROVIDER_FETCH_FAILED'),
+        });
+        continue;
+      }
+      for (const externalId of (provider.rejectedExternalIds ?? [])) {
         counters.jobsDeactivated += await repo.deactivateJobPosting(tx, {
           dataSourceId,
           externalRecordId: externalId,
+        });
+      }
+      if (
+        provider.snapshotComplete === true
+        && Array.isArray(provider.seenExternalIds)
+        && typeof repo.deactivateAbsentProviderJobs === 'function'
+      ) {
+        counters.jobsDeactivated += await repo.deactivateAbsentProviderJobs(tx, {
+          dataSourceId,
+          keepExternalIds: provider.seenExternalIds,
+        });
+      } else {
+        counters.staleDeactivationSkippedProviders.push({
+          provider: provider.provider,
+          sourceKey: provider.sourceKey,
+          reason: provider.snapshotCompletenessReason ?? 'INCOMPLETE_OR_UNVERIFIED_FEED',
         });
       }
     }

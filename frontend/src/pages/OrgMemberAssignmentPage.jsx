@@ -1,7 +1,6 @@
 import ListControls from '../components/ui/list-controls.jsx';
-import { useListQuery } from '../components/ui/use-list-query.js';
-import { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../api/client.js';
 import { assignOrganizationMember, listOrganizationMembers, updateOrganizationMemberRoles, removeOrganizationMember, setOrganizationShare, ASSIGNABLE_ROLES, buildDirectAssignmentPayload } from '../api/org-members.js';
 import { nextRoleSelection } from '../features/roles-policy.js';
@@ -22,12 +21,46 @@ const SHAREABLE_ITEMS = Object.freeze([
   ['ORG_PUBLISHED_OUTCOMES', t('Kết quả cải tiến đã công bố')],
 ]);
 
+function readMemberQueryParams(searchParams) {
+  const rawLimit = Number(searchParams.get('limit') || '20');
+  const rawOffset = Number(searchParams.get('offset') || '0');
+  const rawSortBy = searchParams.get('sortBy') || 'name';
+  const rawSortOrder = searchParams.get('sortOrder') || 'asc';
+  return {
+    q: searchParams.get('q') || '',
+    sortBy: ['name', 'email'].includes(rawSortBy) ? rawSortBy : 'name',
+    sortOrder: rawSortOrder === 'desc' ? 'desc' : 'asc',
+    limit: rawLimit === 100 ? 100 : 20,
+    offset: Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0,
+  };
+}
+
+function writeMemberQueryParams(next) {
+  const params = new URLSearchParams();
+  if (next.q) params.set('q', next.q);
+  if (next.sortBy && next.sortBy !== 'name') params.set('sortBy', next.sortBy);
+  if (next.sortOrder && next.sortOrder !== 'asc') params.set('sortOrder', next.sortOrder);
+  if (next.limit && next.limit !== 20) params.set('limit', String(next.limit));
+  if (next.offset && next.offset > 0) params.set('offset', String(next.offset));
+  return params;
+}
+
 function MemberRoster({ organizationPublicId, refreshKey }) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState({ limit: 20, offset: 0, total: 0 });
-  const [query, setQuery] = useState({ limit: 20, offset: 0 });
-  const list = useListQuery('name');
-  useEffect(() => { setQuery((current) => ({ ...current, q: list.q, sortBy: list.sortBy, sortOrder: list.sortOrder, offset: 0 })); }, [list.q, list.sortBy, list.sortOrder]);
+  const query = useMemo(() => readMemberQueryParams(searchParams), [searchParams]);
+  const list = useMemo(() => ({
+    q: query.q,
+    sortBy: query.sortBy,
+    sortOrder: query.sortOrder,
+    offset: query.offset,
+    filters: {},
+    change(patch) {
+      setSearchParams(writeMemberQueryParams({ ...query, ...patch, offset: patch.offset !== undefined ? patch.offset : 0 }));
+    },
+    filter() {},
+  }), [query, setSearchParams]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState('');
@@ -94,7 +127,7 @@ function MemberRoster({ organizationPublicId, refreshKey }) {
     tone: ['info', 'success', 'warning', 'neutral'][idx] || 'neutral',
   }));
 
-  return <section className="mt-8" aria-labelledby="member-roster-title"><ListControls list={list} label={t('Tìm thành viên')} sorts={[['name', t('Tên')], ['email', t('Email')]]} />{items.length > 0 && <div className="mb-5 rounded-xl border border-hairline bg-subtle p-4"><StatusDistributionBar title={t('Phân bố vai trò trên trang hiện tại')} segments={roleSegments} /></div>}<div className="flex flex-wrap items-center justify-between gap-3"><h2 id="member-roster-title" className="text-xl font-semibold">{t('Danh sách thành viên tổ chức')}</h2><label className="field">{t('Số dòng mỗi trang')}<select name="org_member_assignment_f1" className="min-h-10 rounded-xl border border-hairline bg-surface px-2" value={query.limit} onChange={(event) => setQuery({ limit: Number(event.target.value), offset: 0 })}><option value="20">20</option><option value="100">100</option></select></label></div><CanonicalErrorAlert error={error} />{notice && <p role="status" className="notice">{notice}</p>}{loading ? <div className="mt-3"><SkeletonCardList count={3} /></div> : error && items.length === 0 ? <Button variant="secondary" onClick={() => setRetryKey((value) => value + 1)}>{t('Thử lại')}</Button> : items.length === 0 ? <p className="muted-copy" role="status">{t('Chưa có thành viên đang hoạt động.')}</p> : <div className="mt-3 grid gap-3">{items.map((member) => {
+  return <section className="mt-8" aria-labelledby="member-roster-title"><ListControls list={list} label={t('Tìm thành viên')} sorts={[['name', t('Tên')], ['email', t('Email')]]} />{items.length > 0 && <div className="mb-5 rounded-xl border border-hairline bg-subtle p-4"><StatusDistributionBar title={t('Phân bố vai trò trên trang hiện tại')} segments={roleSegments} /></div>}<div className="flex flex-wrap items-center justify-between gap-3"><h2 id="member-roster-title" className="text-xl font-semibold">{t('Danh sách thành viên tổ chức')}</h2><label className="field">{t('Số dòng mỗi trang')}<select name="org_member_assignment_f1" className="min-h-10 rounded-xl border border-hairline bg-surface px-2" value={query.limit} onChange={(event) => setSearchParams(writeMemberQueryParams({ ...query, limit: Number(event.target.value), offset: 0 }))}><option value="20">20</option><option value="100">100</option></select></label></div><CanonicalErrorAlert error={error} />{notice && <p role="status" className="notice">{notice}</p>}{loading ? <div className="mt-3"><SkeletonCardList count={3} /></div> : error && items.length === 0 ? <Button variant="secondary" onClick={() => setRetryKey((value) => value + 1)}>{t('Thử lại')}</Button> : items.length === 0 ? <p className="muted-copy" role="status">{t('Chưa có thành viên đang hoạt động.')}</p> : <div className="mt-3 grid gap-3">{items.map((member) => {
     const draft = drafts[member.membershipId] ?? { roles: member.roles.map((role) => role.toLowerCase()), reason: '' };
     const update = (value) => setDrafts((current) => ({ ...current, [member.membershipId]: { ...draft, ...value } }));
     return <Card key={member.membershipId} className="p-4"><h3 className="font-semibold">{member.displayName}</h3><p className="text-sm text-muted">{member.email}</p><fieldset className="mt-3 flex flex-wrap gap-4" disabled={busyId === member.membershipId}><legend className="sr-only">{t('Vai trò của {displayName}', { displayName: member.displayName })}</legend>{ASSIGNABLE_ROLES.map((role) => <label key={role} className="inline-flex items-center gap-2"><input name={`org_member_role_${member.membershipId}_${role}`} type="checkbox" checked={draft.roles.includes(role)} disabled={!draft.roles.includes(role) && member.roles.some((held) => held.toLowerCase() === 'org_admin')} onChange={(event) => update({ roles: nextRoleSelection(draft.roles, role, event.target.checked) })} />{ORG_ROLE_LABELS_VI[role]}</label>)}</fieldset><label className="field mt-3"><span>{t('Lý do thay đổi vai trò *')}</span><Input name={`org_member_reason_${member.membershipId}`} value={draft.reason} maxLength={500} disabled={busyId === member.membershipId} onChange={(event) => update({ reason: event.target.value })} /></label><Button className="mt-3" variant="secondary" disabled={busyId === member.membershipId} onClick={() => save(member)}>{busyId === member.membershipId ? t('Đang lưu…') : t('Lưu thay đổi vai trò')}</Button>
@@ -104,7 +137,7 @@ function MemberRoster({ organizationPublicId, refreshKey }) {
       {member.shares && <fieldset className="mt-4 grid gap-2 rounded-xl border border-hairline p-3" disabled={busyId === member.membershipId}><legend className="px-1 text-sm font-semibold">{t('Chia sẻ cho nhà tuyển dụng này')}</legend>{SHAREABLE_ITEMS.map(([shareCode, label]) => <label key={shareCode} className="inline-flex items-center gap-2"><input name={`org_member_share_${member.membershipId}_${shareCode}`} type="checkbox" checked={member.shares.includes(shareCode)} disabled={!draft.reason.trim()} onChange={(event) => share({ member, shareCode, shared: event.target.checked, reason: draft.reason.trim() })} />{label}</label>)}<p className="fine-print">{t('Chưa bật mục nào thì nhà tuyển dụng không xem được gì. Nhập lý do ở trên để bật hoặc tắt.')}</p></fieldset>}
       <div className="sr-only">{t('Thay đổi vai trò được kiểm tra và ghi nhận kiểm toán phía máy chủ.')}</div>
     </Card>;
-  })}</div>}<div className="mt-4 flex items-center justify-between gap-3"><p className="text-sm text-muted" aria-live="polite">{t('{total} thành viên', { total: pagination.total })}</p><div className="flex gap-2"><Button variant="secondary" disabled={loading || pagination.offset === 0} onClick={() => setQuery((current) => ({ ...current, offset: Math.max(0, current.offset - current.limit) }))}>{t('Trang trước')}</Button><Button variant="secondary" disabled={loading || pagination.offset + pagination.limit >= pagination.total} onClick={() => setQuery((current) => ({ ...current, offset: current.offset + current.limit }))}>{t('Trang sau')}</Button></div></div><Dialog open={Boolean(removing)} title={t('Gỡ khỏi tổ chức')} description={removing ? t('{displayName} sẽ mất mọi vai trò trong tổ chức này; các chia sẻ và phân công liên quan bị thu hồi. Tài khoản cá nhân vẫn giữ nguyên.', { displayName: removing.member.displayName }) : ''} onClose={() => setRemoving(null)} footer={<><Button variant="secondary" onClick={() => setRemoving(null)}>{t('Hủy')}</Button><Button variant="danger" onClick={() => remove(removing)}>{t('Xác nhận gỡ')}</Button></>}>{removing && <p>{t('Lý do: {reason}', { reason: removing.reason })}</p>}</Dialog></section>;
+  })}</div>}<div className="mt-4 flex items-center justify-between gap-3"><p className="text-sm text-muted" aria-live="polite">{t('{total} thành viên', { total: pagination.total })}</p><div className="flex gap-2"><Button variant="secondary" disabled={loading || pagination.offset === 0} onClick={() => setSearchParams(writeMemberQueryParams({ ...query, offset: Math.max(0, pagination.offset - pagination.limit) }))}>{t('Trang trước')}</Button><Button variant="secondary" disabled={loading || pagination.offset + pagination.limit >= pagination.total} onClick={() => setSearchParams(writeMemberQueryParams({ ...query, offset: pagination.offset + pagination.limit }))}>{t('Trang sau')}</Button></div></div><Dialog open={Boolean(removing)} title={t('Gỡ khỏi tổ chức')} description={removing ? t('{displayName} sẽ mất mọi vai trò trong tổ chức này; các chia sẻ và phân công liên quan bị thu hồi. Tài khoản cá nhân vẫn giữ nguyên.', { displayName: removing.member.displayName }) : ''} onClose={() => setRemoving(null)} footer={<><Button variant="secondary" onClick={() => setRemoving(null)}>{t('Hủy')}</Button><Button variant="danger" onClick={() => remove(removing)}>{t('Xác nhận gỡ')}</Button></>}>{removing && <p>{t('Lý do: {reason}', { reason: removing.reason })}</p>}</Dialog></section>;
 }
 
 function clearError(current, field) {

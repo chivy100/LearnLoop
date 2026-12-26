@@ -103,6 +103,8 @@ export function createArbeitnowAdapter(options = {}) {
         attempts: response.attempts,
         rawCount: Array.isArray(response.payload?.data) ? response.payload.data.length : 0,
         records,
+        snapshotComplete: false,
+        snapshotCompletenessReason: 'PARTIAL_FIRST_PAGE_ONLY',
         rejectedExternalIds: (response.payload?.data ?? []).filter((job) => job?.slug && job.title && !roleOf(job).isItRole).map((job) => String(job.slug).slice(0, 191)),
       };
     },

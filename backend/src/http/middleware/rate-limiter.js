@@ -280,24 +280,26 @@ function createPolicyBucketMiddleware({ store, key, limit, windowMs, message }) 
 }
 
 function createApprovedPolicyLimiters({ trackedStores, now, maxEntries, prefix, ipLimit, actorLimit, actorKey }) {
-  const store = new BoundedMemoryStore({ maxEntries, now });
-  store.init({ windowMs: FIFTEEN_MINUTES_MS, limit: Math.max(ipLimit, actorLimit) });
-  trackedStores.push(store);
+  const ipStore = new BoundedMemoryStore({ maxEntries, now });
+  ipStore.init({ windowMs: FIFTEEN_MINUTES_MS, limit: ipLimit });
+  const actorStore = new BoundedMemoryStore({ maxEntries, now });
+  actorStore.init({ windowMs: FIFTEEN_MINUTES_MS, limit: actorLimit });
+  trackedStores.push(ipStore, actorStore);
   const ip = createPolicyBucketMiddleware({
-    store,
+    store: ipStore,
     key: (req) => `${prefix}:ip:${resolveNormalizedIpKey(req)}`,
     limit: ipLimit,
     windowMs: FIFTEEN_MINUTES_MS,
     message: 'Too many requests; please retry later',
   });
   const actor = createPolicyBucketMiddleware({
-    store,
+    store: actorStore,
     key: actorKey,
     limit: actorLimit,
     windowMs: FIFTEEN_MINUTES_MS,
     message: 'Too many requests; please retry later',
   });
-  return Object.freeze({ ip, actor, store });
+  return Object.freeze({ ip, actor, ipStore, actorStore });
 }
 
 /** Check-ins count towards class figures, so one person may send only a few per window. */

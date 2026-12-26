@@ -113,6 +113,17 @@ export function createSupportCasesController({ handlerService, senderService, no
     },
 
     async assignHandlerCase(req, res) {
+      const { assigneePublicId, reason } = req.body || {};
+      if (assigneePublicId !== undefined && assigneePublicId !== null && assigneePublicId !== '') {
+        return send(res, req, await handlerService.assignHandler({
+          authContext: req.auth,
+          organizationPublicId: req.params.orgId,
+          caseRef: req.params.caseRef,
+          assigneePublicId,
+          reason,
+          requestId: req.requestId,
+        }));
+      }
       return send(res, req, await handlerService.transition({
         authContext: req.auth,
         organizationPublicId: req.params.orgId,

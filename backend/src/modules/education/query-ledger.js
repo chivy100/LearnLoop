@@ -57,12 +57,15 @@ export function createQueryLedger({
         cohortIds: [],
         contributorIds: typeof row.tokens === 'string' ? JSON.parse(row.tokens) : row.tokens,
       }));
+      const accepted = [...priors];
       for (const candidate of candidates) {
+        const candidateQuery = { period: { startUtc: start, endUtc: end }, cohortIds: [], contributorIds: candidate.tokens };
         evaluateCompositionLedger({
-          priorQueries: priors,
-          candidateQuery: { period: { startUtc: start, endUtc: end }, cohortIds: [], contributorIds: candidate.tokens },
+          priorQueries: accepted,
+          candidateQuery,
           ErrorClass: AppError,
         });
+        accepted.push(candidateQuery);
       }
 
       const known = new Set(rows.map((row) => row.fingerprint));

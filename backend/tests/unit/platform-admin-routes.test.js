@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import test from 'node:test';
 import { createPlatformAdminIpPreParserMiddleware, createPlatformAdminRouter } from '../../src/modules/trust-governance/platform-admin.routes.js';
-import { createGlobalErrorHandler, notFoundHandler } from '../../src/http/error-handler.js';
+import { createFoundationApp } from '../../src/http/app.js';
+import { createGlobalErrorHandler, jsonParseErrorMapper, notFoundHandler } from '../../src/http/error-handler.js';
 
 const ORG = '33333333-3333-4333-8333-333333333333';
 const USER = '22222222-2222-4222-8222-222222222222';
@@ -215,4 +216,59 @@ test('account status route rejects invalid communityOwnerSuccessors with 422 bef
     }
     assert.equal(calls.length, 0);
   });
+});
+
+test('global JSON parser skips the four additional platform-admin mutation routes so auth/limiter run first', async () => {
+  const roleId = '66666666-6666-4666-8666-666666666666';
+  const incidentId = '77777777-7777-4777-8777-777777777777';
+  const observed = [];
+  const app = createFoundationApp({
+    config: { APP_ENV: 'test', JSON_BODY_LIMIT_BYTES: 1024, TRUST_PROXY: false },
+    logger: null,
+    registerRoutes(targetApp) {
+      targetApp.use('/api/v1/admin', (req, res, next) => {
+        observed.push({ path: req.path, parsedBeforeAuth: req.body !== undefined });
+        if (req.headers['x-test-auth'] !== 'ok') {
+          res.status(401).json({ error: { code: 'UNAUTHORIZED' } });
+          return;
+        }
+        next();
+      });
+      targetApp.post('/api/v1/admin/orgs/:orgId/org-admins/revoke', express.json({ limit: 1024, strict: true }), jsonParseErrorMapper, (req, res) => res.json({ ok: true, body: req.body }));
+      targetApp.post('/api/v1/admin/platform-role-requests', express.json({ limit: 1024, strict: true }), jsonParseErrorMapper, (req, res) => res.json({ ok: true, body: req.body }));
+      targetApp.post('/api/v1/admin/platform-role-requests/:id/decision', express.json({ limit: 1024, strict: true }), jsonParseErrorMapper, (req, res) => res.json({ ok: true, body: req.body }));
+      targetApp.post('/api/v1/admin/security-incidents/:id/review', express.json({ limit: 1024, strict: true }), jsonParseErrorMapper, (req, res) => res.json({ ok: true, body: req.body }));
+      targetApp.post('/api/v1/other', (req, res) => res.json({ ok: true, parsed: req.body !== undefined }));
+    },
+  });
+  const server = await new Promise((resolve) => {
+    const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+  });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const paths = [
+      `/api/v1/admin/orgs/${ORG}/org-admins/revoke`,
+      '/api/v1/admin/platform-role-requests',
+      `/api/v1/admin/platform-role-requests/${roleId}/decision`,
+      `/api/v1/admin/security-incidents/${incidentId}/review`,
+    ];
+    for (const p of paths) {
+      // Unauthenticated request with invalid JSON / oversized payload must hit auth (401), not global JSON parser (400/413).
+      const unauth = await fetch(`${base}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{invalid' });
+      assert.equal(unauth.status, 401, p);
+      // Authorized request still gets parsed and bounded by local express.json.
+      const oversized = await fetch(`${base}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-test-auth': 'ok' }, body: JSON.stringify({ pad: 'a'.repeat(2048) }) });
+      assert.equal(oversized.status, 413, p);
+      const valid = await fetch(`${base}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-test-auth': 'ok' }, body: JSON.stringify({ ok: 1 }) });
+      assert.equal(valid.status, 200, p);
+      assert.deepEqual((await valid.json()).body, { ok: 1 });
+    }
+    assert.ok(observed.every((entry) => entry.parsedBeforeAuth === false));
+    // Non-listed route still uses global JSON parser.
+    const other = await fetch(`${base}/api/v1/other`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hello: 'world' }) });
+    assert.equal(other.status, 200);
+    assert.equal((await other.json()).parsed, true);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
 });

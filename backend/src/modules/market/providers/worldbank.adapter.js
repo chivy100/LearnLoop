@@ -6,9 +6,10 @@ export const WORLDBANK_SOURCE = buildSourceProvenance({
   publisherOwner: 'The World Bank Group (Open Data)',
   referenceUrl: 'https://api.worldbank.org/v2/country/VNM/indicator/SL.UEM.TOTL.ZS?format=json',
   evidenceReferenceUrl: 'https://datahelpdesk.worldbank.org/knowledgebase/articles/889392-about-the-indicators-api-documentation',
-  geographyScope: 'vn_onsite_hybrid',
+  // Macro labor statistics have no job work-mode attribute; do not map to job geography enums.
+  geographyScope: null,
   legalBasis: 'CC-BY-4.0 (World Bank Open Data Terms of Use; no API key required; attribution required).',
-  tosAndDataRightsNotes: 'Official modeled ILO labor estimate via World Bank API v2. Never conflate annual macro statistic release dates with collection timestamps.',
+  tosAndDataRightsNotes: 'Official modeled ILO labor estimate via World Bank API v2 (reference snapshot only in V1). Never conflate annual macro statistic release dates with collection timestamps or job work-mode tags.',
   refreshCadence: 'quarterly',
   attributionText: 'Nguồn thống kê lao động: World Bank Open Data (CC-BY-4.0), chỉ báo SL.UEM.TOTL.ZS.',
 });

@@ -244,18 +244,19 @@ export function createMarketImportBatchRepository({ dbGateway, logger = null } =
       }
     },
 
-    async findExistingPostingsBySourceUrls(tx, sourceId, sourceUrls) {
+    async findExistingPostingsBySourceUrls(tx, sourceId, sourceUrls, { forUpdate = false } = {}) {
       requireTransaction(tx);
       if (!Array.isArray(sourceUrls) || sourceUrls.length === 0) return [];
       const results = [];
       const uniqueUrls = [...new Set(sourceUrls)];
+      const lockClause = forUpdate ? ' FOR UPDATE' : '';
       for (let offset = 0; offset < uniqueUrls.length; offset += 200) {
         const chunk = uniqueUrls.slice(offset, offset + 200);
         const placeholders = chunk.map(() => '?').join(', ');
         const [rows] = await tx.execute(
           `SELECT source_url, title, location_label, description_summary
            FROM job_postings
-           WHERE data_source_id = ? AND source_url IN (${placeholders})`,
+           WHERE data_source_id = ? AND source_url IN (${placeholders})${lockClause}`,
           [normalizeMarketSourceId(sourceId), ...chunk],
         );
         results.push(...rows.map((row) => Object.freeze({

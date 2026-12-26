@@ -36,43 +36,51 @@ function normalizeSqlTimestamp(value) {
   return parseImportTimestampToMysqlUtc3(value);
 }
 
+function projectionErrorsForMappedRow(mapped, rowNumber = null) {
+  const errors = [];
+  const prefix = rowNumber !== null ? { rowNumber } : {};
+  for (const field of ['role', 'skills_raw']) {
+    if (mapped[field] !== undefined && mapped[field] !== null && mapped[field] !== '') {
+      errors.push({
+        ...prefix,
+        code: 'TAXONOMY_MAPPING_REQUIRED',
+        field,
+        issue: 'TAXONOMY_MAPPING_REQUIRED',
+        message: 'This row contains taxonomy text without an approved deterministic mapping',
+      });
+    }
+  }
+  const level = mapped.level;
+  if (level !== undefined && level !== null && level !== '' && !CAREER_LEVELS.has(level)) {
+    errors.push({
+      ...prefix,
+      code: 'INVALID_CAREER_LEVEL',
+      field: 'level',
+      issue: 'INVALID_CAREER_LEVEL',
+      message: 'Level must match a supported V1 career level',
+    });
+  }
+  for (const [field, maxLength] of [['location', 120], ['description', 2000]]) {
+    const value = mapped[field];
+    if (value !== undefined && value !== null && typeof value !== 'string') {
+      errors.push({ ...prefix, code: 'INVALID_TYPE', field, issue: 'INVALID_TYPE', message: 'Field must be text' });
+    } else if (typeof value === 'string' && [...value].length > maxLength) {
+      errors.push({ ...prefix, code: 'FIELD_TOO_LONG', field, issue: 'FIELD_TOO_LONG', message: `Field exceeds ${maxLength} characters` });
+    }
+  }
+  if (mapped.collected_at && !normalizeSqlTimestamp(mapped.collected_at)) {
+    errors.push({ ...prefix, code: 'INVALID_TIMESTAMP', field: 'collected_at', issue: 'INVALID_TIMESTAMP', message: 'Collected timestamp is invalid' });
+  }
+  if (mapped.source_published_at && !normalizeSqlTimestamp(mapped.source_published_at)) {
+    errors.push({ ...prefix, code: 'INVALID_TIMESTAMP', field: 'source_published_at', issue: 'INVALID_TIMESTAMP', message: 'Published timestamp is invalid' });
+  }
+  return errors;
+}
+
 function projectionErrors(rows) {
   const errors = [];
   for (const row of rows) {
-    const mapped = row.mapped ?? {};
-    for (const field of ['role', 'skills_raw']) {
-      if (mapped[field] !== undefined && mapped[field] !== null && mapped[field] !== '') {
-        errors.push({
-          rowNumber: row.rowNumber,
-          field,
-          issue: 'TAXONOMY_MAPPING_REQUIRED',
-          message: 'This row contains taxonomy text without an approved deterministic mapping',
-        });
-      }
-    }
-    const level = mapped.level;
-    if (level !== undefined && level !== null && level !== '' && !CAREER_LEVELS.has(level)) {
-      errors.push({
-        rowNumber: row.rowNumber,
-        field: 'level',
-        issue: 'INVALID_CAREER_LEVEL',
-        message: 'Level must match a supported V1 career level',
-      });
-    }
-    for (const [field, maxLength] of [['location', 120], ['description', 2000]]) {
-      const value = mapped[field];
-      if (value !== undefined && value !== null && typeof value !== 'string') {
-        errors.push({ rowNumber: row.rowNumber, field, issue: 'INVALID_TYPE', message: 'Field must be text' });
-      } else if (typeof value === 'string' && [...value].length > maxLength) {
-        errors.push({ rowNumber: row.rowNumber, field, issue: 'FIELD_TOO_LONG', message: `Field exceeds ${maxLength} characters` });
-      }
-    }
-    if (mapped.collected_at && !normalizeSqlTimestamp(mapped.collected_at)) {
-      errors.push({ rowNumber: row.rowNumber, field: 'collected_at', issue: 'INVALID_TIMESTAMP', message: 'Collected timestamp is invalid' });
-    }
-    if (mapped.source_published_at && !normalizeSqlTimestamp(mapped.source_published_at)) {
-      errors.push({ rowNumber: row.rowNumber, field: 'source_published_at', issue: 'INVALID_TIMESTAMP', message: 'Published timestamp is invalid' });
-    }
+    errors.push(...projectionErrorsForMappedRow(row.mapped ?? {}, row.rowNumber));
   }
   return errors;
 }
@@ -189,12 +197,15 @@ export function createMarketImportBatchService({ repository, auditWriter } = {})
     const mappedRows = mapMarketImportRows({ headers: csvImport.headers, rows: csvImport.rows, mapping });
     const firstPass = mappedRows.map((mapped, index) => {
       const validation = validateMarketImportRow(mapped);
+      const projectionIssues = validation.valid ? projectionErrorsForMappedRow(mapped, index + 1) : [];
+      const rowErrors = [...validation.errors, ...projectionIssues];
+      const isValid = validation.valid && projectionIssues.length === 0;
       return {
-      raw: Object.freeze([...csvImport.rows[index]]),
-      mapped,
-      validation,
-      status: validation.valid ? 'new_eligible' : 'invalid',
-      errors: [...validation.errors],
+        raw: Object.freeze([...csvImport.rows[index]]),
+        mapped,
+        validation,
+        status: isValid ? 'new_eligible' : 'invalid',
+        errors: rowErrors,
       };
     });
     const inFileClassified = classifyInFileImportRows(firstPass);
@@ -376,6 +387,7 @@ export function createMarketImportBatchService({ repository, auditWriter } = {})
         tx,
         batch.dataSourceId,
         eligibleRows.map((row) => row.canonicalUrl),
+        { forUpdate: true },
       );
       const existingUrls = new Set(existing.map((posting) => posting.sourceUrl));
       const racedDuplicates = eligibleRows.filter((row) => existingUrls.has(row.canonicalUrl));

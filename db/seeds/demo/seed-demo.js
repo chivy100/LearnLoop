@@ -231,6 +231,15 @@ export async function runDemoSeed({
   // Refuse before writing anything when the key is missing.
   senderRef(0);
 
+  // Compute the previous finalized UTC month dynamically so demo reports and aggregate snapshots
+  // always satisfy finalized-period rules without drifting to stale hardcoded dates.
+  const nowUtc = new Date();
+  const prevMonthStartDate = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth() - 1, 1));
+  const prevMonthEndDate = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), 0));
+  const prevMonthBucket = `${prevMonthStartDate.getUTCFullYear()}-${String(prevMonthStartDate.getUTCMonth() + 1).padStart(2, '0')}`;
+  const prevMonthStart = prevMonthStartDate.toISOString().slice(0, 10);
+  const prevMonthEnd = prevMonthEndDate.toISOString().slice(0, 10);
+
   return dbGateway.withTransaction(async (tx) => {
     // 2. Live DB identity check inside the transaction.
     const [[dbRow]] = await tx.execute('SELECT DATABASE() AS db');
@@ -548,8 +557,8 @@ export async function runDemoSeed({
       selectSql: 'SELECT id FROM market_reports WHERE public_id = ? LIMIT 1',
       selectParams: [demoUuid(301)],
       insertSql: `INSERT INTO market_reports (public_id, canonical_role_id, geography_scope, period_start_date, period_end_date, sample_size, freshness_unknown_count, provenance_summary, metrics_snapshot_json, generated_by_user_id, generated_at, created_at, updated_at)
-                  VALUES (?, ?, 'vn_eligible_remote', '2026-11-01', '2026-11-30', 1, 1, 'SYNTHETIC_DEMO dữ liệu minh họa cho học tập; không phản ánh tuyển dụng thực tế.', ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-      insertParams: [demoUuid(301), seRoleId, JSON.stringify({ badge: DEMO_SYNTHETIC_BADGE, topSkill: 'JavaScript', count: 1 }), platformAdminId],
+                  VALUES (?, ?, 'vn_eligible_remote', ?, ?, 1, 1, 'SYNTHETIC_DEMO dữ liệu minh họa cho học tập; không phản ánh tuyển dụng thực tế.', ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+      insertParams: [demoUuid(301), seRoleId, prevMonthStart, prevMonthEnd, JSON.stringify({ badge: DEMO_SYNTHETIC_BADGE, topSkill: 'JavaScript', count: 1 }), platformAdminId],
     });
     await ensureRow(tx, {
       table: 'market_report_sources',
@@ -671,8 +680,8 @@ export async function runDemoSeed({
       selectSql: 'SELECT id FROM feedback_submissions WHERE public_id = ? LIMIT 1',
       selectParams: [feedbackPublicId],
       insertSql: `INSERT INTO feedback_submissions (public_id, organization_id, cohort_id, target_recipient_user_id, audience_scope, topic, body, display_period_bucket, created_at, updated_at)
-                  VALUES (?, ?, ?, ?, 'anonymous_mode', 'DEMO: Nhịp độ buổi lab', 'DEMO: Góp ý ẩn danh, mong buổi lab đi chậm hơn một chút.', '2026-12', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-      insertParams: [feedbackPublicId, activeOrgId, cohortIds.get('DEMO-COHORT-VISIBLE-10'), instructorId],
+                  VALUES (?, ?, ?, ?, 'anonymous_mode', 'DEMO: Nhịp độ buổi lab', 'DEMO: Góp ý ẩn danh, mong buổi lab đi chậm hơn một chút.', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+      insertParams: [feedbackPublicId, activeOrgId, cohortIds.get('DEMO-COHORT-VISIBLE-10'), instructorId, prevMonthBucket],
     });
     // The linkage is write-only for the runtime account, so presence is read from the pseudonym row.
     const [existingRef] = await tx.execute('SELECT id FROM feedback_sender_refs WHERE feedback_id = ? LIMIT 1', [feedbackId]);
@@ -719,29 +728,29 @@ export async function runDemoSeed({
     const snapshotId = await ensureRow(tx, {
       table: 'aggregate_snapshots',
       summary,
-      selectSql: "SELECT id FROM aggregate_snapshots WHERE organization_id = ? AND cohort_id = ? AND report_catalogue_code = 'COHORT_PULSE_SUMMARY' AND period_bucket_key = '2026-12' LIMIT 1",
-      selectParams: [activeOrgId, visibleCohortId],
+      selectSql: "SELECT id FROM aggregate_snapshots WHERE organization_id = ? AND cohort_id = ? AND report_catalogue_code = 'COHORT_PULSE_SUMMARY' AND period_bucket_key = ? LIMIT 1",
+      selectParams: [activeOrgId, visibleCohortId, prevMonthBucket],
       insertSql: `INSERT INTO aggregate_snapshots (organization_id, program_id, cohort_id, report_catalogue_code, period_bucket_key, distinct_contributors_count, suppression_state, metrics_payload_json, computed_at, created_at, updated_at)
-                  VALUES (?, ?, ?, 'COHORT_PULSE_SUMMARY', '2026-12', 10, 'visible', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-      insertParams: [activeOrgId, programIds.get('DEMO-PROG-SE'), visibleCohortId, JSON.stringify({ avgConfidence: 4.0, distinctContributors: 10 })],
+                  VALUES (?, ?, ?, 'COHORT_PULSE_SUMMARY', ?, 10, 'visible', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+      insertParams: [activeOrgId, programIds.get('DEMO-PROG-SE'), visibleCohortId, prevMonthBucket, JSON.stringify({ avgConfidence: 4.0, distinctContributors: 10 })],
     });
     await ensureRow(tx, {
       table: 'aggregate_snapshots',
       summary,
-      selectSql: "SELECT id FROM aggregate_snapshots WHERE organization_id = ? AND cohort_id = ? AND report_catalogue_code = 'COHORT_PULSE_SUMMARY' AND period_bucket_key = '2026-12' LIMIT 1",
-      selectParams: [activeOrgId, suppressedCohortId],
+      selectSql: "SELECT id FROM aggregate_snapshots WHERE organization_id = ? AND cohort_id = ? AND report_catalogue_code = 'COHORT_PULSE_SUMMARY' AND period_bucket_key = ? LIMIT 1",
+      selectParams: [activeOrgId, suppressedCohortId, prevMonthBucket],
       insertSql: `INSERT INTO aggregate_snapshots (organization_id, program_id, cohort_id, report_catalogue_code, period_bucket_key, distinct_contributors_count, suppression_state, metrics_payload_json, computed_at, created_at, updated_at)
-                  VALUES (?, ?, ?, 'COHORT_PULSE_SUMMARY', '2026-12', 9, 'primary_suppressed', NULL, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-      insertParams: [activeOrgId, programIds.get('DEMO-PROG-SE'), suppressedCohortId],
+                  VALUES (?, ?, ?, 'COHORT_PULSE_SUMMARY', ?, 9, 'primary_suppressed', NULL, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+      insertParams: [activeOrgId, programIds.get('DEMO-PROG-SE'), suppressedCohortId, prevMonthBucket],
     });
     const proposalId = await ensureRow(tx, {
       table: 'improvement_proposals',
       summary,
       selectSql: 'SELECT id FROM improvement_proposals WHERE organization_id = ? AND title = ? LIMIT 1',
       selectParams: [activeOrgId, 'DEMO: Thêm buổi lab gỡ lỗi bất đồng bộ có hướng dẫn'],
-      insertSql: `INSERT INTO improvement_proposals (organization_id, cohort_id, aggregate_snapshot_id, owner_user_id, title, problem_summary, evidence_summary, status, created_at, updated_at)
-                  VALUES (?, ?, ?, ?, 'DEMO: Thêm buổi lab gỡ lỗi bất đồng bộ có hướng dẫn', 'Số liệu check-in cho thấy người học gặp khó với xử lý bất đồng bộ.', 'Dựa trên bản tổng hợp đủ ngưỡng 10 người.', 'under_review', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-      insertParams: [activeOrgId, visibleCohortId, snapshotId, instructorId],
+      insertSql: `INSERT INTO improvement_proposals (organization_id, cohort_id, aggregate_snapshot_id, owner_user_id, created_by_user_id, title, problem_summary, evidence_summary, status, created_at, updated_at)
+                  VALUES (?, ?, ?, ?, ?, 'DEMO: Thêm buổi lab gỡ lỗi bất đồng bộ có hướng dẫn', 'Số liệu check-in cho thấy người học gặp khó với xử lý bất đồng bộ.', 'Dựa trên bản tổng hợp đủ ngưỡng 10 người.', 'under_review', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+      insertParams: [activeOrgId, visibleCohortId, snapshotId, instructorId, instructorId],
     });
     await ensureRow(tx, {
       table: 'proposal_updates',
@@ -762,7 +771,7 @@ export async function runDemoSeed({
       insertParams: [activeOrgId, visibleCohortId, proposalId, orgAdminId],
     });
 
-    // 12. Community (005 + 008 + 014) with valid owner, co-owner, group_moderator & nested comments
+    // 12. Community (005 + 008 + 014) with valid owner, group_moderator & nested comments
     const groupId = await ensureRow(tx, {
       table: 'study_groups',
       summary,

@@ -13,7 +13,7 @@ test('public jobs search escapes SQL LIKE wildcards and binds all user values', 
   assert.match(captured.sql, /s\.status = 'verified_active'/);
   assert.match(captured.sql, /LIKE \? ESCAPE '!'/);
   assert.equal(captured.params[0], '4');
-  assert.deepEqual(captured.params.slice(1, 4), ['%!%!_!\\!!%', '%!%!_!\\!!%', '%!%!_!\\!!%']);
+  assert.deepEqual(captured.params.slice(1, 5), ['real', '%!%!_!\\!!%', '%!%!_!\\!!%', '%!%!_!\\!!%']);
   assert.equal(captured.params.at(-1), 21);
 });
 
@@ -77,4 +77,51 @@ test('interpretation uses the selected saved report and returns a fallback witho
   assert.equal(result.publicId, report.publicId);
   assert.equal(result.interpretation.status, 'fallback_deterministic');
   assert.deepEqual(result.metrics, report.metrics);
+});
+
+test('public market search and reports default to real, support synthetic and all, and reject invalid values', async () => {
+  const seen = [];
+  const repository = createPublicMarketRepository({
+    dbGateway: {
+      withTransaction: (fn) => fn({
+        execute: async (sql, params) => {
+          seen.push({ sql, params });
+          return [[], []];
+        },
+      }),
+    },
+  });
+  const service = createPublicMarketService({ repository });
+
+  // Search: missing datasetType -> real
+  await service.search({});
+  assert.match(seen.at(-1).sql, /s\.source_kind = \?/u);
+  assert.equal(seen.at(-1).params[0], 'real');
+
+  // Search: synthetic
+  await service.search({ datasetType: 'synthetic' });
+  assert.equal(seen.at(-1).params[0], 'synthetic');
+
+  // Search: all (no source_kind restriction)
+  await service.search({ datasetType: 'all' });
+  assert.doesNotMatch(seen.at(-1).sql, /s\.source_kind = \?/u);
+
+  // Search: invalid value rejected 422
+  assert.throws(() => service.search({ datasetType: 'mixed' }), (err) => err instanceof AppError && err.statusCode === 422);
+
+  // Reports: missing datasetType -> real (excludes synthetic contamination)
+  await service.reports({});
+  assert.match(seen.at(-1).sql, /d\.source_kind = 'real'/u);
+  assert.match(seen.at(-1).sql, /NOT EXISTS .*d\.source_kind = 'synthetic'/u);
+
+  // Reports: synthetic
+  await service.reports({ datasetType: 'synthetic' });
+  assert.match(seen.at(-1).sql, /d\.source_kind = 'synthetic'/u);
+
+  // Reports: all (no WHERE clause)
+  await service.reports({ datasetType: 'all' });
+  assert.doesNotMatch(seen.at(-1).sql, /WHERE EXISTS/u);
+
+  // Reports: invalid value rejected 422
+  await assert.rejects(() => service.reports({ datasetType: 'invalid' }), (err) => err instanceof AppError && err.statusCode === 422);
 });

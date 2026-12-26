@@ -1762,9 +1762,26 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
     if (method === 'get' && path === '/market/jobs') {
       const q = String(config.params?.q ?? url.searchParams.get('q') ?? '').toLowerCase();
       const filter = config.params || Object.fromEntries(url.searchParams);
-      return response(config, 200, jobs.filter((item) => (!q || `${item.title} ${item.companyName}`.toLowerCase().includes(q)) && (!filter.itDomain || item.itDomain === filter.itDomain) && (!filter.roleId || item.canonicalRole.id === String(filter.roleId)) && (!filter.careerLevel || item.careerLevel === filter.careerLevel) && (!filter.geography || item.geography === filter.geography) && (!filter.datasetType || item.sourceKind === filter.datasetType) && (!filter.freshness || item.freshnessStatus === filter.freshness)), { pagination: { mode: 'cursor', limit: Number(filter.limit) || 20, hasNext: false, nextCursor: null } });
+      const effectiveDataset = filter.datasetType || 'real';
+      if (!['real', 'synthetic', 'all'].includes(effectiveDataset)) {
+        return fail(axios, config, 422, 'VALIDATION_ERROR', 'Invalid datasetType');
+      }
+      return response(config, 200, jobs.filter((item) => (!q || `${item.title} ${item.companyName}`.toLowerCase().includes(q)) && (!filter.itDomain || item.itDomain === filter.itDomain) && (!filter.roleId || item.canonicalRole.id === String(filter.roleId)) && (!filter.careerLevel || item.careerLevel === filter.careerLevel) && (!filter.geography || item.geography === filter.geography) && (effectiveDataset === 'all' || item.sourceKind === effectiveDataset) && (!filter.freshness || item.freshnessStatus === filter.freshness)), { pagination: { mode: 'cursor', limit: Number(filter.limit) || 20, hasNext: false, nextCursor: null } });
     }
-    if (method === 'get' && path === '/market/reports') return response(config, 200, [{ publicId: 'b211c6fd-49ac-443b-8374-e6298c188e7f', role: 'Software Engineer', geography: 'vn_eligible_remote', period: { start: '2026-11-01', end: '2026-11-30' }, sampleSize: 1, freshnessUnknownCount: 1, provenanceSummary: 'Synthetic fixture only; not a hiring or total-market measure.', metrics: { topMetrics: [{ label: 'Sample postings', count: 1, ratioPct: '100.0' }] }, generatedAt: '2026-12-01T00:00:00.000Z', provenance: { sourceNames: ['LearnLoop synthetic fixture'], realCount: 0, syntheticCount: 1, unknownFreshnessCount: 1 } }]);
+    if (method === 'get' && path === '/market/reports') {
+      const filter = config.params || Object.fromEntries(url.searchParams);
+      const effectiveDataset = filter.datasetType || 'real';
+      if (!['real', 'synthetic', 'all'].includes(effectiveDataset)) {
+        return fail(axios, config, 422, 'VALIDATION_ERROR', 'Invalid datasetType');
+      }
+      const mockReports = [{ publicId: 'b211c6fd-49ac-443b-8374-e6298c188e7f', role: 'Software Engineer', geography: 'vn_eligible_remote', period: { start: '2026-11-01', end: '2026-11-30' }, sampleSize: 1, freshnessUnknownCount: 1, provenanceSummary: 'Synthetic fixture only; not a hiring or total-market measure.', metrics: { topMetrics: [{ label: 'Sample postings', count: 1, ratioPct: '100.0' }] }, generatedAt: '2026-12-01T00:00:00.000Z', provenance: { sourceNames: ['LearnLoop synthetic fixture'], realCount: 0, syntheticCount: 1, unknownFreshnessCount: 1 } }];
+      const filteredReports = mockReports.filter((item) => (
+        effectiveDataset === 'all'
+        || (effectiveDataset === 'real' && item.provenance.realCount > 0 && item.provenance.syntheticCount === 0)
+        || (effectiveDataset === 'synthetic' && item.provenance.syntheticCount > 0)
+      ));
+      return response(config, 200, filteredReports, { pagination: { mode: 'offset', limit: Number(filter.limit) || 10, offset: 0, total: filteredReports.length } });
+    }
     if (method === 'post' && /^\/market\/reports\/[^/]+\/interpret$/u.test(path)) return response(config, 200, { publicId: path.split('/')[3], interpretation: { status: 'available', mode: 'mock_deterministic', summaryParagraphs: ['This report is a mock snapshot for the observed sample.', 'Synthetic/demo data is included. Job postings do not equal hiring or total market employment.'], keyHighlights: ['Sample postings: 1 (100.0%).'], provenanceReminders: ['0 real and 1 synthetic records are represented; 1 records have unknown freshness.'], citedNumbers: [0, 1, 100], containsSyntheticWarning: true, containsHiringDisclaimer: true } }, { meta: { ai: { mode: 'mock_deterministic', provider: 'mock_deterministic', model: 'market-summary-v1' } } });
     if (path === '/me/market/watchlists' || path.startsWith('/me/market/watchlists/')) {
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');

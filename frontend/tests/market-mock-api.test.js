@@ -6,20 +6,30 @@ import { createMockAdapter } from '../src/api/mock-adapter.js';
 function client() { return axios.create({ baseURL: '/api/v1', adapter: createMockAdapter(axios, { latencyMs: 0 }) }); }
 async function login(instance, email = 'learner@example.test') { await instance.post('/auth/login', { email, password: 'mock-password' }); }
 
-test('market jobs, taxonomy, and report fixtures are clearly synthetic and public reads work', async () => {
+test('market jobs, taxonomy, and report fixtures are clearly synthetic and follow real/synthetic/all datasetType contract', async () => {
   const api = client();
-  const jobs = await api.get('/market/jobs', { params: { q: 'engineer', limit: 20 } });
+  // Default (missing datasetType) is 'real': synthetic fixtures must NOT appear by default.
+  const defaultJobs = await api.get('/market/jobs', { params: { q: 'engineer', limit: 20 } });
+  assert.equal(defaultJobs.data.data.length, 0);
+  const defaultReports = await api.get('/market/reports', { params: { interpret: 'true' } });
+  assert.equal(defaultReports.data.data.length, 0);
+  // Explicit synthetic mode returns the demo fixtures.
+  const jobs = await api.get('/market/jobs', { params: { q: 'engineer', limit: 20, datasetType: 'synthetic' } });
   assert.equal(jobs.data.data.length, 1);
   assert.equal(jobs.data.data[0].sourceKind, 'synthetic');
   const taxonomy = await api.get('/market/taxonomy');
   assert.equal(taxonomy.data.data.roles[0].code, 'software-engineer');
-  const reports = await api.get('/market/reports', { params: { interpret: 'true' } });
+  const reports = await api.get('/market/reports', { params: { interpret: 'true', datasetType: 'synthetic' } });
   assert.equal(reports.data.data[0].provenance.syntheticCount, 1);
+  const allJobs = await api.get('/market/jobs', { params: { q: 'engineer', limit: 20, datasetType: 'all' } });
+  assert.equal(allJobs.data.data.length, 1);
+  assert.equal(allJobs.data.data[0].sourceKind, 'synthetic');
+  await assert.rejects(api.get('/market/jobs', { params: { datasetType: 'invalid' } }), (error) => error.response?.status === 422);
   const interpreted = await api.post(`/market/reports/${reports.data.data[0].publicId}/interpret`);
   assert.equal(interpreted.data.data.interpretation.mode, 'mock_deterministic');
-  const software = await api.get('/market/jobs', { params: { itDomain: 'SE' } });
+  const software = await api.get('/market/jobs', { params: { itDomain: 'SE', datasetType: 'synthetic' } });
   assert.equal(software.data.data.length, 1);
-  const unrelated = await api.get('/market/jobs', { params: { itDomain: 'CLOUD' } });
+  const unrelated = await api.get('/market/jobs', { params: { itDomain: 'CLOUD', datasetType: 'synthetic' } });
   assert.equal(unrelated.data.data.length, 0);
 });
 

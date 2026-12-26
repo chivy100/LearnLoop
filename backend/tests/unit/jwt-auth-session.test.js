@@ -2189,7 +2189,7 @@ test('[IN-MEMORY MOCK] Staging Secure cookie flag (parseEnv smtp config only; sp
 });
 
 // ============================================================================
-// GROUP D: G5 CONSOLIDATED REMEDIATION REGRESSION TESTS
+// GROUP D: REGRESSION TESTS
 // ============================================================================
 
 test('[PURE UNIT] JWT_PREVIOUS_KEY_VALID_UNTIL absolute deadline, restart immutability, <=15s tolerance & uniform 401 parity', async () => {
@@ -3390,12 +3390,12 @@ test('[IN-MEMORY MOCK] Lazy revocation audit covers inactive, stale, combined, z
   assert.equal(rollbackCtx.dbGateway.state.auditLogs.length, 0);
 });
 
-test('[PURE UNIT & IN-MEMORY MOCK HTTP] GROUP E2: Default 21 isolated stores including Personal Growth RL-AUTH-STD, approved Platform Admin and Account Closure classes, real 60/15m /logout limit, unauth /me/contexts isolation, concurrent saturation & timer cleanup', async (t) => {
-  // 1. Verify default createAuthRateLimiters creates 21 independent BoundedMemoryStores (10,000 maxEntries each)
+test('[PURE UNIT & IN-MEMORY MOCK HTTP] GROUP E2: Default 23 isolated stores including Personal Growth RL-AUTH-STD, approved Platform Admin and Account Closure separate IP/actor stores, real 60/15m /logout limit, unauth /me/contexts isolation, concurrent saturation & timer cleanup', async (t) => {
+  // 1. Verify default createAuthRateLimiters creates 23 independent BoundedMemoryStores (10,000 maxEntries each)
   const defaultLimiters = createAuthRateLimiters();
   try {
-    assert.equal(defaultLimiters.trackedStores.length, 21);
-    assert.equal(new Set(defaultLimiters.trackedStores).size, 21);
+    assert.equal(defaultLimiters.trackedStores.length, 23);
+    assert.equal(new Set(defaultLimiters.trackedStores).size, 23);
     for (const store of defaultLimiters.trackedStores) {
       assert.equal(store instanceof BoundedMemoryStore, true);
       assert.equal(store.maxEntries, 10_000);

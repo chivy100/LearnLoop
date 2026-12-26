@@ -166,8 +166,12 @@ async function loadLockedRevocationContext(exec, { actorUserId, organizationPubl
   const organization = await repository.lockOrganizationByIdAndPublicId(exec, organizationId, organizationPublicId, 'FOR UPDATE');
   if (!organization) return { ...toOrganizationScope({ organization: null, user: null, membership: null, roles: [], organizationPublicId }), target: null };
 
-  const userIds = [...new Set([String(actorUserId), String(targetUserId)])].sort((a, b) => BigInt(a) < BigInt(b) ? -1 : 1);
-  const userRows = await repository.lockUsersByIds(exec, userIds, { lock: 'FOR SHARE' });
+  // Discover current Org Admin candidates before locking users so lock order stays
+  // strictly organizations -> users (sorted ascending) -> org_memberships -> membership_roles.
+  const adminCandidateRows = await repository.findActiveOrgAdminUserIds(exec, organization.id);
+  const adminCandidateIds = adminCandidateRows.map((row) => String(row.user_id));
+  const userIds = [...new Set([String(actorUserId), String(targetUserId), ...adminCandidateIds])].sort((a, b) => BigInt(a) < BigInt(b) ? -1 : 1);
+  const userRows = await repository.lockUsersByIds(exec, userIds, { includeVerifiedAt: true, lock: 'FOR SHARE' });
   const userById = new Map(userRows.map((row) => [String(row.id), row]));
   const actor = userById.get(String(actorUserId)) ?? null;
   const target = userById.get(String(targetUserId)) ?? null;
@@ -182,12 +186,70 @@ async function loadLockedRevocationContext(exec, { actorUserId, organizationPubl
     : [];
   return {
     ...toOrganizationScope({ organization, user: actor, membership: actorMembership, roles: actorRoles, organizationPublicId }),
-    target: target && membership ? { user: target, membership, roles: roleRows.filter((row) => String(row.org_membership_id) === String(membership.id)), allOrgMembershipRows, allRoleRows: roleRows } : null,
+    target: target && membership ? { user: target, membership, roles: roleRows.filter((row) => String(row.org_membership_id) === String(membership.id)), allOrgMembershipRows, allRoleRows: roleRows, userById } : null,
+  };
+}
+
+async function loadLockedShareContext(exec, { actorUserId, organizationPublicId, organizationId, membershipId, targetUserId }, repository) {
+  const organization = await repository.lockOrganizationByIdAndPublicId(exec, organizationId, organizationPublicId, 'FOR SHARE');
+  if (!organization) {
+    return {
+      ...toOrganizationScope({ organization: null, user: null, membership: null, roles: [], organizationPublicId }),
+      shareTarget: null,
+    };
+  }
+
+  const userIds = [...new Set([String(actorUserId), ...(targetUserId !== null && targetUserId !== undefined ? [String(targetUserId)] : [])])]
+    .sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1));
+  const userRows = await repository.lockUsersByIds(exec, userIds, { lock: 'FOR SHARE' });
+  const userById = new Map(userRows.map((row) => [String(row.id), row]));
+  const actor = userById.get(String(actorUserId)) ?? null;
+
+  const actorMembershipRef = await repository.findOrgMembership(exec, organization.id, actorUserId);
+  const targetMembershipRef = targetUserId !== null && targetUserId !== undefined
+    ? { id: String(membershipId) }
+    : null;
+  const membershipLockPlan = new Map();
+  if (actorMembershipRef?.id !== undefined && actorMembershipRef?.id !== null) {
+    membershipLockPlan.set(String(actorMembershipRef.id), 'FOR SHARE');
+  }
+  if (targetMembershipRef) {
+    membershipLockPlan.set(String(targetMembershipRef.id), 'FOR UPDATE');
+  }
+
+  const lockedMemberships = new Map();
+  const sortedMembershipIds = [...membershipLockPlan.keys()].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1));
+  for (const id of sortedMembershipIds) {
+    const locked = await repository.lockOrgMembershipById(exec, id, membershipLockPlan.get(id));
+    if (locked) lockedMemberships.set(String(locked.id), locked);
+  }
+
+  const actorMembership = actorMembershipRef ? (lockedMemberships.get(String(actorMembershipRef.id)) ?? null) : null;
+  const targetMembership = targetMembershipRef ? (lockedMemberships.get(String(targetMembershipRef.id)) ?? null) : null;
+  const lockedRoleRows = sortedMembershipIds.length > 0
+    ? await repository.lockMembershipRolesByMembershipIds(exec, sortedMembershipIds)
+    : [];
+  const actorRoles = actorMembership
+    ? lockedRoleRows
+      .filter((row) => String(row.org_membership_id) === String(actorMembership.id) && row.status === 'active')
+      .map((row) => row.role_code)
+    : [];
+  const targetRoles = targetMembership
+    ? lockedRoleRows
+      .filter((row) => String(row.org_membership_id) === String(targetMembership.id) && row.status === 'active')
+      .map((row) => row.role_code)
+    : [];
+
+  return {
+    ...toOrganizationScope({ organization, user: actor, membership: actorMembership, roles: actorRoles, organizationPublicId }),
+    shareTarget: targetMembership && String(targetMembership.organization_id) === String(organization.id)
+      ? { membership: targetMembership, roles: targetRoles }
+      : null,
   };
 }
 
 /**
- * G5 slice: exact-email, active/verified-user Direct Assignment in one approved Org.
+ * Exact-email, active/verified-user Direct Assignment in one approved Org.
  * The transaction coordinator performs the initial auth check, then L3 locks and a second auth check.
  */
 const MEMBER_LIST = Object.freeze({ search: ['displayName', 'email'], sorts: { name: 'displayName', email: 'email' }, defaultSort: 'name', defaultOrder: 'asc', tiebreak: 'membershipId', ownsPaging: false });
@@ -621,17 +683,33 @@ export function createOrgAssignmentService({ dbGateway, coordinator, repository 
       return coordinator.runAuthorizedTransaction({
         loadContext: (tx) => loadUnLockedActorContext(tx, { actorUserId: authContext.userId, organizationPublicId }, repository),
         authzCriteria: { expectedTokenVersion: authContext.tokenVersion, requiredOrgRoles: ['org_admin'], isMutation: true },
+        resolveAuthorizedResources: async ({ tx, liveContext }) => {
+          const organizationId = liveContext?.orgScope?.requestedOrgId;
+          if (organizationId === null || organizationId === undefined) throw notFound();
+          const rows = await repository.findOrgMembershipUserIdById(tx, membershipId, organizationId);
+          return {
+            organizationId,
+            membershipId: String(membershipId),
+            targetUserId: rows[0]?.user_id ?? null,
+          };
+        },
+        lockAuthorizedResources: ({ tx, authorizedResources }) => loadLockedShareContext(tx, {
+          actorUserId: authContext.userId,
+          organizationPublicId,
+          ...authorizedResources,
+        }, repository),
         action: async ({ tx, liveContext }) => {
           const organizationId = liveContext?.orgScope?.requestedOrgId;
           if (organizationId === null || organizationId === undefined) throw notFound();
-          const members = await repository.findActiveOrgMembershipForShareUpdate(tx, { membershipId, organizationId });
-          if (!members[0]) throw notFound();
-          const roles = await repository.findActiveMembershipRolesUnorderedForShare(tx, membershipId);
-          if (!roles.some((row) => row.role_code === 'employer')) {
+          const target = liveContext.shareTarget;
+          if (!target || target.membership.status !== 'active' || String(target.membership.organization_id) !== String(organizationId)) {
+            throw notFound();
+          }
+          if (!target.roles.includes('employer')) {
             throw new AppError({ statusCode: 409, code: 'STATE_CONFLICT', message: 'Sharing applies to members with the employer role' });
           }
           if (share) {
-            await assertNotOwnAppointer(tx, { organizationId, actorUserId: authContext.userId, targetUserId: members[0].user_id }, repository);
+            await assertNotOwnAppointer(tx, { organizationId, actorUserId: authContext.userId, targetUserId: target.membership.user_id }, repository);
             await repository.grantShare(tx, {
               organizationId,
               membershipId,
@@ -691,9 +769,19 @@ export function createOrgAssignmentService({ dbGateway, coordinator, repository 
           if (target.membership.status !== 'active') throw membershipAlreadyRevoked();
           const isOrgAdmin = target.roles.some((row) => row.status === 'active' && row.role_code === 'org_admin');
           if (isOrgAdmin) {
-            const activeAdminMembershipIds = new Set(liveContext.target.allOrgMembershipRows
+            const activeAdminMemberships = liveContext.target.allOrgMembershipRows
               .filter((row) => row.status === 'active')
-              .filter((row) => liveContext.target.allRoleRows.some((role) => String(role.org_membership_id) === String(row.id) && role.status === 'active' && role.role_code === 'org_admin'))
+              .filter((row) => liveContext.target.allRoleRows.some((role) => String(role.org_membership_id) === String(row.id) && role.status === 'active' && role.role_code === 'org_admin'));
+            if (activeAdminMemberships.some((row) => !liveContext.target.userById.has(String(row.user_id)))) {
+              throw new AppError({ statusCode: 409, code: 'RESOURCE_CONFLICT', message: 'Organization administrator scope changed concurrently; please retry' });
+            }
+            const activeAdminMembershipIds = new Set(activeAdminMemberships
+              .filter((row) => {
+                const memberUser = liveContext.target.userById.get(String(row.user_id));
+                return memberUser?.status === 'active'
+                  && memberUser.email_verified_at !== null
+                  && memberUser.email_verified_at !== undefined;
+              })
               .map((row) => String(row.id)));
             if (activeAdminMembershipIds.size <= 1) throw lastOrgAdminProtected();
           }

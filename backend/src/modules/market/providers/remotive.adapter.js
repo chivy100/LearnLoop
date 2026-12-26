@@ -101,6 +101,8 @@ export function createRemotiveAdapter(options = {}) {
         attempts: response.attempts,
         rawCount: Array.isArray(response.payload?.jobs) ? response.payload.jobs.length : 0,
         records,
+        snapshotComplete: false,
+        snapshotCompletenessReason: 'LIMIT_CAPPED_DELAYED_FEED_NO_PAGINATION',
         rejectedExternalIds: (response.payload?.jobs ?? []).filter((job) => job?.id !== undefined && job.title && !roleOf(job).isItRole).map((job) => String(job.id)),
       };
     },

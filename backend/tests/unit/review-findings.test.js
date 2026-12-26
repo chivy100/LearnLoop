@@ -23,7 +23,7 @@ async function listen(t, { guard, handler }) {
   };
 }
 
-test('R-06: identical creates run once; another body, another person or a later time run again', async (t) => {
+test('identical creates run once; another body, another person or a later time run again', async (t) => {
   let created = 0;
   let clock = 1000;
   const post = await listen(t, {
@@ -47,7 +47,7 @@ test('R-06: identical creates run once; another body, another person or a later 
   assert.equal(created, 4);
 });
 
-test('R-06: a failed create is not remembered', async (t) => {
+test('a failed create is not remembered', async (t) => {
   let calls = 0;
   const post = await listen(t, {
     guard: createDuplicateSubmissionGuard(),
@@ -60,7 +60,7 @@ test('R-06: a failed create is not remembered', async (t) => {
   assert.equal((await post({})).status, 201);
 });
 
-test('R-05: lost database connections map to 503', () => {
+test('lost database connections map to 503', () => {
   for (const code of ['ECONNREFUSED', 'PROTOCOL_CONNECTION_LOST', 'ER_SERVER_SHUTDOWN']) {
     assert.equal(mapDatabaseError(Object.assign(new Error('x'), { code })).statusCode, 503);
   }

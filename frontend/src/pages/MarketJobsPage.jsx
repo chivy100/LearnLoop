@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Briefcase, Clock, LayoutGrid, SlidersHorizontal, MapPin, Search, Table2, X } from 'lucide-react';
 import { marketApi } from '../api/market.js';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
+import MarketDatasetToggle from '../components/market/MarketDatasetToggle.jsx';
 import Button from '../components/ui/button.jsx';
 import DataTable from '../components/ui/data-table.jsx';
 import EmptyState from '../components/ui/empty-state.jsx';
@@ -16,6 +17,7 @@ import { GEOGRAPHY_LABELS_VI } from '../i18n/vi.js';
 import { intlLocale, t } from '../i18n/locale.js';
 import { useModalFocus } from '../components/ui/use-modal-focus.js';
 import { useExitAnimation } from '../components/ui/use-exit-animation.js';
+import { useMarketDatasetMode } from '../features/market/market-dataset-mode.js';
 
 const LEVEL_LABELS = {
   intern: t('Thực tập sinh'),
@@ -45,7 +47,7 @@ export default function MarketJobsPage() {
   const [careerLevel, setCareerLevel] = useState('');
   const [geography, setGeography] = useState('');
   const [itDomain, setItDomain] = useState('');
-  const [datasetType, setDatasetType] = useState('');
+  const [datasetType, setDatasetType] = useMarketDatasetMode();
   const [freshness, setFreshness] = useState('');
   const [sortBy, setSortBy] = useState('collectedAt');
   const [viewMode, setViewMode] = useState('cards');
@@ -171,7 +173,7 @@ export default function MarketJobsPage() {
     },
   ];
 
-  const activeFilterCount = [roleId, itDomain, careerLevel, geography, datasetType].filter(Boolean).length;
+  const activeFilterCount = [roleId, itDomain, careerLevel, geography, datasetType !== 'real' ? datasetType : ''].filter(Boolean).length;
 
   return (
     <div className="market-source-page ll-enter">
@@ -181,13 +183,23 @@ export default function MarketJobsPage() {
         description={t('Tin tuyển dụng được tổng hợp từ nguồn đã kiểm duyệt. Một tin đăng không phải bằng chứng về lượt tuyển hoàn tất.')}
         actions={
           <>
-            <Link className="button button-secondary" to="/market/reports">{t('Báo cáo thị trường')}</Link>
+            <Link className="button button-secondary" to={`/market/reports?datasetType=${encodeURIComponent(datasetType)}`}>{t('Báo cáo thị trường')}</Link>
             <Link className="button button-quiet" to="/market/watchlists">{t('Danh sách theo dõi')}</Link>
           </>
         }
       />
 
       <section className="rounded-2xl border border-hairline bg-surface p-4 sm:p-5 shadow-card grid gap-4" aria-label={t('Bộ lọc tin tuyển dụng')}>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-3">
+          <MarketDatasetToggle value={datasetType} onChange={setDatasetType} />
+          <p className="text-xs text-muted">
+            {datasetType === 'real'
+              ? t('Đang hiển thị chỉ dữ liệu thực tế từ nguồn đã xác minh.')
+              : datasetType === 'synthetic'
+                ? t('Đang hiển thị chỉ dữ liệu mô phỏng (Demo).')
+                : t('Đang hiển thị cả dữ liệu thực tế và mô phỏng — mỗi bản ghi đều gắn nhãn nguồn riêng.')}
+          </p>
+        </div>
         <div id="market-job-filters" className={`ll-filter-form grid gap-3 sm:grid-cols-2 lg:grid-cols-4 ${filtersOpen ? 'is-open' : ''}`}>
           <label className="field sm:col-span-2" htmlFor="market-job-query">
             <span>{t('Từ khóa')}</span>
@@ -232,14 +244,6 @@ export default function MarketJobsPage() {
               <option value="international_labeled">{t('Quốc tế')}</option>
             </select>
           </label>
-          <label className="field" htmlFor="market-job-dataset">
-            <span>{t('Loại dữ liệu')}</span>
-            <select id="market-job-dataset" name="datasetType" value={datasetType} onChange={(e) => setDatasetType(e.target.value)}>
-              <option value="">{t('Tất cả nguồn')}</option>
-              <option value="real">{t('Nguồn thực tế')}</option>
-              <option value="synthetic">{t('Dữ liệu minh họa')}</option>
-            </select>
-          </label>
           <label className="field" htmlFor="market-job-sort">
             <span>{t('Sắp xếp')}</span>
             <select id="market-job-sort" name="sortBy" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
@@ -281,10 +285,12 @@ export default function MarketJobsPage() {
       ) : items.length === 0 ? (
         <EmptyState
           icon={Briefcase}
-          title={t('Không có tin tuyển dụng khớp bộ lọc')}
-          description={t('Thử mở rộng từ khóa, khu vực hoặc đặt lại bộ lọc để xem thêm kết quả.')}
+          title={datasetType === 'real' ? t('Chưa có tin tuyển dụng thực tế khớp bộ lọc') : t('Không có tin tuyển dụng khớp bộ lọc')}
+          description={datasetType === 'real'
+            ? t('Chưa có tin thực tế phù hợp. Bạn có thể chuyển sang chế độ "Demo" để xem dữ liệu mô phỏng hoặc mở rộng bộ lọc.')
+            : t('Thử mở rộng từ khóa, khu vực hoặc đặt lại bộ lọc để xem thêm kết quả.')}
           action={
-            <Button type="button" variant="secondary" onClick={() => { setQuery(''); setRoleId(''); setCareerLevel(''); setGeography(''); setItDomain(''); setDatasetType(''); setFreshness(''); }}>
+            <Button type="button" variant="secondary" onClick={() => { setQuery(''); setRoleId(''); setCareerLevel(''); setGeography(''); setItDomain(''); setDatasetType('real'); setFreshness(''); }}>
               {t('Xóa bộ lọc')}
             </Button>
           }
@@ -292,10 +298,19 @@ export default function MarketJobsPage() {
       ) : viewMode === 'cards' ? (
         <div className="grid gap-3">
           {items.map((item) => (
-            <article key={item.id} className="ll-group-card cursor-pointer" onClick={() => setSelectedJob(item)}>
+            <article key={item.id} className="ll-group-card">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h2 className="text-base font-semibold text-teal-900">{cleanSyntheticTitle(item.title)}</h2>
+                  <h2 className="text-base font-semibold text-teal-900">
+                    <button
+                      type="button"
+                      className="text-button text-left text-base font-semibold text-teal-900 no-underline hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/40 rounded"
+                      aria-label={t('Xem chi tiết tin tuyển dụng: {title}', { title: cleanSyntheticTitle(item.title) })}
+                      onClick={() => setSelectedJob(item)}
+                    >
+                      {cleanSyntheticTitle(item.title)}
+                    </button>
+                  </h2>
                   <p className="text-sm text-text-secondary mt-0.5">{item.companyName || t('Chưa công bố doanh nghiệp')}</p>
                 </div>
                 <ProvenanceBadge
@@ -313,6 +328,11 @@ export default function MarketJobsPage() {
                 </span>
               </div>
               {item.descriptionSummary && <p className="text-sm text-text-secondary line-clamp-2">{cleanSyntheticTitle(item.descriptionSummary)}</p>}
+              <div className="flex justify-end">
+                <Button type="button" variant="quiet" onClick={() => setSelectedJob(item)}>
+                  {t('Xem chi tiết')}
+                </Button>
+              </div>
             </article>
           ))}
         </div>

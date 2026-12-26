@@ -18,7 +18,7 @@
     "mail:check": "node --env-file-if-exists=../.env src/cli/mail-check.js",
     "skills:import": "node --env-file-if-exists=../.env src/cli/import-reference-skills.js",
     "data:status": "node --env-file-if-exists=../.env src/cli/sync-market-data.js --status",
-    "test:mysql-integration": "node --env-file-if-exists=../.env.test --test --test-concurrency=1 tests/integration/org-direct-assignment.mysql.test.js tests/integration/import-concurrency.mysql.test.js tests/integration/education-privacy.mysql.test.js tests/integration/governance-platform-roles.mysql.test.js tests/integration/governance-legacy-proposals.mysql.test.js tests/integration/analytics-query-ledger.mysql.test.js tests/integration/community-report-handling.mysql.test.js",
+    "test:mysql-integration": "node --env-file-if-exists=../.env.test --test --test-concurrency=1 tests/integration/org-direct-assignment.mysql.test.js tests/integration/import-concurrency.mysql.test.js tests/integration/education-privacy.mysql.test.js tests/integration/governance-platform-roles.mysql.test.js tests/integration/governance-legacy-proposals.mysql.test.js tests/integration/analytics-query-ledger.mysql.test.js tests/integration/community-report-handling.mysql.test.js tests/integration/security-hardening.mysql.test.js tests/integration/support-workflows.mysql.test.js",
     "test": "node --test"
   },
   "dependencies": {

@@ -15,7 +15,7 @@ import { createAuditWriter } from '../../src/modules/trust-governance/audit-writ
 const ORG_PUBLIC_ID = '11111111-1111-4111-8111-111111111111';
 const REQUEST_ID = '22222222-2222-4222-8222-222222222222';
 
-function createAssignmentHarness({ actorRoles = ['org_admin'], targetVerified = true, targetSelf = false, existingTargetMembership = null, orgStatus = 'approved', actorHasMembership = true, auditWriter = null } = {}) {
+function createAssignmentHarness({ actorRoles = ['org_admin'], targetVerified = true, targetStatus = 'active', targetSelf = false, existingTargetMembership = null, orgStatus = 'approved', actorHasMembership = true, auditWriter = null } = {}) {
   const actorId = 1;
   const targetId = targetSelf ? actorId : 2;
   const state = {
@@ -25,7 +25,7 @@ function createAssignmentHarness({ actorRoles = ['org_admin'], targetVerified = 
       ...(targetSelf ? [] : [{
         id: targetId,
         public_id: 'target-public-id',
-        status: 'active',
+        status: targetStatus,
         token_version: '1',
         email_normalized: 'learner@example.test',
         email_verified_at: targetVerified ? new Date() : null,
@@ -87,6 +87,9 @@ function createAssignmentHarness({ actorRoles = ['org_admin'], targetVerified = 
     if (normalized.startsWith('SELECT id, user_id FROM org_memberships WHERE id = ? AND organization_id = ?')) {
       return [[...state.memberships.filter((row) => String(row.id) === String(params[0]) && String(row.organization_id) === String(params[1]))]];
     }
+    if (normalized.startsWith('SELECT id, user_id FROM org_memberships WHERE user_id = ? AND organization_id = ?')) {
+      return [[...state.memberships.filter((row) => String(row.user_id) === String(params[0]) && String(row.organization_id) === String(params[1]))]];
+    }
     if (normalized.startsWith('SELECT user_id FROM org_memberships WHERE id = ? AND organization_id = ?')) {
       return [[...state.memberships.filter((row) => String(row.id) === String(params[0]) && String(row.organization_id) === String(params[1])).map((row) => ({ user_id: row.user_id }))]];
     }
@@ -109,6 +112,20 @@ function createAssignmentHarness({ actorRoles = ['org_admin'], targetVerified = 
     }
     if (normalized.startsWith('SELECT id, public_id, status FROM organizations WHERE id = ? AND public_id = ? FOR UPDATE')) return [[state.organization]];
     if (normalized.startsWith('SELECT id, public_id, status, CAST(token_version AS CHAR) AS token_version, email_normalized, email_verified_at FROM users WHERE id IN')) {
+      const ids = params.map(String);
+      return [[...state.users.filter((user) => ids.includes(String(user.id))).sort((a, b) => Number(a.id) - Number(b.id))]];
+    }
+    if (normalized.startsWith('SELECT DISTINCT om.user_id FROM org_memberships om JOIN membership_roles mr')) {
+      const orgId = String(params[0]);
+      const adminUserIds = [...new Set(
+        state.memberships
+          .filter((row) => String(row.organization_id) === orgId && row.status === 'active')
+          .filter((row) => state.roles.some((role) => String(role.org_membership_id) === String(row.id) && role.role_code === 'org_admin' && role.status === 'active'))
+          .map((row) => row.user_id),
+      )].sort((a, b) => Number(a) - Number(b));
+      return [adminUserIds.map((user_id) => ({ user_id }))];
+    }
+    if (normalized.startsWith('SELECT id, public_id, status, email_verified_at, CAST(token_version AS CHAR) AS token_version FROM users WHERE id IN')) {
       const ids = params.map(String);
       return [[...state.users.filter((user) => ids.includes(String(user.id))).sort((a, b) => Number(a.id) - Number(b.id))]];
     }
@@ -215,6 +232,9 @@ function createAssignmentHarness({ actorRoles = ['org_admin'], targetVerified = 
     }
     if (normalized.startsWith('UPDATE org_share_grants')) {
       return [{ affectedRows: 0 }];
+    }
+    if (normalized.startsWith('INSERT INTO org_share_grants')) {
+      return [{ insertId: 1, affectedRows: 1 }];
     }
     if (normalized.startsWith('SELECT mr.assigned_by_user_id FROM membership_roles mr')) return [[]];
     throw new Error(`Unexpected test SQL: ${normalized}`);
@@ -852,4 +872,105 @@ test('[UNIT/MOCK] an org admin cannot remove another org admin', async () => {
   );
   assert.equal(state.memberships.find((row) => row.id === 20)?.status, 'active');
   assert.deepEqual(state.roles.filter((row) => row.org_membership_id === 20 && row.status === 'active').map((row) => row.role_code), ['org_admin']);
+});
+
+test('self-leave excludes suspended, unverified, inactive-membership, and inactive-role org admins', async () => {
+  const cases = [
+    { name: 'sole admin', peer: null, allowed: false },
+    { name: 'peer suspended', peer: { userStatus: 'suspended', emailVerifiedAt: new Date('2026-01-01T00:00:00Z'), membershipStatus: 'active', roleStatus: 'active' }, allowed: false },
+    { name: 'peer unverified', peer: { userStatus: 'active', emailVerifiedAt: null, membershipStatus: 'active', roleStatus: 'active' }, allowed: false },
+    { name: 'peer membership revoked', peer: { userStatus: 'active', emailVerifiedAt: new Date('2026-01-01T00:00:00Z'), membershipStatus: 'revoked', roleStatus: 'active' }, allowed: false },
+    { name: 'peer role revoked', peer: { userStatus: 'active', emailVerifiedAt: new Date('2026-01-01T00:00:00Z'), membershipStatus: 'active', roleStatus: 'revoked' }, allowed: false },
+    { name: 'peer active and verified', peer: { userStatus: 'active', emailVerifiedAt: new Date('2026-01-01T00:00:00Z'), membershipStatus: 'active', roleStatus: 'active' }, allowed: true },
+  ];
+
+  for (const scenario of cases) {
+    const { service, state } = createAssignmentHarness({
+      targetStatus: scenario.peer?.userStatus ?? 'active',
+      targetVerified: scenario.peer ? scenario.peer.emailVerifiedAt !== null : true,
+      existingTargetMembership: scenario.peer
+        ? { status: scenario.peer.membershipStatus, roles: [{ code: 'org_admin', status: scenario.peer.roleStatus }] }
+        : null,
+    });
+    const run = () => service.leaveOrganization({
+      authContext: { userId: 1, tokenVersion: '4' },
+      organizationPublicId: ORG_PUBLIC_ID,
+      payload: { reason: `Self leave test: ${scenario.name}` },
+      requestId: REQUEST_ID,
+    });
+    if (scenario.allowed) {
+      const result = await run();
+      assert.equal(result.statusCode, 200, scenario.name);
+      assert.equal(state.memberships.find((row) => String(row.user_id) === '1')?.status, 'revoked', scenario.name);
+    } else {
+      await assert.rejects(run, (error) => error.statusCode === 409 && error.code === 'LAST_ORG_ADMIN_PROTECTED', scenario.name);
+      assert.equal(state.memberships.find((row) => String(row.user_id) === '1')?.status, 'active', scenario.name);
+    }
+  }
+});
+
+test('setShare locks org, users, memberships, and roles in transaction and blocks invalid/cross-org targets', async () => {
+  const { service, state } = createAssignmentHarness({
+    existingTargetMembership: { status: 'active', roles: [{ code: 'employer', status: 'active' }] },
+  });
+  const granted = await service.setShare({
+    authContext: { userId: 1, tokenVersion: '4' },
+    organizationPublicId: ORG_PUBLIC_ID,
+    membershipId: '20',
+    payload: { shareCode: 'ORG_COMPARABLE_COHORT_PULSE', reason: 'Authorized share grant.' },
+    requestId: REQUEST_ID,
+    share: true,
+  });
+  assert.equal(granted.statusCode, 200);
+  const lockSqls = state.sql.map((entry) => entry.sql);
+  assert.ok(lockSqls.some((sql) => sql.includes('FROM organizations WHERE id = ? AND public_id = ? FOR SHARE')));
+  assert.ok(lockSqls.some((sql) => sql.includes('FROM users WHERE id IN') && sql.includes('FOR SHARE')));
+  assert.ok(lockSqls.some((sql) => sql.includes('FROM org_memberships WHERE id = ? FOR UPDATE')));
+  assert.ok(lockSqls.some((sql) => sql.includes('FROM membership_roles') && sql.includes('FOR UPDATE')));
+
+  // Cross-org / unknown membershipId fails closed with 404.
+  await assert.rejects(
+    () => service.setShare({
+      authContext: { userId: 1, tokenVersion: '4' },
+      organizationPublicId: ORG_PUBLIC_ID,
+      membershipId: '99999',
+      payload: { shareCode: 'ORG_COMPARABLE_COHORT_PULSE', reason: 'Cross-org attempt.' },
+      requestId: REQUEST_ID,
+      share: true,
+    }),
+    (error) => error.statusCode === 404 && error.code === 'RESOURCE_NOT_FOUND',
+  );
+
+  // Revoked employer role is rejected inside the locked transaction.
+  const revokedEmployer = createAssignmentHarness({
+    existingTargetMembership: { status: 'active', roles: [{ code: 'employer', status: 'revoked' }] },
+  });
+  await assert.rejects(
+    () => revokedEmployer.service.setShare({
+      authContext: { userId: 1, tokenVersion: '4' },
+      organizationPublicId: ORG_PUBLIC_ID,
+      membershipId: '20',
+      payload: { shareCode: 'ORG_COMPARABLE_COHORT_PULSE', reason: 'Stale employer role.' },
+      requestId: REQUEST_ID,
+      share: true,
+    }),
+    (error) => error.statusCode === 409 && error.code === 'STATE_CONFLICT',
+  );
+
+  // Non-org-admin actor is rejected with 403.
+  const nonAdmin = createAssignmentHarness({
+    actorRoles: ['learner'],
+    existingTargetMembership: { status: 'active', roles: [{ code: 'employer', status: 'active' }] },
+  });
+  await assert.rejects(
+    () => nonAdmin.service.setShare({
+      authContext: { userId: 1, tokenVersion: '4' },
+      organizationPublicId: ORG_PUBLIC_ID,
+      membershipId: '20',
+      payload: { shareCode: 'ORG_COMPARABLE_COHORT_PULSE', reason: 'Unauthorized share attempt.' },
+      requestId: REQUEST_ID,
+      share: true,
+    }),
+    (error) => error.statusCode === 403 && error.code === 'FORBIDDEN',
+  );
 });

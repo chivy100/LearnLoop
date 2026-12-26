@@ -278,7 +278,7 @@ export default function GroupThread({
           )}
           <div>
             <p className="text-xs text-muted">{t('Số bài thảo luận hiện có')}</p>
-            <p className="text-lg font-bold text-teal-900 tabular-nums mt-0.5">{thread.posts.length}</p>
+            <p className="text-lg font-bold text-teal-900 tabular-nums mt-0.5">{thread.pagination?.total ?? thread.posts.length}</p>
           </div>
           {['group_owner', 'group_moderator'].includes(group?.viewerRoleCode) && (
             <Link className="button button-secondary w-full" to={`/community/groups/${encodeURIComponent(groupId)}/moderation`}>

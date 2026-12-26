@@ -133,7 +133,7 @@ function setup({ admin = true, adminIds = ['7'], sourceStatus = 'verified_active
     const currentAuditFailure = typeof auditFailure === 'function' ? auditFailure() : auditFailure;
     if (currentAuditFailure) throw currentAuditFailure;
   } };
-  return { service: createMarketImportBatchService({ repository, auditWriter }), state, auditCalls };
+  return { service: createMarketImportBatchService({ repository, auditWriter }), repository, state, auditCalls };
 }
 
 const createPayload = {
@@ -337,7 +337,7 @@ test('Confirm atomically projects taxonomy-free rows, commits batch, audits, and
   assert.equal(auditCalls.length, 1);
 });
 
-test('Confirm blocks taxonomy-bearing rows without altering staged data or live postings', async () => {
+test('Preview and Confirm block taxonomy-bearing rows without altering live postings', async () => {
   const { service, state } = setup();
   const created = await service.create(createPayload);
   const importWithRole = {
@@ -348,13 +348,17 @@ test('Confirm blocks taxonomy-bearing rows without altering staged data or live 
     fileSha256: 'c'.repeat(64),
     fields: { mapping: JSON.stringify({ title: 'title', external_ref: 'external_ref', role: 'role' }) },
   };
-  await service.preview({ authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey, csvImport: importWithRole });
+  const preview = await service.preview({ authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey, csvImport: importWithRole });
+  assert.equal(preview.counts.newEligible, 0);
+  assert.equal(preview.counts.invalid, 1);
+  assert.equal(preview.previewRows[0].status, 'invalid');
+  assert.equal(preview.previewRows[0].errors[0].issue, 'TAXONOMY_MAPPING_REQUIRED');
+  assert.equal(preview.previewRows[0].errors[0].field, 'role');
   const originalRows = structuredClone(state.rows.get(created.batchId));
 
   await assert.rejects(
     service.confirm({ authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey }),
-    (error) => error.statusCode === 422 && error.code === 'VALIDATION_ERROR'
-      && error.details?.[0]?.issue === 'TAXONOMY_MAPPING_REQUIRED' && error.details[0].field === 'role',
+    (error) => error.statusCode === 422 && error.code === 'VALIDATION_ERROR',
   );
   assert.equal(state.postings.length, 0);
   assert.equal(state.batches.get(created.batchId).status, 'validated');
@@ -703,7 +707,7 @@ test('[C4] invalid preview rows, all-invalid confirm, and field-constraint confi
 
   const badFields = setup();
   const batch2 = await badFields.service.create(createPayload);
-  await badFields.service.preview({
+  const badFieldsPreview = await badFields.service.preview({
     authContext: createPayload.authContext,
     batchId: batch2.batchId,
     idempotencyKey: createPayload.idempotencyKey,
@@ -720,16 +724,18 @@ test('[C4] invalid preview rows, all-invalid confirm, and field-constraint confi
       },
     },
   });
+  assert.equal(badFieldsPreview.counts.newEligible, 0);
+  assert.equal(badFieldsPreview.counts.invalid, 1);
+  assert.ok(badFieldsPreview.previewRows[0].errors.some((d) => d.field === 'level' && d.issue === 'INVALID_CAREER_LEVEL'));
+  assert.ok(badFieldsPreview.previewRows[0].errors.some((d) => d.field === 'location' && d.issue === 'FIELD_TOO_LONG'));
+  assert.ok(badFieldsPreview.previewRows[0].errors.some((d) => d.field === 'description' && d.issue === 'FIELD_TOO_LONG'));
   await assert.rejects(
     badFields.service.confirm({
       authContext: createPayload.authContext,
       batchId: batch2.batchId,
       idempotencyKey: createPayload.idempotencyKey,
     }),
-    (error) => error.statusCode === 422 && error.code === 'VALIDATION_ERROR'
-      && error.details?.some((d) => d.field === 'level' && d.issue === 'INVALID_CAREER_LEVEL')
-      && error.details?.some((d) => d.field === 'location' && d.issue === 'FIELD_TOO_LONG')
-      && error.details?.some((d) => d.field === 'description' && d.issue === 'FIELD_TOO_LONG'),
+    (error) => error.statusCode === 422 && error.code === 'VALIDATION_ERROR',
   );
   assert.equal(badFields.state.postings.length, 0);
   assert.equal(badFields.state.batches.get(batch2.batchId).status, 'validated');
@@ -824,4 +830,53 @@ test('[C7] a second active Platform Admin receives 404 on another admin batch wi
   );
   assert.equal(state.batches.get(created.batchId).status, 'validated');
   assert.equal(state.postings.length, 0);
+});
+
+test('preview flags unmapped role/skills_raw and invalid level identically to confirm, and confirm locks existing URL lookup', async () => {
+  const { service, repository } = setup();
+  let lockOptionSeen = null;
+  const origFind = repository.findExistingPostingsBySourceUrls;
+  repository.findExistingPostingsBySourceUrls = async (tx, sourceId, urls, opts) => {
+    lockOptionSeen = opts;
+    return origFind(tx, sourceId, urls, opts);
+  };
+  const key = 'audit005-idempotency-key-0001';
+  const created = await service.create({
+    authContext: { userId: '7' },
+    payload: { sourceId: '17', originalFilename: 'roles.csv' },
+    idempotencyKey: key,
+  });
+  const preview = await service.preview({
+    authContext: { userId: '7' },
+    batchId: created.batchId,
+    idempotencyKey: key,
+    csvImport: {
+      headers: ['title', 'external_ref', 'role', 'level'],
+      rows: [
+        ['Valid Engineer', 'https://example.test/jobs/valid-1', '', 'junior'],
+        ['Unmapped Role', 'https://example.test/jobs/role-2', 'Backend Engineer', 'mid'],
+        ['Bad Level', 'https://example.test/jobs/level-3', '', 'principal'],
+      ],
+      rowCount: 3,
+      byteLength: 180,
+      fileSha256: 'a'.repeat(64),
+      fields: { mapping: JSON.stringify({ title: 'title', external_ref: 'external_ref', role: 'role', level: 'level' }) },
+    },
+  });
+  assert.equal(preview.counts.newEligible, 1);
+  assert.equal(preview.counts.invalid, 2);
+  assert.equal(preview.previewRows[0].status, 'new_eligible');
+  assert.equal(preview.previewRows[1].status, 'invalid');
+  assert.equal(preview.previewRows[1].errors[0].code, 'TAXONOMY_MAPPING_REQUIRED');
+  assert.equal(preview.previewRows[2].status, 'invalid');
+  assert.equal(preview.previewRows[2].errors[0].code, 'INVALID_CAREER_LEVEL');
+
+  const confirmed = await service.confirm({
+    authContext: { userId: '7' },
+    batchId: created.batchId,
+    idempotencyKey: key,
+    requestId: '33333333-3333-4333-8333-333333333333',
+  });
+  assert.equal(confirmed.status, 'committed');
+  assert.deepEqual(lockOptionSeen, { forUpdate: true });
 });

@@ -4,6 +4,8 @@ import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
 import { createSupportRepository } from './support.repository.js';
 
 const HANDLER_ROLES = ['instructor', 'mentor', 'org_admin'];
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const ASSIGNABLE_STATUSES = ['received', 'classified', 'assigned', 'in_progress'];
 const TRANSITIONS = Object.freeze({
   received: ['classified', 'assigned', 'rejected'],
   classified: ['assigned', 'rejected'],
@@ -101,7 +103,17 @@ export function createSupportCaseService({
             cursorRow = await repository.findCaseCursor(tx, { caseRef: cursor, organizationId: liveContext.orgScope.requestedOrgId });
             if (!cursorRow) throw invalid('Queue cursor is invalid for this organization');
           }
-          const toCase = ({ caseRef, status, topic, body, displayPeriodBucket }) => ({ caseRef, status, topic, body, displayPeriodBucket });
+          const toCase = ({ caseRef, status, topic, body, displayPeriodBucket, assignedHandlerPublicId, assignedHandlerDisplayName }) => ({
+            caseRef,
+            status,
+            topic,
+            body,
+            displayPeriodBucket,
+            ...(isAdmin ? {
+              assignedHandlerPublicId: assignedHandlerPublicId ?? null,
+              assignedHandlerDisplayName: assignedHandlerDisplayName ?? null,
+            } : {}),
+          });
           const { rows, pagination } = await repository.listHandlerCases(tx, {
             organizationId: liveContext.orgScope.requestedOrgId,
             cursorRow,
@@ -133,9 +145,127 @@ export function createSupportCaseService({
           const history = await repository.listCaseHistoryForHandler(tx, item.id);
           const responses = await repository.listCaseResponsesForHandler(tx, item.id);
           const { id, assignedHandlerUserId, targetRecipientUserId, ...safeItem } = item;
-          return { statusCode: 200, data: { ...safeItem, history, responses } };
+          return {
+            statusCode: 200,
+            data: {
+              ...safeItem,
+              ...(roles.includes('org_admin') ? {
+                assignedHandlerPublicId: item.assignedHandlerPublicId ?? null,
+                assignedHandlerDisplayName: item.assignedHandlerDisplayName ?? null,
+              } : {}),
+              history,
+              responses,
+            },
+          };
         },
         auditEvent: { requestId: requestId ?? null, actionCode: 'SUPPORT_CASE_DETAIL_VIEW', targetType: 'support_case', targetRef: caseRef, outcome: 'success', metadata: { view: 'case_detail' } },
+      });
+    },
+    async assignHandler({ authContext: auth, organizationPublicId, caseRef, assigneePublicId, reason, requestId }) {
+      const cleanAssigneePublicId = typeof assigneePublicId === 'string' ? assigneePublicId.trim() : '';
+      if (!UUID_REGEX.test(cleanAssigneePublicId)) throw invalid('Target handler identifier must be a valid UUID');
+      const normalizedReason = safeText(reason, 'Reason');
+      return coordinator.runAuthorizedTransaction({
+        loadContext: (tx) => loadOrgContext(tx, auth, organizationPublicId),
+        resolveAuthorizedResources: async ({ tx, liveContext }) => {
+          const caseId = await repository.findCaseIdByRefAndOrg(tx, { caseRef, organizationId: liveContext.orgScope.requestedOrgId });
+          return { caseId };
+        },
+        lockAuthorizedResources: async ({ tx, liveContext, authorizedResources }) => {
+          const fresh = await lockOrgContext(tx, auth, organizationPublicId, liveContext);
+          if (!authorizedResources?.caseId || !fresh.orgScope?.requestedOrgId) return { ...fresh, supportCase: null, targetHandler: null, targetHandlerRoles: [], previousHandler: null };
+          const targetUser = await repository.findUserByPublicIdForShare(tx, cleanAssigneePublicId);
+          const targetMembership = targetUser
+            ? await repository.findOrgMembership(tx, fresh.orgScope.requestedOrgId, targetUser.id, { lock: true, limit: false })
+            : null;
+          const targetHandlerRoles = targetMembership && targetMembership.status === 'active'
+            ? await repository.findActiveOrgRoles(tx, targetMembership.id, { lock: true })
+            : [];
+          const supportCase = await repository.lockHandlerCaseForUpdate(tx, {
+            caseId: authorizedResources.caseId,
+            organizationId: fresh.orgScope.requestedOrgId,
+          });
+          const previousHandler = supportCase?.assigned_handler_user_id != null
+            ? await repository.findUserPublicIdById(tx, supportCase.assigned_handler_user_id)
+            : null;
+          return { ...fresh, supportCase, targetHandler: targetUser, targetMembership, targetHandlerRoles, previousHandler };
+        },
+        authzCriteria: { expectedTokenVersion: auth.tokenVersion, requiredOrgRoles: ['org_admin'], isMutation: true },
+        action: async ({ tx, liveContext }) => {
+          const item = liveContext.supportCase;
+          if (!item) throw notFound();
+          if (!ASSIGNABLE_STATUSES.includes(item.status)) {
+            throw fail(409, 'INVALID_STATE_TRANSITION', 'The case cannot be reassigned in its current status');
+          }
+          const target = liveContext.targetHandler;
+          const membership = liveContext.targetMembership;
+          const roles = liveContext.targetHandlerRoles || [];
+          const eligible = Boolean(
+            target
+            && target.status === 'active'
+            && target.email_verified_at !== null
+            && target.email_verified_at !== undefined
+            && membership
+            && membership.status === 'active'
+            && roles.some((role) => HANDLER_ROLES.includes(role)),
+          );
+          if (!eligible) {
+            throw fail(422, 'INVALID_REFERENCE', 'Selected handler is not an active eligible member of this organization');
+          }
+          await assertNotOwnCase(tx, item.id, target.id);
+          if (item.assigned_handler_user_id !== null && String(item.assigned_handler_user_id) === String(target.id)) {
+            throw fail(409, 'INVALID_STATE_TRANSITION', 'This handler is already assigned to the case');
+          }
+          const previousStatus = item.status;
+          const nextStatus = item.status === 'in_progress' ? 'in_progress' : 'assigned';
+          const previousHandlerPublicId = liveContext.previousHandler?.public_id ?? null;
+          await repository.updateCaseStatusAndAssignee(tx, {
+            caseId: item.id,
+            status: nextStatus,
+            assignedHandlerUserId: target.id,
+          });
+          await repository.insertCaseStatusHistory(tx, {
+            supportCaseId: item.id,
+            fromStatus: previousStatus,
+            toStatus: nextStatus,
+            changedByUserId: auth.userId,
+            actorRoleLabel: 'org_admin',
+            reasonText: normalizedReason,
+          });
+          return {
+            statusCode: 200,
+            data: {
+              caseRef,
+              status: nextStatus,
+              assignedHandlerPublicId: target.public_id,
+              assignedHandlerDisplayName: target.display_name,
+              previousHandlerPublicId,
+              reassigned: previousHandlerPublicId !== null,
+            },
+            auditOverrides: {
+              targetType: 'support_case',
+              targetRef: caseRef,
+              outcome: 'success',
+              reasonText: null,
+              metadata: {
+                fromStatus: previousStatus,
+                toStatus: nextStatus,
+                previousHandlerPublicId,
+                newHandlerPublicId: target.public_id,
+                reassigned: previousHandlerPublicId !== null,
+              },
+            },
+          };
+        },
+        auditEvent: {
+          requestId: requestId ?? null,
+          actionCode: 'SUPPORT_CASE_REASSIGNED',
+          targetType: 'support_case',
+          targetRef: caseRef,
+          outcome: 'success',
+          metadata: { transition: 'reassign' },
+        },
+        retrySafe: true,
       });
     },
     async transition({ authContext: auth, organizationPublicId, caseRef, nextStatus, reason, responseBody = null, requestId }) {
@@ -239,8 +369,8 @@ export function createSenderFeedbackCaseService({
           for (const row of rows) {
             const history = await repository.listCaseHistoryForSender(tx, row.id);
             const responses = await repository.listCaseResponsesForSender(tx, row.id);
-            const { id, ...safeRow } = row;
-            items.push({ ...safeRow, history, responses });
+            const { id, isAssigned, ...safeRow } = row;
+            items.push({ ...safeRow, ...(isAssigned !== undefined ? { isAssigned: Boolean(Number(isAssigned)) } : {}), history, responses });
           }
           return { statusCode: 200, data: items, pagination: pagination ?? undefined };
         },
@@ -275,10 +405,34 @@ export function createSenderFeedbackCaseService({
           if (!item) throw fail(404, 'RESOURCE_NOT_FOUND', 'Feedback case not found');
           const targetStatus = action === 'verify' ? 'verified' : 'closed';
           if (action === 'verify' && item.status !== 'responded') throw fail(409, 'INVALID_STATE_TRANSITION', 'Only a responded case can be verified by its sender');
-          if (action === 'close' && !['assigned', 'in_progress', 'responded'].includes(item.status)) throw fail(409, 'INVALID_STATE_TRANSITION', 'This case cannot be closed by its sender in the current state');
+          if (action === 'close') {
+            const isEarlyWithdrawal = ['received', 'classified'].includes(item.status);
+            const isPostAssignmentClose = ['assigned', 'in_progress', 'responded'].includes(item.status);
+            if (!isEarlyWithdrawal && !isPostAssignmentClose) {
+              throw fail(409, 'INVALID_STATE_TRANSITION', 'This case cannot be closed by its sender in the current state');
+            }
+            if (isEarlyWithdrawal && item.assigned_handler_user_id !== null && item.assigned_handler_user_id !== undefined) {
+              throw fail(409, 'INVALID_STATE_TRANSITION', 'This case has already been assigned and cannot be withdrawn as unassigned');
+            }
+          }
           await repository.updateCaseBySender(tx, { caseId: item.id, status: targetStatus, senderRating: action === 'verify' ? rating : null });
           await repository.insertSenderCaseStatusHistory(tx, { supportCaseId: item.id, fromStatus: item.status, toStatus: targetStatus, reasonText: normalizedReason });
-          return { statusCode: 200, data: { caseRef, status: targetStatus, ...(action === 'verify' ? { rating } : {}) }, auditOverrides: { targetType: 'support_case', targetRef: caseRef, outcome: 'success', reasonText: null, metadata: { transition: targetStatus } } };
+          return {
+            statusCode: 200,
+            data: { caseRef, status: targetStatus, ...(action === 'verify' ? { rating } : {}) },
+            auditOverrides: {
+              targetType: 'support_case',
+              targetRef: caseRef,
+              outcome: 'success',
+              reasonText: null,
+              metadata: {
+                transition: action,
+                fromStatus: item.status,
+                toStatus: targetStatus,
+                ...(action === 'close' ? { withdrawnBeforeAssignment: ['received', 'classified'].includes(item.status) } : {}),
+              },
+            },
+          };
         },
         auditEvent: { requestId: requestId ?? null, actionCode: action === 'verify' ? 'SUPPORT_CASE_VERIFIED' : 'SUPPORT_CASE_CLOSED_BY_SENDER', anonymousActor: true, targetType: 'support_case', targetRef: caseRef, outcome: 'success', metadata: { transition: action } },
         retrySafe: true,

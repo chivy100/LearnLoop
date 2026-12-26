@@ -15,9 +15,12 @@ import { createJobicyAdapter, normalizeJobicyJobs } from '../../src/modules/mark
 import { normalizeEscoOccupations } from '../../src/modules/market/providers/esco.adapter.js';
 import { normalizeWorldBankIndicators } from '../../src/modules/market/providers/worldbank.adapter.js';
 import {
+  persistMarketSyncToDb,
   runMarketProviderSync,
   summarizeCrossSourceDuplicates,
 } from '../../src/modules/market/providers/market-sync.service.js';
+import { createMarketSyncRepository } from '../../src/modules/market/providers/market-sync.repository.js';
+import { WORLDBANK_SOURCE } from '../../src/modules/market/providers/worldbank.adapter.js';
 
 test('[PURE UNIT] provider-contract strips HTML, preserves sourcePublishedAt vs collectedAt, and never fabricates missing salary', () => {
   assert.equal(stripHtmlToSummary('<p>Hello <strong>World</strong> &amp; Dev</p>'), 'Hello World & Dev');
@@ -240,4 +243,195 @@ test('[PURE UNIT] short feed fields are entity-decoded and rejected postings are
   const result = await adapter.fetch({ limit: 5 });
   assert.deepEqual([result.records[0].title, result.records[0].companyName, result.records[0].locationLabel], ['Backend Developer & DevOps…', 'Smith & Co', 'APAC – Remote']);
   assert.deepEqual(result.rejectedExternalIds, ['2']);
+  assert.equal(result.snapshotComplete, false);
+  // feed-level lastUpdate must not overwrite per-job sourceUpdatedAt.
+  assert.equal(result.records[0].sourceUpdatedAt, null);
+  assert.equal(WORLDBANK_SOURCE.geographyScope, null);
+});
+
+test('persistMarketSyncToDb handles updates without forced reactivation, reconciles skills safely, and deactivates absent jobs only on complete snapshots', async () => {
+  const state = {
+    sources: new Map(),
+    roles: new Map(),
+    jobs: new Map(), // key: `${sourceId}:${extId}`
+    skills: new Map(), // key: `${jobId}` -> Set<skillId>
+    reports: new Map(),
+    reportSources: new Map(),
+    deactivated: [],
+    absentReconciled: [],
+    nextId: 1,
+  };
+  const fakeRepo = {
+    withTransaction: (fn) => fn({}),
+    async findActivePlatformAdminId() { return 1; },
+    async findDataSourceByKey(_tx, key) { return state.sources.get(key) ?? null; },
+    async updateDataSourceNameIfMatches() {},
+    async insertDataSource(_tx, { sourceKey }) { const id = state.nextId++; state.sources.set(sourceKey, id); return id; },
+    async findCanonicalRoleByCodeOrName(_tx, { code }) { return state.roles.get(code) ?? null; },
+    async insertCanonicalRole(_tx, { code }) { const id = state.nextId++; state.roles.set(code, id); return id; },
+    async listActiveSkillTerms() { return [{ id: 10, term: 'Node.js', name: 'Node.js' }, { id: 11, term: 'React', name: 'React' }]; },
+    async findJobPostingId(_tx, { dataSourceId, externalRecordId }) { return state.jobs.get(`${dataSourceId}:${externalRecordId}`)?.id ?? null; },
+    async insertJobPosting(_tx, { dataSourceId, job }) {
+      const id = state.nextId++;
+      state.jobs.set(`${dataSourceId}:${job.externalRecordId}`, { id, dataSourceId, externalRecordId: job.externalRecordId, isActive: 1, title: job.title });
+      state.skills.set(id, new Set());
+    },
+    async updateJobPosting(_tx, { id, job }) {
+      const entry = [...state.jobs.values()].find((j) => j.id === id);
+      if (entry) {
+        entry.title = job.title;
+        if (job.isActive === false || job.explicitStatus === 'inactive' || job.explicitStatus === 'expired') {
+          entry.isActive = 0;
+        }
+      }
+    },
+    async deleteStaleJobPostingSkills(_tx, { jobPostingId, keepSkillIds }) {
+      const keep = new Set(keepSkillIds);
+      const set = state.skills.get(jobPostingId);
+      if (!set) return 0;
+      let removed = 0;
+      for (const id of [...set]) {
+        if (!keep.has(id)) { set.delete(id); removed += 1; }
+      }
+      return removed;
+    },
+    async insertJobPostingSkillIgnore(_tx, { dataSourceId, externalRecordId, skillId }) {
+      const entry = state.jobs.get(`${dataSourceId}:${externalRecordId}`);
+      if (entry) state.skills.get(entry.id)?.add(skillId);
+    },
+    async deactivateJobPosting(_tx, { dataSourceId, externalRecordId }) {
+      state.deactivated.push({ dataSourceId, externalRecordId });
+      const entry = state.jobs.get(`${dataSourceId}:${externalRecordId}`);
+      if (entry && entry.isActive === 1) { entry.isActive = 0; return 1; }
+      return 0;
+    },
+    async deactivateAbsentProviderJobs(_tx, { dataSourceId, keepExternalIds }) {
+      state.absentReconciled.push({ dataSourceId, keepExternalIds });
+      const keep = new Set(keepExternalIds);
+      let count = 0;
+      for (const entry of state.jobs.values()) {
+        if (entry.dataSourceId === dataSourceId && entry.isActive === 1 && !keep.has(entry.externalRecordId)) {
+          entry.isActive = 0;
+          count += 1;
+        }
+      }
+      return count;
+    },
+    async findMarketReportByPublicId(_tx, publicId) { return state.reports.get(publicId) ?? null; },
+    async updateMarketReport() {},
+    async insertMarketReport(_tx, { publicId }) { const id = state.nextId++; state.reports.set(publicId, id); return id; },
+    async findMarketReportSource(_tx, { reportId, dataSourceId }) { return state.reportSources.get(`${reportId}:${dataSourceId}`) ?? null; },
+    async updateMarketReportSourceCount() {},
+    async insertMarketReportSource(_tx, { reportId, dataSourceId, count }) { state.reportSources.set(`${reportId}:${dataSourceId}`, count); },
+  };
+
+  // First sync: partial provider (snapshotComplete: false) inserts job-1 (Node.js) and job-2 (React).
+  const first = await persistMarketSyncToDb({
+    repository: fakeRepo,
+    syncResult: {
+      dataMode: 'real',
+      startedAt: '2026-12-26T00:00:00.000Z',
+      completedAt: '2026-12-26T00:01:00.000Z',
+      providerResults: [{
+        provider: 'partial',
+        category: 'job_postings',
+        sourceKey: 'partial-src',
+        ok: true,
+        snapshotComplete: false,
+        snapshotCompletenessReason: 'PARTIAL_FIRST_PAGE_ONLY',
+        rejectedExternalIds: ['bad-9'],
+        refreshCadence: 'daily',
+        attributionText: 'Partial',
+      }],
+      totals: { jobRecords: 2, freshnessUnknownCount: 0 },
+      trackCounts: {}, levelCounts: {}, dedupSummary: {}, indicatorRecords: [], taxonomyRecords: [],
+      jobRecords: [
+        { sourceKey: 'partial-src', externalRecordId: 'job-1', title: 'Node Dev', roleCode: 'be', roleName: 'BE', domainTrack: 'software_engineering', careerLevel: 'mid', geographyScope: 'vn_eligible_remote', freshnessStatus: 'known', matchText: 'Node.js', skillsRaw: ['Node.js'], collectedAt: '2026-12-26T00:00:00.000Z' },
+        { sourceKey: 'partial-src', externalRecordId: 'job-2', title: 'React Dev', roleCode: 'fe', roleName: 'FE', domainTrack: 'software_engineering', careerLevel: 'mid', geographyScope: 'vn_eligible_remote', freshnessStatus: 'known', matchText: 'React', skillsRaw: ['React'], collectedAt: '2026-12-26T00:00:00.000Z' },
+      ],
+    },
+  });
+  assert.equal(first.jobsInserted, 2);
+  assert.equal(first.staleDeactivationSkippedProviders.length, 1);
+  assert.equal(state.absentReconciled.length, 0);
+
+  // Manually deactivate job-2 to simulate manual moderation/removal.
+  const srcId = state.sources.get('partial-src');
+  const job1 = state.jobs.get(`${srcId}:job-1`);
+  const job2 = state.jobs.get(`${srcId}:job-2`);
+  job2.isActive = 0;
+
+  // Second sync: job-1 changes skill to React (Node.js pruned); job-2 updated must stay inactive (no forced is_active=1).
+  // Third job-3 has NO skill payload (absent) -> existing skills untouched.
+  const second = await persistMarketSyncToDb({
+    repository: fakeRepo,
+    syncResult: {
+      dataMode: 'real',
+      startedAt: '2026-12-26T01:00:00.000Z',
+      completedAt: '2026-12-26T01:01:00.000Z',
+      providerResults: [{
+        provider: 'partial',
+        category: 'job_postings',
+        sourceKey: 'partial-src',
+        ok: true,
+        snapshotComplete: false,
+        snapshotCompletenessReason: 'PARTIAL_FIRST_PAGE_ONLY',
+        rejectedExternalIds: [],
+        refreshCadence: 'daily',
+        attributionText: 'Partial',
+      }],
+      totals: { jobRecords: 2, freshnessUnknownCount: 0 },
+      trackCounts: {}, levelCounts: {}, dedupSummary: {}, indicatorRecords: [], taxonomyRecords: [],
+      jobRecords: [
+        { sourceKey: 'partial-src', externalRecordId: 'job-1', title: 'React Dev Updated', roleCode: 'fe', roleName: 'FE', domainTrack: 'software_engineering', careerLevel: 'mid', geographyScope: 'vn_eligible_remote', freshnessStatus: 'known', matchText: 'React', skillsRaw: ['React'], collectedAt: '2026-12-26T01:00:00.000Z' },
+        { sourceKey: 'partial-src', externalRecordId: 'job-2', title: 'React Dev Inactive', roleCode: 'fe', roleName: 'FE', domainTrack: 'software_engineering', careerLevel: 'mid', geographyScope: 'vn_eligible_remote', freshnessStatus: 'known', collectedAt: '2026-12-26T01:00:00.000Z' },
+      ],
+    },
+  });
+  assert.equal(second.jobsUpdated, 2);
+  assert.deepEqual([...state.skills.get(job1.id)], [11], 'stale Node.js skill must be pruned');
+  assert.equal(job2.isActive, 0, 'updateJobPosting must not reactivate manually deactivated job');
+
+  // Third sync: failed provider never reconciles; complete snapshot deactivates absent jobs strictly within its source.
+  const third = await persistMarketSyncToDb({
+    repository: fakeRepo,
+    syncResult: {
+      dataMode: 'real',
+      startedAt: '2026-12-26T02:00:00.000Z',
+      completedAt: '2026-12-26T02:01:00.000Z',
+      providerResults: [{
+        provider: 'partial',
+        category: 'job_postings',
+        sourceKey: 'partial-src',
+        ok: true,
+        snapshotComplete: true,
+        seenExternalIds: ['job-2'],
+        rejectedExternalIds: [],
+        refreshCadence: 'daily',
+        attributionText: 'Complete',
+      }],
+      totals: { jobRecords: 0, freshnessUnknownCount: 0 },
+      trackCounts: {}, levelCounts: {}, dedupSummary: {}, indicatorRecords: [], taxonomyRecords: [],
+      jobRecords: [],
+    },
+  });
+  assert.equal(third.jobsDeactivated, 1);
+  assert.equal(job1.isActive, 0);
+  assert.equal(state.absentReconciled.length, 1);
+
+  // Verify SQL repository updateJobPosting never hardcodes is_active = 1.
+  const sqls = [];
+  const realRepo = createMarketSyncRepository({
+    dbGateway: {
+      withTransaction: (fn) => fn({
+        execute: async (sql, params) => { sqls.push({ sql, params }); return [{ affectedRows: 1 }]; },
+      }),
+    },
+  });
+  await realRepo.withTransaction(async (tx) => {
+    await realRepo.updateJobPosting(tx, { id: 1, job: { title: 'T' }, roleId: null, collectedAtUtc: null, sourcePublishedAtUtc: null, sourceUpdatedAtUtc: null });
+    await realRepo.deactivateAbsentProviderJobs(tx, { dataSourceId: 7, keepExternalIds: ['a', 'b'] });
+  });
+  assert.doesNotMatch(sqls[0].sql, /is_active\s*=\s*1/iu);
+  assert.match(sqls[1].sql, /data_source_id = \? AND external_record_id IS NOT NULL AND is_active = 1/iu);
 });
