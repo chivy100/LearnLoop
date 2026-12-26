@@ -148,6 +148,8 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 
 > **Cách `ai-suggest` chọn gợi ý:** kỹ năng hoặc tên gọi đã có trong danh mục (và viết tắt quen thuộc như `JS`, `k8s`) được trả ngay từ danh mục, không gọi mô hình. Chức danh (có từ như Engineer, Developer, lập trình viên) được mô hình gán vào vai trò chuẩn gần nhất. Từ còn lại được coi là kỹ năng mới, không bao giờ bị ép thành vai trò. Mỗi gợi ý có `targetKind` (`ROLE` hoặc `SKILL`). Mọi gợi ý đều cần người duyệt.
 
+> **Kích hoạt nguồn dữ liệu:** Kích hoạt một nguồn dữ liệu cần **người thứ hai**: Quản trị nền tảng đã tạo hoặc sửa phiếu thẩm định gần nhất không được tự kích hoạt (`403 SOURCE_SECOND_ADMIN_REQUIRED`); Quản trị nền tảng khác bấm kích hoạt. Áp dụng cả khi bật lại nguồn đang ẩn. Đăng ký, chấm, sửa, tạm ẩn, lưu trữ và từ chối vẫn chỉ cần một người. `GET /admin/market/data-sources/:sourceId` trả `needsAnotherAdminToActivate` cho người đang gọi.
+
 > Nhập CSV (V1): dòng có chữ ở cột `role` hoặc `skills_raw`, cấp bậc không hợp lệ, hoặc trường vượt độ dài đều được gắn trạng thái `invalid` ngay ở bước xem trước (`TAXONOMY_MAPPING_REQUIRED`, `INVALID_CAREER_LEVEL`, `FIELD_TOO_LONG`) khớp hoàn toàn với bước xác nhận. Bước xác nhận khóa dòng `data_sources` và kiểm tra trùng URL với `FOR UPDATE` để tránh ghi trùng khi chạy đồng thời. Một lượt nhập dùng chung một `Idempotency-Key` cho tạo, xem trước, xác nhận và hủy.
 
 ### 3.5. Personal Growth

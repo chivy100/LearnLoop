@@ -75,6 +75,7 @@ export const ERROR_MESSAGES_VI = Object.freeze({
   INVALID_STATE_TRANSITION: t('Không thể chuyển sang trạng thái này từ trạng thái hiện tại.'),
   SELF_ELEVATION_FORBIDDEN: t('Bạn không thể tự thay đổi quyền nền tảng của chính mình.'),
   RECUSAL_REQUIRED: t('Bạn có liên quan đến việc này nên một người khác phải quyết định.'),
+  SOURCE_SECOND_ADMIN_REQUIRED: t('Một Quản trị nền tảng khác phải kích hoạt nguồn do bạn tạo hoặc sửa gần nhất.'),
   APPROVAL_REQUIRED: t('Cấp quyền nền tảng cần hai phê duyệt. Hãy gửi đề nghị ở mục "Quyền nền tảng".'),
   QUORUM_UNAVAILABLE: t('Không đủ người duyệt độc lập để quyết định việc này.'),
   OPERATOR_APPROVAL_REQUIRED: t('Đề nghị này phải do người vận hành máy chủ duyệt.'),

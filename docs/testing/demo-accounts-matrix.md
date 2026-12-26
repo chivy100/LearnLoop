@@ -87,6 +87,12 @@ Lần đăng nhập đầu của mỗi tài khoản có hộp chào mừng, bấ
 
 Người đề nghị không được tính là người phê duyệt. Đây là tài khoản mẫu; khi vận hành thật, ba quản trị phải là ba người khác nhau.
 
+### 3.6. Kích hoạt nguồn dữ liệu (hai Quản trị nền tảng)
+
+1. `platform-admin` vào **Nguồn dữ liệu IT → Đăng ký nguồn**, điền thông tin, chấm đủ 9 tiêu chí **Đạt** rồi lưu. Không có nút kích hoạt cho chính người này.
+2. `platform-admin-2` mở **Rà soát** đúng nguồn đó và bấm **Chuyển sang Đã xác minh (hoạt động)**.
+3. Không bấm **Đang ẩn** hay **Đã lưu trữ** trên nguồn `demo-synthetic-market`: toàn bộ tin mẫu sẽ biến mất khỏi trang công khai.
+
 ## 4. Lưu ý
 
 - Chế độ xem giao diện mẫu (`npm run dev:mock`) dùng tài khoản giả lưu trong trình duyệt, khác với 38 tài khoản trong cơ sở dữ liệu.

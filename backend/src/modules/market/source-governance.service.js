@@ -41,6 +41,13 @@ export function createMarketSourceGovernanceService({ repository, auditWriter, s
     throw new Error('Market source governance requires repository and transactional AuditWriter');
   }
 
+  // Activation publishes the source, so it takes someone other than the author of its sheet.
+  // Sources loaded by the installer have no audit entry; their creator counts as the author.
+  async function forActor(tx, source, actorUserId) {
+    const authorId = (await repository.findLastAuthorId(tx, source.id)) ?? source.createdByUserId;
+    return Object.freeze({ ...source, needsAnotherAdminToActivate: String(authorId) === String(actorUserId) });
+  }
+
   return Object.freeze({
     async list({ authContext, query = {}, requestId } = {}) {
       const { q, sortBy, sortOrder, offset, ...rest } = query;
@@ -61,10 +68,10 @@ export function createMarketSourceGovernanceService({ repository, auditWriter, s
       });
     },
     async get({ authContext, sourceId } = {}) {
-      return repository.withPlatformAdmin(authContext?.userId, async (tx) => {
+      return repository.withPlatformAdmin(authContext?.userId, async (tx, actorUserId) => {
         const source = await repository.findById(tx, sourceId);
         if (!source) throw domainError(404, 'RESOURCE_NOT_FOUND', 'Market data source not found');
-        return source;
+        return forActor(tx, source, actorUserId);
       });
     },
     async create({ authContext, payload, requestId } = {}) {
@@ -76,7 +83,7 @@ export function createMarketSourceGovernanceService({ repository, auditWriter, s
         await auditWriter.record({
           tx, requestId, actorUserId, ...auditDetails(source, 'MARKET_SOURCE_CREATED', 'candidate'),
         });
-        return source;
+        return forActor(tx, source, actorUserId);
       });
     },
     async update({ authContext, sourceId, payload, requestId } = {}) {
@@ -101,7 +108,7 @@ export function createMarketSourceGovernanceService({ repository, auditWriter, s
           targetRef: String(updated.id),
           metadata: { status: updated.status },
         });
-        return updated;
+        return forActor(tx, updated, actorUserId);
       });
     },
     async transition({ authContext, sourceId, status, requestId } = {}) {
@@ -118,6 +125,9 @@ export function createMarketSourceGovernanceService({ repository, auditWriter, s
         if (targetStatus === 'verified_active' && !isMarketSourceVettingComplete(current)) {
           throw domainError(422, 'SOURCE_VETTING_INCOMPLETE', 'All nine source criteria and legal evidence must pass before activation');
         }
+        if (targetStatus === 'verified_active' && (await forActor(tx, current, actorUserId)).needsAnotherAdminToActivate) {
+          throw domainError(403, 'SOURCE_SECOND_ADMIN_REQUIRED', 'Another Platform Admin must activate a source you created or last edited');
+        }
         if (targetStatus === 'rejected'
           && !current.rubric?.some((item) => item.criterion === 'tos_legal' && item.result === 'fail')) {
           throw domainError(422, 'SOURCE_REJECTION_REQUIRES_LEGAL_FINDING', 'Reject status requires a recorded ToS or legal failure');
@@ -125,7 +135,7 @@ export function createMarketSourceGovernanceService({ repository, auditWriter, s
         await repository.transition(tx, sourceId, { status: targetStatus, actorUserId });
         const updated = await repository.findById(tx, sourceId);
         await auditWriter.record({ tx, requestId, actorUserId, ...auditDetails(current, 'MARKET_SOURCE_STATUS_CHANGED', targetStatus) });
-        return updated;
+        return forActor(tx, updated, actorUserId);
       });
     },
   });

@@ -24,6 +24,9 @@ export function allowedMarketSourceTransitions(source) {
   if (['candidate', 'hidden'].includes(source?.status) && !isMarketSourceVettingComplete(source)) {
     allowed = allowed.filter((status) => status !== 'verified_active');
   }
+  if (source?.needsAnotherAdminToActivate) {
+    allowed = allowed.filter((status) => status !== 'verified_active');
+  }
   if (source?.status === 'candidate' && source.rubric?.some((item) => item.criterion === 'tos_legal' && item.result === 'fail')) {
     allowed.push('rejected');
   }

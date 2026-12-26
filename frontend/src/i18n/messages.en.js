@@ -1681,6 +1681,8 @@ export const EN = Object.freeze({
   'Từ này là tên gọi khác của kỹ năng “{skill}”.': 'This term is another name for the skill “{skill}”.',
   'Đã có trong danh mục: vai trò “{role}”.': 'Already in the catalogue: role “{role}”.',
   'Công nghệ thông tin': 'Information technology',
+  'Bạn là người tạo hoặc sửa phiếu gần nhất, nên một Quản trị nền tảng khác phải kích hoạt nguồn này.': 'You created or last edited this sheet, so another Platform Admin has to activate the source.',
+  'Một Quản trị nền tảng khác phải kích hoạt nguồn do bạn tạo hoặc sửa gần nhất.': 'Another Platform Admin must activate a source you created or last edited.',
   'Ví dụ: JS, MLOps Engineer': 'For example: JS, MLOps Engineer',
   'Đang kiểm tra…': 'Checking…',
   'Lấy gợi ý': 'Get suggestions',

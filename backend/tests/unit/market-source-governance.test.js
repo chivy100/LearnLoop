@@ -30,7 +30,7 @@ function setup({ auditFailure = false, admin = true } = {}) {
   const state = { sources: new Map(), audit: [], nextId: 1 };
   const repository = {
     async withPlatformAdmin(actorUserId, callback) {
-      if (String(actorUserId) !== '7' || !admin) {
+      if (!['7', '8'].includes(String(actorUserId)) || !admin) {
         const error = new Error('forbidden');
         error.statusCode = 403;
         error.code = 'FORBIDDEN';
@@ -38,7 +38,7 @@ function setup({ auditFailure = false, admin = true } = {}) {
       }
       const snapshot = structuredClone([...state.sources.entries()]);
       try {
-        return await callback({ fakeTx: true }, '7');
+        return await callback({ fakeTx: true }, String(actorUserId));
       } catch (error) {
         state.sources = new Map(snapshot);
         throw error;
@@ -52,6 +52,11 @@ function setup({ auditFailure = false, admin = true } = {}) {
         .slice(0, limit);
     },
     async findById(_tx, id) { return state.sources.get(String(id)) ?? null; },
+    async findLastAuthorId(_tx, id) {
+      const entry = state.audit.findLast((item) => item.targetRef === String(id)
+        && ['MARKET_SOURCE_CREATED', 'MARKET_SOURCE_UPDATED'].includes(item.actionCode));
+      return entry ? String(entry.actorUserId) : null;
+    },
     async insert(_tx, { sourceKey, metadata: value, actorUserId }) {
       const id = String(state.nextId++);
       state.sources.set(id, {
@@ -143,26 +148,58 @@ test('activation requires every criterion to pass and records verifier on succes
   const { service } = setup();
   const created = await service.create({ authContext: { userId: 7 }, payload: metadata({ allPass: false }), requestId });
   await assert.rejects(
-    service.transition({ authContext: { userId: 7 }, sourceId: created.id, status: 'verified_active', requestId }),
+    service.transition({ authContext: { userId: 8 }, sourceId: created.id, status: 'verified_active', requestId }),
     (error) => error.code === 'SOURCE_VETTING_INCOMPLETE',
   );
   const complete = await service.update({ authContext: { userId: 7 }, sourceId: created.id, payload: metadata(), requestId });
-  const active = await service.transition({ authContext: { userId: 7 }, sourceId: complete.id, status: 'verified_active', requestId });
+  const active = await service.transition({ authContext: { userId: 8 }, sourceId: complete.id, status: 'verified_active', requestId });
   assert.equal(active.status, 'verified_active');
-  assert.equal(active.verifiedByUserId, '7');
+  assert.equal(active.verifiedByUserId, '8');
+});
+
+test('whoever wrote the vetting sheet last cannot activate the source', async () => {
+  const { service } = setup();
+  const asFirst = { authContext: { userId: 7 }, requestId };
+  const asSecond = { authContext: { userId: 8 }, requestId };
+  const activate = (who, sourceId) => service.transition({ ...who, sourceId, status: 'verified_active' });
+  const refused = (error) => error.code === 'SOURCE_SECOND_ADMIN_REQUIRED' && error.statusCode === 403;
+
+  const created = await service.create({ ...asFirst, payload: metadata() });
+  assert.equal(created.needsAnotherAdminToActivate, true);
+  assert.equal((await service.get({ ...asSecond, sourceId: created.id })).needsAnotherAdminToActivate, false);
+  await assert.rejects(activate(asFirst, created.id), refused);
+
+  // Editing the sheet makes the editor its author, so the roles swap.
+  await service.update({ ...asSecond, sourceId: created.id, payload: metadata({ overrides: { name: 'Edited' } }) });
+  await assert.rejects(activate(asSecond, created.id), refused);
+  assert.equal((await activate(asFirst, created.id)).status, 'verified_active');
+
+  // Hiding takes one person; publishing again follows the same rule.
+  await service.transition({ ...asSecond, sourceId: created.id, status: 'hidden' });
+  await assert.rejects(activate(asSecond, created.id), refused);
+  assert.equal((await activate(asFirst, created.id)).status, 'verified_active');
+});
+
+test('a source loaded without an audit entry treats its creator as the author', async () => {
+  const { service, state } = setup();
+  state.sources.set('1', { id: '1', ...metadata(), status: 'hidden', createdByUserId: '7' });
+  await assert.rejects(
+    service.transition({ authContext: { userId: 7 }, sourceId: '1', status: 'verified_active', requestId }),
+    (error) => error.code === 'SOURCE_SECOND_ADMIN_REQUIRED',
+  );
 });
 
 test('a legal failure can only reject Candidate and terminal sources cannot be reactivated', async () => {
   const { service } = setup();
   const failed = await service.create({ authContext: { userId: 7 }, payload: metadata({ legalResult: 'fail' }), requestId });
   await assert.rejects(
-    service.transition({ authContext: { userId: 7 }, sourceId: failed.id, status: 'verified_active', requestId }),
+    service.transition({ authContext: { userId: 8 }, sourceId: failed.id, status: 'verified_active', requestId }),
     (error) => error.code === 'SOURCE_VETTING_INCOMPLETE',
   );
   const rejected = await service.transition({ authContext: { userId: 7 }, sourceId: failed.id, status: 'rejected', requestId });
   assert.equal(rejected.status, 'rejected');
   await assert.rejects(
-    service.transition({ authContext: { userId: 7 }, sourceId: failed.id, status: 'verified_active', requestId }),
+    service.transition({ authContext: { userId: 8 }, sourceId: failed.id, status: 'verified_active', requestId }),
     (error) => error.code === 'INVALID_MARKET_SOURCE_TRANSITION',
   );
 });
@@ -170,9 +207,9 @@ test('a legal failure can only reject Candidate and terminal sources cannot be r
 test('hidden active sources may reactivate only after full vetting, and archived sources are terminal', async () => {
   const { service } = setup();
   const created = await service.create({ authContext: { userId: 7 }, payload: metadata(), requestId });
-  await service.transition({ authContext: { userId: 7 }, sourceId: created.id, status: 'verified_active', requestId });
+  await service.transition({ authContext: { userId: 8 }, sourceId: created.id, status: 'verified_active', requestId });
   await service.transition({ authContext: { userId: 7 }, sourceId: created.id, status: 'hidden', requestId });
-  await service.transition({ authContext: { userId: 7 }, sourceId: created.id, status: 'verified_active', requestId });
+  await service.transition({ authContext: { userId: 8 }, sourceId: created.id, status: 'verified_active', requestId });
   const archived = await service.transition({ authContext: { userId: 7 }, sourceId: created.id, status: 'archived', requestId });
   assert.equal(archived.status, 'archived');
   await assert.rejects(
@@ -184,7 +221,7 @@ test('hidden active sources may reactivate only after full vetting, and archived
 test('metadata cannot change while a source is publicly active', async () => {
   const { service } = setup();
   const created = await service.create({ authContext: { userId: 7 }, payload: metadata(), requestId });
-  await service.transition({ authContext: { userId: 7 }, sourceId: created.id, status: 'verified_active', requestId });
+  await service.transition({ authContext: { userId: 8 }, sourceId: created.id, status: 'verified_active', requestId });
   await assert.rejects(
     service.update({ authContext: { userId: 7 }, sourceId: created.id, payload: metadata({ overrides: { name: 'Changed' } }), requestId }),
     (error) => error.code === 'ACTIVE_SOURCE_MUST_BE_HIDDEN',

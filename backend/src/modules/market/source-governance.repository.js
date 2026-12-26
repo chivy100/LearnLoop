@@ -98,6 +98,18 @@ export function createMarketSourceRepository({ dbGateway } = {}) {
       );
       return toDto(rows[0] ?? null);
     },
+    // Whoever last wrote the vetting sheet: the audit log records each creation and edit.
+    async findLastAuthorId(tx, sourceId) {
+      requireTransaction(tx);
+      const id = normalizeMarketSourceId(sourceId);
+      const [rows] = await tx.execute(
+        `SELECT actor_user_id FROM audit_logs
+         WHERE target_type = 'data_source' AND target_ref = ? AND action_code IN ('MARKET_SOURCE_CREATED', 'MARKET_SOURCE_UPDATED')
+         ORDER BY id DESC LIMIT 1`,
+        [String(id)],
+      );
+      return rows[0]?.actor_user_id == null ? null : String(rows[0].actor_user_id);
+    },
     async insert(tx, { sourceKey, metadata, actorUserId }) {
       requireTransaction(tx);
       const [result] = await tx.execute(
