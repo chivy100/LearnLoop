@@ -418,6 +418,26 @@ Lệnh sẽ tạo dữ liệu mẫu trong cơ sở dữ liệu `learnloop_dev`. 
 
 **Lưu ý:** Nếu đã nạp dữ liệu mẫu, cơ sở dữ liệu đã có tài khoản quản trị `platform-admin@example.test`; không chạy thêm lệnh tạo quản trị viên ban đầu. Nếu đã tạo tài khoản quản trị riêng trước, việc nạp dữ liệu mẫu có thể tạo thêm tài khoản quản trị mẫu.
 
+#### Thêm Quản trị nền tảng thứ hai và thứ ba
+
+Một số việc cần hai Quản trị nền tảng khác nhau phê duyệt. Ví dụ, muốn cấp quyền Kiểm duyệt nền tảng thì hệ thống cần có ít nhất **ba** Quản trị nền tảng: một người đề nghị và hai người khác duyệt. Riêng tạo tổ chức và gán Quản trị tổ chức thì một Quản trị nền tảng là đủ.
+
+Không có lệnh tạo thẳng tài khoản quản trị thứ hai. Khi hệ thống mới có một hoặc hai Quản trị nền tảng, hãy làm như sau, mỗi lần cho một người:
+
+1. Người được đề nghị tự đăng ký tài khoản trên web và xác minh email.
+2. Một Quản trị nền tảng vào **Quản trị nền tảng → Người dùng**, chọn tài khoản đó, gửi đề nghị cấp quyền Quản trị, ghi lý do, mã hồ sơ xác minh danh tính và nhập lại mật khẩu.
+3. Người vận hành máy chủ (không phải người đề nghị hay người được đề nghị) mở cửa sổ dòng lệnh tại thư mục `backend/` và chạy:
+
+```powershell
+node --env-file=../.env src/cli/platform-operator.js
+```
+
+4. Nhập số đề nghị, tên người vận hành, nơi lưu hồ sơ xác minh và chuỗi `CONFIRM_OPERATOR_APPROVAL`.
+
+Khi đã có từ ba Quản trị nền tảng, lệnh này không còn duyệt được đề nghị nào; các Quản trị tự phê duyệt cho nhau trên giao diện. Lệnh chỉ chạy trong môi trường phát triển với cơ sở dữ liệu `learnloop_dev` và cần cửa sổ dòng lệnh có người nhập.
+
+Lệnh không tự kiểm chứng được người vận hành là ai. Nếu chỉ có một người thật vận hành hệ thống thì việc phê duyệt không còn là kiểm soát độc lập.
+
 ### Bước 5. Tạo tổ chức đầu tiên
 
 Sau khi đăng nhập bằng tài khoản quản trị nền tảng:
