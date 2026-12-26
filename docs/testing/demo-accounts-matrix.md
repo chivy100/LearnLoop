@@ -1,10 +1,10 @@
 # Tài khoản mẫu và kịch bản trình diễn
 
-Tài liệu này liệt kê 36 tài khoản mẫu, dữ liệu đi kèm và cách trình diễn LearnLoop. Toàn bộ là dữ liệu giả lập để học tập, không phản ánh người thật hay thị trường thật.
+Tài liệu này liệt kê 38 tài khoản mẫu, dữ liệu đi kèm và cách trình diễn LearnLoop. Toàn bộ là dữ liệu giả lập để học tập, không phản ánh người thật hay thị trường thật.
 
 **Mật khẩu:** tất cả tài khoản dùng chung một mật khẩu, không ghi trong mã nguồn. Nếu cài bằng `npm run setup:local`, mở `.env` ở thư mục gốc và tìm dòng `LEARNLOOP_DEMO_SEED_PASSWORD=`. Nếu tự nạp dữ liệu mẫu, đó là mật khẩu bạn đã đặt (ít nhất 15 ký tự).
 
-## 1. Bảng 36 tài khoản mẫu
+## 1. Bảng 38 tài khoản mẫu
 
 Địa chỉ đều có đuôi `@example.test`. "Tổ chức" là tổ chức đang hoạt động `demo-academy-active`.
 
@@ -20,6 +20,7 @@ Tài liệu này liệt kê 36 tài khoản mẫu, dữ liệu đi kèm và các
 | 8–17 | `learner-a01` đến `learner-a10` | Demo Learner A01–A10 | — | Học viên (`a01` cũng có ở tổ chức tạm ngừng) | `DEMO-COHORT-VISIBLE-10`: 10 người, báo cáo hiển thị |
 | 18–26 | `learner-b01` đến `learner-b09` | Demo Learner B01–B09 | — | Học viên | `DEMO-COHORT-SUPPRESSED-9`: 9 người, báo cáo bị ẩn |
 | 27–36 | `learner-c01` đến `learner-c10` | Demo Learner C01–C10 | — | Học viên | `DEMO-COHORT-PARTNER-10`: 10 người, cùng nhóm so sánh với lớp A |
+| 37–38 | `platform-admin-2`, `platform-admin-3` | Demo Platform Admin 2, 3 | Quản trị nền tảng | — | — |
 
 ## 2. Dữ liệu đi kèm
 
@@ -78,7 +79,15 @@ Lần đăng nhập đầu của mỗi tài khoản có hộp chào mừng, bấ
 - `platform-mod`: hàng đợi kiểm duyệt.
 - `platform-admin`: tổ chức, người dùng, nhật ký kiểm toán.
 
+### 3.5. Phê duyệt hai người (ba Quản trị nền tảng)
+
+1. `platform-admin` vào **Quản trị nền tảng → Người dùng**, chọn một tài khoản người học, đề nghị cấp quyền Kiểm duyệt viên, ghi lý do, mã hồ sơ và nhập lại mật khẩu.
+2. `platform-admin-2` đăng nhập và phê duyệt. Đề nghị vẫn chờ vì mới có một phê duyệt.
+3. `platform-admin-3` phê duyệt. Quyền có hiệu lực.
+
+Người đề nghị không được tính là người phê duyệt. Đây là tài khoản mẫu; khi vận hành thật, ba quản trị phải là ba người khác nhau.
+
 ## 4. Lưu ý
 
-- Chế độ xem giao diện mẫu (`npm run dev:mock`) dùng tài khoản giả lưu trong trình duyệt, khác với 36 tài khoản trong cơ sở dữ liệu.
+- Chế độ xem giao diện mẫu (`npm run dev:mock`) dùng tài khoản giả lưu trong trình duyệt, khác với 38 tài khoản trong cơ sở dữ liệu.
 - Chỉ nạp dữ liệu mẫu trên máy cá nhân, không dùng cho môi trường chính thức.

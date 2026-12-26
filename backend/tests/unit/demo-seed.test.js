@@ -220,7 +220,7 @@ test('allows explicitly confirmed learnloop_demo_* scratch schema while blocking
     hashPassword: async () => '$argon2id$mock-fresh',
   });
   assert.equal(result.databaseName, 'learnloop_demo_fresh');
-  assert.equal(freshDb.getCounts().users, 36);
+  assert.equal(freshDb.getCounts().users, 38);
 
   await assert.rejects(
     () => runDemoSeed({
@@ -270,13 +270,13 @@ test('runs idempotently across 2 runs with per-user hashes, 10/9 cohort pulses, 
     hashPassword: hashFn,
   });
   const counts1 = dbGateway.getCounts();
-  assert.equal(counts1.users, 37); // 1 external + 36 synthetic
-  assert.equal(counts1.credentials, 36);
-  assert.equal(hashCalls, 36); // unique salt/hash per user credential row
+  assert.equal(counts1.users, 39); // 1 external + 38 synthetic
+  assert.equal(counts1.credentials, 38);
+  assert.equal(hashCalls, 38); // unique salt/hash per user credential row
   assert.equal(counts1.learning_pulses, 29); // 10 + 10 visible, 9 suppressed
   assert.equal(counts1.aggregate_snapshots, 2); // visible N=10 + primary_suppressed N=9
   assert.equal(counts1.support_exceptional_approvals ?? 0, 0); // zero raw approvalRef tokens seeded
-  assert.ok(run1.summary.users.created === 36);
+  assert.ok(run1.summary.users.created === 38);
 
   const cohorts = dbGateway.getExternalRows('cohorts');
   const cohortAId = cohorts.find((c) => c.params[2] === 'DEMO-COHORT-VISIBLE-10')?.id;
@@ -290,7 +290,7 @@ test('runs idempotently across 2 runs with per-user hashes, 10/9 cohort pulses, 
   assert.equal(snapshots.some((s) => s.sql.includes("'primary_suppressed'") && s.params[2] === cohortBId), true);
 
   const creds = dbGateway.getExternalRows('credentials');
-  assert.equal(new Set(creds.map((c) => c.params[1])).size, 36);
+  assert.equal(new Set(creds.map((c) => c.params[1])).size, 38);
 
   const run2 = await runDemoSeed({
     dbGateway,
@@ -301,7 +301,7 @@ test('runs idempotently across 2 runs with per-user hashes, 10/9 cohort pulses, 
     senderRefKey: 'k'.repeat(43),
     hashPassword: hashFn,
   });
-  assert.equal(hashCalls, 36); // unchanged credentials must not re-hash on run 2
+  assert.equal(hashCalls, 38); // unchanged credentials must not re-hash on run 2
   const counts2 = dbGateway.getCounts();
   assert.deepEqual(counts2, counts1);
   for (const [table, stats] of Object.entries(run2.summary)) {

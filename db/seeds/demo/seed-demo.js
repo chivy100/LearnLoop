@@ -150,6 +150,19 @@ export function buildDemoUsersCatalog() {
     });
   }
 
+  // Two more Platform Admins, so that requests needing two other admins can be shown in the demo.
+  for (let i = 2; i <= 3; i += 1) {
+    users.push({
+      publicId: demoUuid(39 + i),
+      email: `platform-admin-${i}@${DEMO_EMAIL_DOMAIN}`,
+      displayName: `Demo Platform Admin ${i}`,
+      platformRoles: ['platform_admin'],
+      orgRoles: [],
+      cohortCode: null,
+      communityRole: null,
+    });
+  }
+
   return Object.freeze(users.map((u) => Object.freeze({
     ...u,
     platformRoles: Object.freeze([...u.platformRoles]),

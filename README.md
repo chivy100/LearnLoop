@@ -141,7 +141,7 @@ Lệnh này tự động chuẩn bị một môi trường MySQL riêng cho Lear
 3. Tạo cơ sở dữ liệu và các tài khoản kết nối với quyền phù hợp.
 4. Tạo tệp cấu hình `.env` ở thư mục gốc `LearnLoop/`, trong đó có các khóa bảo mật và mật khẩu tài khoản mẫu được tạo riêng cho máy của bạn.
 5. Tạo các bảng và cấu trúc dữ liệu cần thiết.
-6. Nạp dữ liệu mẫu cùng 36 tài khoản để bạn có thể đăng nhập và trải nghiệm.
+6. Nạp dữ liệu mẫu cùng 38 tài khoản để bạn có thể đăng nhập và trải nghiệm.
 
 **Một số lưu ý trước khi chạy:**
 
@@ -194,7 +194,7 @@ Nếu muốn kiểm tra riêng phần xử lý phía máy chủ, mở địa ch�
 
 ## 4. Đăng nhập bằng tài khoản mẫu
 
-Khi cài đặt theo Mục 3, LearnLoop tạo sẵn **36 tài khoản mẫu thuộc 8 nhóm vai trò**. Các địa chỉ có đuôi `@example.test` chỉ dùng để đăng nhập vào môi trường trải nghiệm, không phải địa chỉ thư điện tử thật.
+Khi cài đặt theo Mục 3, LearnLoop tạo sẵn **38 tài khoản mẫu thuộc 8 nhóm vai trò**. Các địa chỉ có đuôi `@example.test` chỉ dùng để đăng nhập vào môi trường trải nghiệm, không phải địa chỉ thư điện tử thật.
 
 Tất cả tài khoản mẫu dùng chung một mật khẩu. Cách lấy mật khẩu tùy thuộc vào cách bạn cài đặt LearnLoop:
 
@@ -228,13 +228,14 @@ LEARNLOOP_DEMO_SEED_PASSWORD="MatKhauBanTuChonItNhat15KyTu" npm run db:seed:demo
 
 Dòng đầu tiên đặt mật khẩu mà bạn chọn cho các tài khoản mẫu; dòng thứ hai nạp dữ liệu mẫu vào cơ sở dữ liệu `learnloop_dev`. Lệnh này không tự nghĩ ra mật khẩu cho bạn. Hãy thay nội dung minh họa bằng mật khẩu riêng của môi trường trải nghiệm.
 
-**Lưu ý:** Không chạy cách nạp dữ liệu mẫu ở Trường hợp 2 nếu bạn đã cài đặt nhanh theo Mục 3, vì quy trình đó đã nạp sẵn 36 tài khoản. Chỉ sử dụng mật khẩu mẫu trong môi trường trải nghiệm trên máy cá nhân, không dùng cho môi trường vận hành chính thức.
+**Lưu ý:** Không chạy cách nạp dữ liệu mẫu ở Trường hợp 2 nếu bạn đã cài đặt nhanh theo Mục 3, vì quy trình đó đã nạp sẵn 38 tài khoản. Chỉ sử dụng mật khẩu mẫu trong môi trường trải nghiệm trên máy cá nhân, không dùng cho môi trường vận hành chính thức.
 
 ### Các tài khoản mẫu tiêu biểu
 
 | Vai trò | Tài khoản đăng nhập | Có thể trải nghiệm |
 |---|---|---|
 | Quản trị nền tảng | `platform-admin@example.test` | Quản lý tổ chức, người dùng, quyền quản trị, nguồn dữ liệu và nhật ký hoạt động. |
+| Quản trị nền tảng thứ hai và thứ ba | `platform-admin-2@example.test`, `platform-admin-3@example.test` | Cùng quyền với tài khoản trên, dùng để trình diễn phê duyệt hai người. |
 | Kiểm duyệt viên nền tảng | `platform-mod@example.test` | Xem và xử lý các nội dung được chuyển lên cấp kiểm duyệt nền tảng. |
 | Quản trị tổ chức | `org-admin@example.test` | Quản lý thành viên, chương trình đào tạo, báo cáo tổng hợp và đề xuất cải tiến. |
 | Giảng viên | `instructor@example.test` | Theo dõi lớp được phân công, xem minh chứng học tập và tham gia nhóm học tập. |
@@ -395,7 +396,7 @@ CONFIRM_ISOLATED_PLATFORM_ADMIN_BOOTSTRAP
 
 #### Cách B — Tạo tài khoản mẫu và đặt mật khẩu dùng chung
 
-Dùng cách này nếu bạn muốn tạo 36 tài khoản mẫu để trải nghiệm. Việc này không tự diễn ra khi khởi chạy ứng dụng; bạn phải chủ động thực hiện.
+Dùng cách này nếu bạn muốn tạo 38 tài khoản mẫu để trải nghiệm. Việc này không tự diễn ra khi khởi chạy ứng dụng; bạn phải chủ động thực hiện.
 
 Trước khi nạp dữ liệu, hãy tự chọn **một mật khẩu dùng chung cho tất cả tài khoản mẫu**. Mật khẩu phải có ít nhất 15 ký tự. Sau khi hoàn tất, bạn dùng cùng mật khẩu này để đăng nhập các tài khoản mẫu được liệt kê ở Mục 4.
 
@@ -422,7 +423,7 @@ Lệnh sẽ tạo dữ liệu mẫu trong cơ sở dữ liệu `learnloop_dev`. 
 
 Một số việc cần hai Quản trị nền tảng khác nhau phê duyệt. Ví dụ, muốn cấp quyền Kiểm duyệt nền tảng thì hệ thống cần có ít nhất **ba** Quản trị nền tảng: một người đề nghị và hai người khác duyệt. Riêng tạo tổ chức và gán Quản trị tổ chức thì một Quản trị nền tảng là đủ.
 
-Không có lệnh tạo thẳng tài khoản quản trị thứ hai. Khi hệ thống mới có một hoặc hai Quản trị nền tảng, hãy làm như sau, mỗi lần cho một người:
+Không có lệnh tạo thẳng tài khoản quản trị thứ hai. Dữ liệu mẫu đã có sẵn ba Quản trị nền tảng. Cách dưới đây dùng cho hệ thống tự cài, khi mới có một hoặc hai Quản trị nền tảng, mỗi lần làm cho một người:
 
 1. Người được đề nghị tự đăng ký tài khoản trên web và xác minh email.
 2. Một Quản trị nền tảng vào **Quản trị nền tảng → Người dùng**, chọn tài khoản đó, gửi đề nghị cấp quyền Quản trị, ghi lý do, mã hồ sơ xác minh danh tính và nhập lại mật khẩu.
