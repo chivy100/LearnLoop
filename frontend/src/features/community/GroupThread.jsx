@@ -64,6 +64,11 @@ export default function GroupThread({
       }
     });
   }
+  // The profile page only answers to people who share a study group, so names link for signed-in readers.
+  const nameLink = (publicId, name) => (status === 'authenticated' && publicId
+    ? <Link className="text-inherit hover:underline" to={`/profiles/${publicId}`}>{name}</Link>
+    : name);
+  const [groupEdit, setGroupEdit] = useState(null);
   const canLeave = status === 'authenticated' && ['member', 'group_moderator'].includes(group?.viewerRoleCode);
   return (
     <div className="ll-dash-grid">
@@ -119,7 +124,7 @@ export default function GroupThread({
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="ll-avatar" aria-hidden="true">{getInitials(authorName)}</span>
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-ink truncate">{authorName}</p>
+                      <p className="text-sm font-semibold text-ink truncate">{nameLink(post.authorPublicId, authorName)}</p>
                       <p className="text-xs text-muted flex flex-wrap items-center gap-1.5">
                         <span>{post.postType === 'q_and_a' ? t('Hỏi & đáp') : t('Thảo luận')}</span>
                         {post.createdAt && (
@@ -199,7 +204,7 @@ export default function GroupThread({
                         <div className="community-comment grid gap-1" key={comment.id}>
                           <p className="text-sm text-ink leading-relaxed">{comment.body}</p>
                           <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
-                            <span className="font-medium text-text-secondary">{cAuthor}</span>
+                            <span className="font-medium text-text-secondary">{nameLink(comment.authorPublicId, cAuthor)}</span>
                             {status === 'authenticated' && Number(comment.depth) < 2 && (
                               <button
                                 type="button"
@@ -328,7 +333,7 @@ export default function GroupThread({
                   {members.filter((m) => m.roleCode !== 'group_owner').map((member) => (
                     <li key={member.publicId}>
                       <span className="text-xs">
-                        <strong className="block text-ink">{cleanSyntheticTitle(member.displayName)}</strong>
+                        <strong className="block text-ink">{nameLink(member.publicId, cleanSyntheticTitle(member.displayName))}</strong>
                         <span className="text-muted">{member.roleCode === 'group_moderator' ? t('Điều phối viên') : t('Thành viên')}</span>
                       </span>
                       <Button
@@ -349,6 +354,31 @@ export default function GroupThread({
                   ))}
                 </ul>
               )
+            )}
+          </section>
+        )}
+        {group?.viewerRoleCode === 'group_owner' && (
+          <section className="ll-dash-panel grid gap-2" aria-labelledby="group-info-title">
+            <h2 id="group-info-title" className="ll-dash-panel-title">{t('Thông tin nhóm')}</h2>
+            {groupEdit ? (
+              <form
+                className="grid gap-2"
+                onSubmit={(event) => submit(event, async () => {
+                  await communityApi.updateGroup(groupId, { ...groupEdit, charterAcknowledged: true });
+                  setGroupEdit(null);
+                  setNotice(t('Đã cập nhật thông tin nhóm.'));
+                })}
+              >
+                <label className="field"><span>{t('Tên nhóm')}</span><input name="groupEditName" required maxLength={160} value={groupEdit.name} onChange={(e) => setGroupEdit({ ...groupEdit, name: e.target.value })} /></label>
+                <label className="field"><span>{t('Chủ đề')}</span><input name="groupEditTopic" required maxLength={160} value={groupEdit.topic} onChange={(e) => setGroupEdit({ ...groupEdit, topic: e.target.value })} /></label>
+                <label className="field"><span>{t('Mô tả')}</span><textarea name="groupEditDescription" maxLength={1000} value={groupEdit.description} onChange={(e) => setGroupEdit({ ...groupEdit, description: e.target.value })} /></label>
+                <div className="button-row">
+                  <Button type="button" variant="secondary" onClick={() => setGroupEdit(null)}>{t('Hủy')}</Button>
+                  <Button type="submit" disabled={busy}>{t('Lưu thay đổi')}</Button>
+                </div>
+              </form>
+            ) : (
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => setGroupEdit({ name: group.name ?? '', topic: group.topic ?? '', description: group.description ?? '' })}>{t('Sửa thông tin nhóm')}</Button>
             )}
           </section>
         )}

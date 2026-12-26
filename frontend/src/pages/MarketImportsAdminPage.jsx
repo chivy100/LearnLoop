@@ -24,6 +24,7 @@ import {
 } from '../api/market-import-batches.js';
 import { intlLocale, t } from '../i18n/locale.js';
 import PageHeader from '../components/ui/page-header.jsx';
+import { cleanSyntheticTitle } from '../components/ui/display-hygiene.js';
 
 const BATCH_STATUS_LABELS = Object.freeze({
   created: t('Đã tạo (chờ ánh xạ cột)'),
@@ -390,7 +391,7 @@ export default function MarketImportsAdminPage() {
                 >
                   {sources.map((item) => (
                     <option key={item.id} value={item.id}>
-                      {item.name} ({item.sourceKind === 'synthetic' ? t('dữ liệu minh họa') : t('dữ liệu thực tế')})
+                      {cleanSyntheticTitle(item.name)} ({item.sourceKind === 'synthetic' ? t('dữ liệu minh họa') : t('dữ liệu thực tế')})
                     </option>
                   ))}
                 </select>
@@ -437,7 +438,7 @@ export default function MarketImportsAdminPage() {
             {t('Ánh xạ từng tiêu đề cột sang đúng một trường chuẩn. Các tên gọi quen thuộc (')}<code>ingested_at</code>, <code>posted_at</code>, <code>provenance_url</code>{t(') được chọn sẵn tự động.')}
           </p>
           <p className="import-warning" role="note">
-            <strong>{t('Ánh xạ danh mục đang chờ quy tắc tự động:')}</strong>{' '}{t('Các ô')}{' '}<code>role</code>{' '}{t('hoặc')}{' '}<code>skills_raw</code>{' '}{t('có giá trị sẽ được tạm giữ tại bước Xác nhận cho tới khi quy tắc ánh xạ chuẩn được bật.')}
+            <strong>{t('Chưa nhập được vai trò và kỹ năng từ tệp:')}</strong>{' '}{t('Dòng có giá trị ở cột')}{' '}<code>role</code>{' '}{t('hoặc')}{' '}<code>skills_raw</code>{' '}{t('sẽ bị đánh dấu không hợp lệ. Hãy để trống hai cột này.')}
           </p>
           {mappingError && <p className="alert alert-error" role="alert">{mappingError}</p>}
           <form className="market-source-form" onSubmit={handleStagePreview} noValidate>

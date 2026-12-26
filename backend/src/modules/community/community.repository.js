@@ -293,6 +293,7 @@ export function createCommunityRepository() {
       const select = `SELECT p.id, p.post_type AS postType, p.title, p.body, p.visibility_status AS visibilityStatus,
           p.created_at AS createdAt,
           CASE WHEN u.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE u.display_name END AS authorDisplayName,
+          ${viewerUserId ? "CASE WHEN u.status = 'active' THEN u.public_id END" : 'NULL'} AS authorPublicId,
           (SELECT ${reactionCountJson('r')} FROM content_reactions r WHERE r.post_id = p.id) AS reactionCounts,
           ${postViewerSql}
         FROM community_posts p JOIN users u ON u.id = p.author_user_id
@@ -322,6 +323,7 @@ export function createCommunityRepository() {
         SELECT c.id, c.community_post_id AS postId, c.parent_comment_id AS parentCommentId,
           c.depth, c.body, c.visibility_status AS visibilityStatus, c.created_at AS createdAt,
           CASE WHEN u.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE u.display_name END AS authorDisplayName,
+          ${viewerUserId ? "CASE WHEN u.status = 'active' THEN u.public_id END" : 'NULL'} AS authorPublicId,
           (SELECT ${reactionCountJson('r')} FROM content_reactions r WHERE r.comment_id = c.id) AS reactionCounts,
           ${commentViewerSql}
         FROM ranked_comments c JOIN users u ON u.id = c.author_user_id

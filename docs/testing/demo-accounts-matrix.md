@@ -57,7 +57,7 @@ Lần đăng nhập đầu của mỗi tài khoản có hộp chào mừng, bấ
 | 4 | Mở **Báo cáo thị trường** (giữ chế độ **Demo**), bấm **Diễn giải báo cáo** | Phần diễn giải theo quy tắc, có nhắc cỡ mẫu nhỏ |
 | 5 | Mở **Mục tiêu nghề nghiệp**, xem hoặc thêm mục tiêu chính | Mục tiêu dùng làm cơ sở phân tích |
 | 6 | Mở **Phân tích khoảng trống** | Kỹ năng còn thiếu hoặc chưa có minh chứng |
-| 7 | Mở **Lộ trình học**, tạo lộ trình | Tải lại trang vẫn còn |
+| 7 | Mở **Lộ trình học**, tạo lộ trình (có thể **Đổi tên** sau đó) | Tải lại trang vẫn còn |
 
 ### 3.2. Phản hồi hạn chế danh tính: nhiều vai trò cùng tham gia
 

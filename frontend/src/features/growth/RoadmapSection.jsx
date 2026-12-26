@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Card } from '../../components/ui/card.jsx';
 import { t } from '../../i18n/locale.js';
 import { growthApi } from '../../api/growth.js';
@@ -26,6 +27,7 @@ export default function RoadmapSection({
   state,
   submit,
 }) {
+  const [renaming, setRenaming] = useState(null);
   return (
     <Card className="content-card">
       <h2>{t('Lộ trình học tập')}</h2>
@@ -67,7 +69,18 @@ export default function RoadmapSection({
             return (
               <li key={roadmap.id} className="rounded-xl border border-hairline bg-surface p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="text-base font-semibold text-ink">{roadmap.title}</h3>
+                  {renaming?.id === roadmap.id ? (
+                    <form
+                      className="flex flex-wrap items-center gap-2"
+                      onSubmit={(e) => submit(e, async () => { await growthApi.patchRoadmap(roadmap.id, { title: renaming.title }); setRenaming(null); })}
+                    >
+                      <input name="roadmapTitle" aria-label={t('Tên lộ trình')} required maxLength={160} value={renaming.title} onChange={(e) => setRenaming({ ...renaming, title: e.target.value })} />
+                      <Button type="submit" disabled={busy}>{t('Lưu')}</Button>
+                      <Button type="button" variant="secondary" onClick={() => setRenaming(null)}>{t('Hủy')}</Button>
+                    </form>
+                  ) : (
+                    <h3 className="text-base font-semibold text-ink">{roadmap.title}</h3>
+                  )}
                   <div className="button-row">
                     <Button
                       type="button"
@@ -82,6 +95,7 @@ export default function RoadmapSection({
                     >
                       {isSelected ? t('Ẩn các mốc') : t('Xem các mốc')}
                     </Button>
+                    <Button type="button" variant="secondary" disabled={busy} onClick={() => setRenaming({ id: roadmap.id, title: roadmap.title })}>{t('Đổi tên')}</Button>
                     <Button variant="danger" disabled={busy} onClick={() => askDelete({ key: `roadmap-${roadmap.id}`, title: t('Xóa lộ trình này?'), description: t('Lộ trình cùng toàn bộ các mốc và tiến độ trong đó sẽ bị xóa vĩnh viễn.'), run: () => growthApi.deleteRoadmap(roadmap.id) })}>
                       {t('Xóa lộ trình')}
                     </Button>

@@ -69,6 +69,8 @@ export function createGrowthApi(client) {
       return pageOf(await client.get('/growth/roadmaps', { params, signal }));
     },
     createRoadmap: async (payload) => dataOf(await client.post('/growth/roadmaps', payload)),
+    patchRoadmap: async (roadmapId, payload) =>
+      dataOf(await client.patch(`/growth/roadmaps/${encodeURIComponent(roadmapId)}`, payload)),
     deleteRoadmap: async (roadmapId) =>
       dataOf(await client.delete(`/growth/roadmaps/${encodeURIComponent(roadmapId)}`)),
     listRoadmapItems: async (roadmapId, { signal } = {}) =>

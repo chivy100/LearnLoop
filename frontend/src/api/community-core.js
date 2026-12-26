@@ -20,6 +20,8 @@ export function createCommunityApi(client) {
       const items = Array.isArray(payload?.items) ? payload.items : [];
       return payload?.pagination ? Object.assign([...items], { pagination: payload.pagination }) : items;
     },
+    updateGroup: async (groupId, payload) =>
+      dataOf(await client.patch(`/community/groups/${encodeURIComponent(groupId)}`, payload)),
     createGroup: async (payload) => dataOf(await client.post('/community/groups', payload)),
     joinGroup: async (groupId, payload = { charterAcknowledged: true }) =>
       dataOf(await client.post(`/community/groups/${encodeURIComponent(groupId)}/join`, payload)),

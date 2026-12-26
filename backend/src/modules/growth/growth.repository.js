@@ -302,7 +302,7 @@ export function createGrowthRepository() {
         `SELECT target.id, target.display_name
              FROM users target
             WHERE target.public_id = ? AND target.status = 'active'
-              AND EXISTS (
+              AND (target.id = ? OR EXISTS (
                 SELECT 1 FROM group_memberships viewer_group
                 JOIN study_groups sg ON sg.id = viewer_group.study_group_id AND sg.status = 'active'
                 JOIN group_memberships target_group ON target_group.study_group_id = sg.id
@@ -316,8 +316,8 @@ export function createGrowthRepository() {
                       AND EXISTS (SELECT 1 FROM membership_roles mr WHERE mr.org_membership_id = viewer_org.id AND mr.status = 'active' AND mr.role_code IN ('learner', 'instructor', 'mentor', 'org_admin'))
                       AND EXISTS (SELECT 1 FROM membership_roles mr WHERE mr.org_membership_id = target_org.id AND mr.status = 'active' AND mr.role_code IN ('learner', 'instructor', 'mentor', 'org_admin'))
                   ))
-              ) LIMIT 1`,
-        [publicUserRef, viewerUserId, viewerUserId],
+              )) LIMIT 1`,
+        [publicUserRef, viewerUserId, viewerUserId, viewerUserId],
       );
       return rows[0] ?? null;
     },
