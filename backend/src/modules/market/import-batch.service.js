@@ -36,6 +36,16 @@ function notImportable() {
   });
 }
 
+/** A spreadsheet would run a cell that begins like this as a formula; the text is kept, the row is flagged. */
+const FORMULA_START = /^[=+@\t\r]|^-(?![\s\d])/u;
+function withFormulaWarnings(row, matched) {
+  if (row.status !== 'new_eligible') return matched;
+  const warnings = Object.entries(row.mapped)
+    .filter(([, value]) => typeof value === 'string' && FORMULA_START.test(value))
+    .map(([field]) => ({ code: 'FORMULA_CELL', field, message: 'The cell begins like a spreadsheet formula; it is stored as plain text' }));
+  return warnings.length ? { ...matched, warnings: [...matched.warnings, ...warnings] } : matched;
+}
+
 const CAREER_LEVELS = new Set(['intern', 'fresher', 'junior', 'mid', 'senior', 'lead_other', 'unspecified']);
 
 function normalizeSqlTimestamp(value) {
@@ -280,7 +290,7 @@ export function createMarketImportBatchService({ repository, auditWriter, now = 
         contentComparisonComplete: row.contentComparisonComplete ?? true,
         errors: row.errors,
         // Only rows that will be written carry a match, so a warning always describes a real import.
-        ...(resolveTaxonomy && row.status === 'new_eligible'
+        ...withFormulaWarnings(row, resolveTaxonomy && row.status === 'new_eligible'
           ? resolveTaxonomy(row.mapped) : { taxonomy: { role: null, skills: [] }, warnings: [] }),
         validationStatus: row.status === 'new_eligible' ? 'valid'
           : row.status === 'invalid' ? 'invalid' : 'duplicate_skipped',

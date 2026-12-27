@@ -18,7 +18,7 @@ import GapAnalysisSection from '../features/growth/GapAnalysisSection.jsx';
 import RoadmapSection from '../features/growth/RoadmapSection.jsx';
 import JournalSection from '../features/growth/JournalSection.jsx';
 import SkillChecksSection from '../features/growth/SkillChecksSection.jsx';
-import { VERIFICATION_LABELS, makeAttemptKey, GOAL_STATUS_LABELS, SKILL_LEVEL_LABELS } from '../features/growth/growth-shared.js';
+import { savedWarnings, VERIFICATION_LABELS, makeAttemptKey, GOAL_STATUS_LABELS, SKILL_LEVEL_LABELS } from '../features/growth/growth-shared.js';
 
 const sections = [
   ['profile', t('Hồ sơ')],
@@ -196,7 +196,7 @@ export default function PersonalGrowthPage() {
       }
       if (section === 'skill-checks') {
         const { items } = await growthApi.listSkills();
-        const data = items || [];
+        const data = (items || []).filter((skill) => !skill.archivedAt);
         setState((s) => ({ ...s, skills: data }));
         const querySkillId = new URLSearchParams(location.search).get('skillId');
         const currentSelected = selectedSkillIdRef.current;
@@ -278,8 +278,8 @@ export default function PersonalGrowthPage() {
     if (busy) return;
     setBusy(true); setError(null); setNotice('');
     try {
-      await action();
-      setNotice(t('Đã lưu thay đổi.'));
+      const warning = savedWarnings(await action());
+      setNotice(warning ? `${t('Đã lưu thay đổi.')} ${warning}` : t('Đã lưu thay đổi.'));
       done?.();
       await reload();
     } catch (requestError) { setError(requestError); }
@@ -293,13 +293,14 @@ export default function PersonalGrowthPage() {
     } catch (requestError) { setError(requestError); }
   }
 
-  function field(name, label, type = 'text', required = false) {
+  function field(name, label, type = 'text', required = false, limits = {}) {
     const fieldName = `personal_growth_${name}`;
     return (
       <label className="field" key={name}>
         <span>{label}</span>
         {type === 'textarea' ? (
           <textarea
+            {...limits}
             name={fieldName}
             value={form[name] ?? ''}
             required={required}
@@ -307,6 +308,7 @@ export default function PersonalGrowthPage() {
           />
         ) : (
           <input
+            {...limits}
             name={fieldName}
             type={type}
             value={form[name] ?? ''}
@@ -320,7 +322,7 @@ export default function PersonalGrowthPage() {
 
   const skillDistribution = useMemo(() => {
     const counts = { verified: 0, assessed: 0, self_reported: 0 };
-    for (const skill of state.skills) {
+    for (const skill of state.skills.filter((item) => !item.archivedAt)) {
       if (skill.verificationStatus === 'verified') counts.verified += 1;
       else if (skill.verificationStatus === 'assessed') counts.assessed += 1;
       else counts.self_reported += 1;

@@ -1,14 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
+import { createGroupSuccession } from '../community/group-succession.js';
+import { hasInternalOrgRole } from './permission-policy.js';
 import { releaseMembership, releaseRemovedRoleDuties } from './org-assignment.service.js';
 import { assertNotPrivilegedPlatform, isAffiliated, recusalRequired } from './role-policy.js';
 import { rejectAfterAuthorizedAudit } from './authz-tx.js';
 import { verifyTransactionalPasswordStepUp } from '../identity/transactional-password-step-up.js';
 import { createTrustGovernanceRepository } from './trust-governance.repository.js';
+import { createNotificationWriter } from '../notifications/notification.writer.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const ALLOWED_TRANSITIONS = new Set(['draft:approved', 'approved:suspended', 'suspended:approved']);
+// Each change has its own name in the log and in the notice every member gets.
+const TRANSITIONS = Object.freeze({
+  'draft:approved': Object.freeze({ actionCode: 'PLATFORM_ORG_APPROVED', event: 'ORG_APPROVED' }),
+  'approved:suspended': Object.freeze({ actionCode: 'PLATFORM_ORG_SUSPENDED', event: 'ORG_SUSPENDED' }),
+  'suspended:approved': Object.freeze({ actionCode: 'PLATFORM_ORG_REOPENED', event: 'ORG_REOPENED' }),
+});
 
 function invalidInput(message = 'Organization administration input is invalid') {
   return new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message });
@@ -32,6 +40,9 @@ export function createPlatformOrganizationService({
   coordinator,
   verifyStepUp = verifyTransactionalPasswordStepUp,
   repository = createTrustGovernanceRepository(),
+  notifier = createNotificationWriter(),
+  auditWriter = null,
+  endGroupMemberships = createGroupSuccession({ auditWriter, notifier }),
 } = {}) {
   if (!coordinator || typeof coordinator.runAuthorizedTransaction !== 'function') {
     throw new Error('createPlatformOrganizationService requires the shared authz transaction coordinator');
@@ -82,6 +93,7 @@ export function createPlatformOrganizationService({
           statusCode: 201,
           data: { organizationId: publicId, name: cleanName, status: 'draft' },
           auditOverrides: {
+            organizationId: insert.insertId,
             targetType: 'organization',
             targetRef: publicId,
             actionCode: 'PLATFORM_ORG_DRAFT_CREATED',
@@ -122,7 +134,9 @@ export function createPlatformOrganizationService({
         if (!organization) throw resourceNotFound();
         const refused = await assertUnaffiliated(tx, organization.id, liveContext.user.id);
         if (refused) return refused;
-        if (!ALLOWED_TRANSITIONS.has(`${organization.status}:${status}`)) {
+        const key = `${organization.status}:${status}`;
+        const transition = Object.hasOwn(TRANSITIONS, key) ? TRANSITIONS[key] : null;
+        if (!transition) {
           throw new AppError({ statusCode: 409, code: 'INVALID_STATE_TRANSITION', message: 'Organization status transition is not allowed' });
         }
 
@@ -159,11 +173,19 @@ export function createPlatformOrganizationService({
         } else {
           await repository.suspendOrganization(tx, { organizationId: organization.id, reason: cleanReason });
         }
+        const members = await repository.listActiveOrgMembershipUsers(tx, organization.id);
+        await notifier.notify(tx, {
+          event: transition.event,
+          to: members.map((row) => row.user_id),
+          actorUserId: liveContext.user.id,
+          organizationId: organization.id,
+        });
         return {
           statusCode: 200,
           data: { organizationId: organization.public_id, status },
           auditOverrides: {
             organizationId: organization.id,
+            actionCode: transition.actionCode,
             targetType: 'organization',
             targetRef: organization.public_id,
             reasonText: cleanReason,
@@ -188,7 +210,7 @@ export function createPlatformOrganizationService({
   async function assertUnaffiliated(tx, organizationId, actorUserId) {
     if (await isAffiliated(tx, { organizationId, userId: actorUserId }, repository)) {
       return rejectAfterAuthorizedAudit(recusalRequired('You belong to this organization, so another Platform Admin has to decide'), {
-        outcome: 'denied', targetType: 'organization', reasonText: 'Recused: the actor is a member of the organization.', metadata: { recusal: 'affiliation' },
+        outcome: 'denied', organizationId, targetType: 'organization', reasonText: 'Recused: the actor is a member of the organization.', metadata: { recusal: 'affiliation' },
       });
     }
     return null;
@@ -313,6 +335,15 @@ export function createPlatformOrganizationService({
         if (bumpPermissionVersion) {
           await repository.incrementOrgMembershipPermissionVersion(tx, { membershipId });
         }
+        await notifier.notify(tx, {
+          event: membership?.status === 'active' ? 'ORG_ROLES_CHANGED' : 'ORG_MEMBER_ADDED',
+          to: targetUser.id,
+          actorUserId: liveContext.user.id,
+          organizationId: organization.id,
+          params: membership?.status === 'active'
+            ? { added: ['org_admin'], removed: replaced.map((role) => role.role_code), roles: ['org_admin'] }
+            : { roles: ['org_admin'] },
+        });
         return {
           statusCode: 200,
           data: { organizationId: organization.public_id, userId: targetUser.public_id, roleCode: 'ORG_ADMIN', membershipStatus: 'active' },
@@ -340,7 +371,7 @@ export function createPlatformOrganizationService({
    * only a Platform Admin replaces or removes an Organization Admin. An approved organization
    * keeps at least one active, verified admin. Other roles of the same person are left as they are.
    */
-  async function revokeOrgAdmin({ authContext, organizationPublicId, targetUserPublicId, reason, requestId, stepUpPassword }) {
+  async function revokeOrgAdmin({ authContext, organizationPublicId, targetUserPublicId, reason, requestId, stepUpPassword, communityOwnerSuccessors = [] }) {
     requireStepUp(stepUpPassword);
     if (!UUID_PATTERN.test(String(organizationPublicId ?? '')) || !UUID_PATTERN.test(String(targetUserPublicId ?? ''))) throw invalidInput();
     const cleanReason = typeof reason === 'string' ? reason.trim() : '';
@@ -364,7 +395,7 @@ export function createPlatformOrganizationService({
         if (refused) return refused;
         const successor = admins.some((row) => row.role_id !== target.role_id && row.user_status === 'active' && row.email_verified_at !== null);
         if (organization.status !== 'draft' && !successor) {
-          throw new AppError({ statusCode: 409, code: 'LAST_ORG_ADMIN_PROTECTED', message: 'Appoint another active Organization Admin first' });
+          throw new AppError({ statusCode: 409, code: 'LAST_ORG_ADMIN_PROTECTED', message: 'Appoint another active Organization Admin first', details: [{ field: 'organization', issue: 'LAST_ORG_ADMIN', message: organization.name ?? '' }].filter((item) => item.message) });
         }
         await repository.revokeMembershipRoleById(tx, { roleId: target.role_id, actorUserId: liveContext.user.id });
         const others = await repository.findActiveMembershipRolesUnorderedForShare(tx, target.membership_id);
@@ -379,10 +410,25 @@ export function createPlatformOrganizationService({
             memberId: target.membership_id,
             actorUserId: liveContext.user.id,
             reason: cleanReason,
-          }, repository);
+            successors: communityOwnerSuccessors,
+            requestId: requestId ?? null,
+          }, repository, endGroupMemberships);
         } else {
+          if (!hasInternalOrgRole(others.map((row) => row.role_code))) {
+            await endGroupMemberships({
+              tx, userId: target.user_id, organizationId: organization.id, successors: communityOwnerSuccessors,
+              actorUserId: liveContext.user.id, requestId: requestId ?? null, cause: { cause: 'org_role_changed' },
+            });
+          }
           await repository.incrementOrgMembershipPermissionVersion(tx, { membershipId: target.membership_id });
         }
+        await notifier.notify(tx, {
+          event: others.length === 0 ? 'ORG_MEMBER_REMOVED' : 'ORG_ROLES_CHANGED',
+          to: target.user_id,
+          actorUserId: liveContext.user.id,
+          organizationId: organization.id,
+          params: others.length === 0 ? {} : { added: [], removed: ['org_admin'], roles: others.map((row) => row.role_code) },
+        });
         return {
           statusCode: 200,
           data: { organizationId: organization.public_id, userId: target.public_id, roleCode: 'ORG_ADMIN', membershipStatus: others.length === 0 ? 'revoked' : 'active' },

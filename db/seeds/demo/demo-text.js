@@ -17,7 +17,7 @@ export const DEMO_TEXT_RENAMES = Object.freeze([
   ['improvement_proposals', 'title', 'DEMO: Add guided async debugging lab', 'DEMO: Thêm buổi lab gỡ lỗi bất đồng bộ có hướng dẫn'],
   ['improvement_proposals', 'problem_summary', 'Aggregate pulse shows async patterns difficulty.', 'Số liệu check-in cho thấy người học gặp khó với xử lý bất đồng bộ.'],
   ['improvement_proposals', 'evidence_summary', 'Linked to visible N=10 snapshot.', 'Dựa trên bản tổng hợp đủ ngưỡng 10 người.'],
-  ['you_said_we_did_items', 'summary_headline', 'DEMO: Extra Q&A office hour added', 'DEMO: Đã thêm giờ hỏi đáp ngoài buổi học'],
+  ['you_said_we_did_items', 'summary_headline', 'DEMO: Extra Q&A office hour added', 'DEMO: Thêm giờ hỏi đáp ngoài buổi học'],
   ['you_said_we_did_items', 'action_or_reason', 'Scheduled weekly 45-minute synthetic demo office hour.', 'Đã xếp lịch giờ hỏi đáp 45 phút mỗi tuần (dữ liệu minh họa).'],
   ['study_groups', 'description', 'SYNTHETIC_DEMO public study group.', 'Nhóm học công khai minh họa.'],
   ['study_groups', 'description', 'SYNTHETIC_DEMO study group.', 'Nhóm học minh họa.'],

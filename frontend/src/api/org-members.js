@@ -39,8 +39,10 @@ export async function updateOrganizationMemberRoles(apiClient, organizationPubli
   return response.data.data;
 }
 
-export async function removeOrganizationMember(apiClient, organizationPublicId, membershipId, { reason }) {
-  const response = await apiClient.delete(`/orgs/${encodeURIComponent(organizationPublicId)}/members/${encodeURIComponent(membershipId)}`, { data: { reason } });
+const withSuccessors = (successors) => (successors?.length ? { communityOwnerSuccessors: successors } : {});
+
+export async function removeOrganizationMember(apiClient, organizationPublicId, membershipId, { reason, successors }) {
+  const response = await apiClient.delete(`/orgs/${encodeURIComponent(organizationPublicId)}/members/${encodeURIComponent(membershipId)}`, { data: { reason, ...withSuccessors(successors) } });
   return response.data.data;
 }
 
@@ -50,8 +52,24 @@ export async function setOrganizationShare(apiClient, organizationPublicId, memb
   return response.data.data;
 }
 
-export async function leaveOrganization(apiClient, organizationPublicId, { reason }) {
-  const response = await apiClient.post(`/orgs/${encodeURIComponent(organizationPublicId)}/members/me/leave`, { reason });
+/** Groups of the organization that need a new owner before this person goes; without a membership id, the reader's own. */
+export async function listGroupSuccessors(apiClient, organizationPublicId, membershipId, { q = '', signal } = {}) {
+  const response = await apiClient.get(`/orgs/${encodeURIComponent(organizationPublicId)}/members/${encodeURIComponent(membershipId ?? 'me')}/group-successors`, { params: q ? { q } : {}, signal });
+  return response.data.data;
+}
+
+export async function listOwnerlessGroups(apiClient, organizationPublicId, { q = '', signal } = {}) {
+  const response = await apiClient.get(`/orgs/${encodeURIComponent(organizationPublicId)}/ownerless-groups`, { params: q ? { q } : {}, signal });
+  return response.data.data;
+}
+
+export async function assignGroupOwner(apiClient, organizationPublicId, groupPublicId, { userPublicId, reason }) {
+  const response = await apiClient.post(`/orgs/${encodeURIComponent(organizationPublicId)}/ownerless-groups/${encodeURIComponent(groupPublicId)}/owner`, { userPublicId, reason });
+  return response.data.data;
+}
+
+export async function leaveOrganization(apiClient, organizationPublicId, { reason, successors }) {
+  const response = await apiClient.post(`/orgs/${encodeURIComponent(organizationPublicId)}/members/me/leave`, { reason, ...withSuccessors(successors) });
   return response.data.data;
 }
 

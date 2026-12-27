@@ -108,11 +108,11 @@ export const PERSONAL_PULSES = Object.freeze([
 export const TOPICS = Object.freeze(['Bất đồng bộ', 'Truy vấn SQL', 'Kiểm thử', 'Triển khai']);
 
 export const CASES = Object.freeze([
-  { sender: 'learner-a02', topic: 'DEMO: Cần thêm ví dụ về SQL', body: 'Phần JOIN nhiều bảng khó theo kịp.', audience: 'private_to_recipient', status: 'received', handler: null },
-  { sender: 'learner-a03', topic: 'DEMO: Phòng lab thiếu máy ảo', body: 'Một số bạn không tạo được máy ảo.', audience: 'anonymous_mode', status: 'classified', handler: null },
-  { sender: 'learner-a04', topic: 'DEMO: Lịch kiểm tra trùng', body: 'Hai bài kiểm tra cùng một ngày.', audience: 'private_to_recipient', status: 'assigned', handler: 'instructor' },
-  { sender: 'learner-a01', topic: 'DEMO: Tài liệu kiểm thử', body: 'Mong có tài liệu viết test cơ bản.', audience: 'private_to_recipient', status: 'in_progress', handler: 'instructor' },
-  { sender: 'learner-a01', topic: 'DEMO: Giờ hỏi đáp buổi tối', body: 'Em đi làm ban ngày nên cần giờ hỏi đáp buổi tối.', audience: 'private_to_recipient', status: 'responded', handler: 'mentor', response: 'DEMO: Lớp sẽ mở thêm giờ hỏi đáp tối thứ Năm.' },
+  { sender: 'learner-a02', topic: 'DEMO: Cần thêm ví dụ về SQL', body: 'Phần JOIN nhiều bảng khó theo kịp.', audience: 'anonymous_mode', status: 'received', handler: null },
+  { sender: 'learner-a03', topic: 'DEMO: Phòng lab thiếu máy ảo', body: 'Một số bạn không tạo được máy ảo.', audience: 'anonymous_mode', status: 'received', handler: null },
+  { sender: 'learner-a04', topic: 'DEMO: Lịch kiểm tra trùng', body: 'Hai bài kiểm tra cùng một ngày.', audience: 'anonymous_mode', status: 'assigned', handler: 'instructor' },
+  { sender: 'learner-a01', topic: 'DEMO: Tài liệu kiểm thử', body: 'Mong có tài liệu viết test cơ bản.', audience: 'anonymous_mode', status: 'in_progress', handler: 'instructor' },
+  { sender: 'learner-a01', topic: 'DEMO: Giờ hỏi đáp buổi tối', body: 'Em đi làm ban ngày nên cần giờ hỏi đáp buổi tối.', audience: 'anonymous_mode', status: 'responded', handler: 'mentor', response: 'DEMO: Lớp sẽ mở thêm giờ hỏi đáp tối thứ Năm.' },
   { sender: 'learner-a05', topic: 'DEMO: Video bài giảng bị lỗi', body: 'Video tuần 3 không phát được.', audience: 'anonymous_mode', status: 'closed', handler: 'mentor', response: 'DEMO: Video đã được tải lên lại.' },
   { sender: 'learner-a06', topic: 'DEMO: Đề xuất đổi phòng', body: 'Phòng học hơi ồn.', audience: 'anonymous_mode', status: 'rejected', handler: null },
 ]);
@@ -137,6 +137,8 @@ export const GROUPS = Object.freeze([
   {
     suffix: 511, visibility: 'public', name: 'DEMO Nhóm Python và Dữ liệu', topic: 'Python, SQL, Machine Learning',
     owner: 'learner-a02', moderator: 'group-mod', members: ['learner-a01', 'learner-a05', 'learner-b01'],
+    // The moderator is asked to take over; one person was blocked for advertising.
+    offerTo: 'group-mod', blocked: ['learner-b02', 'DEMO: Nhiều lần đăng quảng cáo.'],
     posts: [
       { author: 'learner-a02', type: 'discussion', title: 'DEMO: Chia sẻ lộ trình học pandas', body: 'Mình bắt đầu từ Series, DataFrame rồi tới gộp bảng.', comments: [['learner-a01', 'DEMO: Cảm ơn bạn, rất rõ ràng.']], reactions: [['learner-a01', 'helpful'], ['learner-a05', 'like']] },
       { author: 'learner-b01', type: 'discussion', title: 'DEMO: Khóa học giá rẻ cực sốc', body: 'Bài minh họa bị báo cáo để thử chức năng kiểm duyệt.', comments: [], reactions: [], reportedBy: 'learner-a05' },
@@ -154,7 +156,7 @@ export const GROUPS = Object.freeze([
     suffix: 513, visibility: 'org_restricted', name: 'DEMO Lớp Alpha - nội bộ', topic: 'Trao đổi nội bộ lớp',
     owner: 'instructor', members: ['learner-a01', 'learner-a02', 'learner-a03', 'learner-a04'],
     posts: [
-      { author: 'instructor', type: 'discussion', title: 'DEMO: Lịch thực hành tuần này', body: 'Buổi thực hành vào chiều thứ Sáu.', comments: [['learner-a01', 'DEMO: Em đã nhận thông tin.']], reactions: [['learner-a02', 'thanks']] },
+      { author: 'instructor', edited: true, type: 'discussion', title: 'DEMO: Lịch thực hành tuần này', body: 'Buổi thực hành vào chiều thứ Sáu.', comments: [['learner-a01', 'DEMO: Em đã nhận thông tin.']], reactions: [['learner-a02', 'thanks']] },
     ],
   },
 ]);

@@ -84,13 +84,14 @@ export function createMailOutboxRepository({ dbGateway, auditWriter }) {
           `UPDATE email_outbox SET status = 'sending', attempts = attempts + 1, locked_until = ?, updated_at = ? WHERE id = ?`,
           [sql(new Date(now.getTime() + leaseMs)), sql(now), row.id],
         );
-        const [users] = await tx.execute('SELECT email_normalized, public_id FROM users WHERE id = ? LIMIT 1', [row.user_id]);
+        const [users] = await tx.execute('SELECT email_normalized, public_id, status FROM users WHERE id = ? LIMIT 1', [row.user_id]);
         return {
           id: row.id,
           kind: row.mail_kind,
           attempts: Number(row.attempts) + 1,
           emailNormalized: users[0]?.email_normalized ?? null,
           userPublicId: users[0]?.public_id ?? null,
+          userStatus: users[0]?.status ?? null,
         };
       });
     },

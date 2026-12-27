@@ -1,14 +1,19 @@
 import { parseListQuery } from '../../shared/list-query.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
-import { assertOrgAdminAssignableRoles } from './permission-policy.js';
+import { createGroupSuccession, rescueOwnerlessGroup } from '../community/group-succession.js';
+import { createCommunityRepository } from '../community/community.repository.js';
+import { listOwnerlessChoices, listSuccessorChoices } from './group-successors.js';
+import { assertOrgAdminAssignableRoles, hasInternalOrgRole } from './permission-policy.js';
 import { assertNotOwnAppointer, assertOrgRoleSet } from './role-policy.js';
-import { parseOrgDirectAssignmentBody, parseOrgMembershipRevocationBody, parseOrgMembershipRolesUpdateBody, parseOrgShareBody } from './org-assignment.schemas.js';
+import { groupOwnerBodySchema, parseOrgDirectAssignmentBody, parseOrgMembershipRevocationBody, parseOrgMembershipRolesUpdateBody, parseOrgShareBody, parsePlatformSchema } from './org-assignment.schemas.js';
 import { revokeAllShares } from './share-grants.js';
 import { rejectAfterAuthorizedAudit } from './authz-tx.js';
 import { createTrustGovernanceRepository } from './trust-governance.repository.js';
+import { createNotificationWriter } from '../notifications/notification.writer.js';
 
 const defaultRepository = createTrustGovernanceRepository();
+const defaultSuccession = createGroupSuccession();
 
 function notFound() {
   return new AppError({
@@ -286,15 +291,16 @@ export async function releaseRemovedRoleDuties(tx, { organizationId, membershipI
 /**
  * Ends one membership and everything that hung on it, inside the caller's transaction.
  * Used when an admin removes a member, a member leaves, and a Platform Admin removes a last-role admin.
+ * Internal groups the person owns pass to `successors` first; without a needed choice nothing changes.
  */
-export async function releaseMembership(tx, { orgId, targetId, memberId, actorUserId, reason }, repository = defaultRepository) {
+export async function releaseMembership(tx, { orgId, targetId, memberId, actorUserId, reason, successors = [], requestId = null }, repository = defaultRepository, endGroupMemberships = defaultSuccession) {
+  const groups = await endGroupMemberships({ tx, userId: targetId, organizationId: orgId, successors, actorUserId, requestId, cause: { cause: 'org_membership_ended' } });
   const shares = await repository.lockActiveScopedShares(tx, memberId);
   const consents = await repository.lockActiveOrgConsents(tx, { organizationId: orgId, userId: targetId });
   const cases = await repository.lockSupportCasesForHandler(tx, { organizationId: orgId, userId: targetId });
   const proposals = await repository.lockImprovementProposalsForOwner(tx, { organizationId: orgId, userId: targetId });
   await repository.lockCohortMembershipsByMembership(tx, memberId);
   await repository.lockInstructorAssignmentsByMembership(tx, memberId);
-  await repository.lockOrgRestrictedGroupMemberships(tx, { organizationId: orgId, userId: targetId });
 
   await repository.revokeActiveScopedShares(tx, memberId);
   await repository.revokeOrgConsents(tx, { organizationId: orgId, userId: targetId });
@@ -312,13 +318,14 @@ export async function releaseMembership(tx, { orgId, targetId, memberId, actorUs
   await repository.clearImprovementProposalOwners(tx, { organizationId: orgId, userId: targetId });
   await repository.revokeAllCohortMemberships(tx, memberId);
   await repository.revokeAllInstructorAssignments(tx, memberId);
-  await repository.removeOrgRestrictedGroupMemberships(tx, { organizationId: orgId, userId: targetId });
   await repository.revokeAllActiveMembershipRoles(tx, { membershipId: memberId, actorUserId });
   await repository.revokeOrgMembership(tx, { membershipId: memberId, organizationId: orgId, actorUserId, reason });
-  return { shares, consents, cases, proposals };
+  return { shares, consents, cases, proposals, groups };
 }
 
-export function createOrgAssignmentService({ dbGateway, coordinator, repository = createTrustGovernanceRepository() } = {}) {
+export function createOrgAssignmentService({
+  dbGateway, coordinator, auditWriter = null, repository = createTrustGovernanceRepository(), notifier = createNotificationWriter(), communityRepository = createCommunityRepository(),
+} = {}) {
   if (!dbGateway || typeof dbGateway.withTransaction !== 'function' || typeof dbGateway.withConnection !== 'function') {
     throw new Error('createOrgAssignmentService requires dbGateway');
   }
@@ -326,7 +333,64 @@ export function createOrgAssignmentService({ dbGateway, coordinator, repository 
     throw new Error('createOrgAssignmentService requires the shared authorization coordinator');
   }
 
+  const endGroupMemberships = createGroupSuccession({ auditWriter, repository: communityRepository, notifier });
+
+  /** Read-only work for an Organization Admin, or for any member when `anyMember` is set. */
+  function readInOrganization({ authContext, organizationPublicId, anyMember = false, action }) {
+    if (!authContext?.userId) throw new AppError({ statusCode: 401, code: 'UNAUTHORIZED', message: 'Authentication required' });
+    return coordinator.runAuthorizedTransaction({
+      loadContext: (tx) => loadUnLockedActorContext(tx, { actorUserId: authContext.userId, organizationPublicId }, repository),
+      authzCriteria: { expectedTokenVersion: authContext.tokenVersion, ...(anyMember ? {} : { requiredOrgRoles: ['org_admin'] }), isMutation: false },
+      action: async ({ tx, liveContext }) => {
+        const organizationId = liveContext?.orgScope?.requestedOrgId;
+        if (organizationId === null || organizationId === undefined) throw notFound();
+        return action(tx, organizationId);
+      },
+    });
+  }
+
   return Object.freeze({
+    /** Internal groups that need a new owner before this person goes: a member, or the reader when no member is given. */
+    async listGroupSuccessors({ authContext, organizationPublicId, membershipId = null, search = '' }) {
+      if (membershipId !== null && !/^[1-9]\d{0,19}$/u.test(String(membershipId))) throw notFound();
+      return readInOrganization({
+        authContext,
+        organizationPublicId,
+        anyMember: membershipId === null,
+        action: async (tx, organizationId) => {
+          const userId = membershipId === null ? authContext.userId : (await repository.findOrgMembershipUserIdById(tx, membershipId, organizationId))[0]?.user_id;
+          const person = userId === undefined ? null : await communityRepository.findPublicUserById(tx, userId);
+          if (!person) throw notFound();
+          return { items: await listSuccessorChoices(tx, repository, { userPublicId: person.publicId, organizationId, search }) };
+        },
+      });
+    },
+
+    async listOwnerlessGroups({ authContext, organizationPublicId, search = '' }) {
+      return readInOrganization({
+        authContext,
+        organizationPublicId,
+        action: async (tx, organizationId) => ({ items: await listOwnerlessChoices(tx, repository, await communityRepository.listOwnerlessGroups(tx, { organizationId }), { search }) }),
+      });
+    },
+
+    async assignGroupOwner({ authContext, organizationPublicId, groupPublicId, payload, requestId }) {
+      if (!authContext?.userId) throw new AppError({ statusCode: 401, code: 'UNAUTHORIZED', message: 'Authentication required' });
+      const dto = parsePlatformSchema(groupOwnerBodySchema, payload);
+      return coordinator.runAuthorizedTransaction({
+        loadContext: (tx) => loadUnLockedActorContext(tx, { actorUserId: authContext.userId, organizationPublicId }, repository),
+        authzCriteria: { expectedTokenVersion: authContext.tokenVersion, requiredOrgRoles: ['org_admin'], isMutation: true },
+        lockAuthorizedResources: ({ tx, liveContext }) => loadLockedAssignmentContext(tx, { actorUserId: authContext.userId, organizationPublicId, initialContext: liveContext }, repository),
+        action: async ({ tx, liveContext }) => {
+          await rescueOwnerlessGroup(tx, {
+            organizationId: liveContext.orgScope.requestedOrgId, groupPublicId, successorUserPublicId: dto.userPublicId, actorUserId: authContext.userId,
+          }, { repository: communityRepository, notifier });
+          return { statusCode: 200, data: { groupPublicId, userPublicId: dto.userPublicId, roleCode: 'group_owner' }, auditOverrides: { metadata: { successorUserPublicId: dto.userPublicId } } };
+        },
+        auditEvent: { requestId: requestId ?? null, actionCode: 'COMMUNITY_GROUP_OWNER_ASSIGNED', targetType: 'study_group', targetRef: groupPublicId, outcome: 'success', reasonText: dto.reason },
+      });
+    },
+
     async authorizeOrgAdminForDirectAssignment({ authContext, organizationPublicId }) {
       if (!authContext?.userId) {
         throw new AppError({ statusCode: 401, code: 'UNAUTHORIZED', message: 'Authentication required' });
@@ -454,6 +518,15 @@ export function createOrgAssignmentService({ dbGateway, coordinator, repository 
           if (toAdd.length > 0 || !keepsOrgAdmin) assertOrgRoleSet(keepsOrgAdmin ? [...roles, 'org_admin'] : roles);
           if (toAdd.length > 0) await assertNotOwnAppointer(tx, { organizationId: liveContext.orgScope.requestedOrgId, actorUserId: authContext.userId, targetUserId: target.user.id }, repository);
 
+          // Without an internal role the person is an outside partner and leaves the organization's internal groups.
+          const losesGroups = hasInternalOrgRole(activeAssignable) && !keepsOrgAdmin && !hasInternalOrgRole(roles);
+          if (losesGroups) {
+            await endGroupMemberships({
+              tx, userId: target.user.id, organizationId: liveContext.orgScope.requestedOrgId, successors: dto.communityOwnerSuccessors,
+              actorUserId: authContext.userId, requestId: requestId ?? null, cause: { cause: 'org_role_changed' },
+            });
+          }
+
           const roleRows = new Map(target.roleRows.map((row) => [row.role_code, row]));
           for (const role of toRemove) {
             const row = roleRows.get(role);
@@ -474,6 +547,13 @@ export function createOrgAssignmentService({ dbGateway, coordinator, repository 
             reason: dto.reason,
           }, repository);
           await repository.incrementOrgMembershipPermissionVersion(tx, { membershipId: membership.id, requireActive: true });
+          await notifier.notify(tx, {
+            event: 'ORG_ROLES_CHANGED',
+            to: target.user.id,
+            actorUserId: authContext.userId,
+            organizationId: liveContext.orgScope.requestedOrgId,
+            params: { added: toAdd, removed: toRemove, roles: [...roles, ...(keepsOrgAdmin ? ['org_admin'] : [])] },
+          });
           return {
             statusCode: 200,
             data: { membershipId: String(membership.id), roles },
@@ -634,6 +714,16 @@ export function createOrgAssignmentService({ dbGateway, coordinator, repository 
               });
             }
 
+            await notifier.notify(tx, {
+              event: membershipWasActive ? 'ORG_ROLES_CHANGED' : 'ORG_MEMBER_ADDED',
+              to: target.id,
+              actorUserId: authContext.userId,
+              organizationId: liveContext.orgScope.requestedOrgId,
+              params: membershipWasActive
+                ? { added: rolesToActivate, removed: [], roles: [...activeRoles, ...rolesToActivate] }
+                : { roles: requestedRoles },
+            });
+
             return {
               statusCode: membershipAction === 'created' ? 201 : 200,
               data: {
@@ -723,6 +813,13 @@ export function createOrgAssignmentService({ dbGateway, coordinator, repository 
               actorUserId: authContext.userId,
             });
           }
+          await notifier.notify(tx, {
+            event: share ? 'ORG_SHARE_GRANTED' : 'ORG_SHARE_REVOKED',
+            to: target.membership.user_id,
+            actorUserId: authContext.userId,
+            organizationId,
+            params: { shareCode: dto.shareCode },
+          });
           return {
             statusCode: 200,
             data: { membershipId: String(membershipId), shareCode: dto.shareCode, shared: share },
@@ -795,16 +892,19 @@ export function createOrgAssignmentService({ dbGateway, coordinator, repository 
           const orgId = liveContext.orgScope.requestedOrgId;
           const targetId = target.user.id;
           const memberId = target.membership.id;
-          const { shares, consents, cases, proposals } = await releaseMembership(tx, {
+          const { shares, consents, cases, proposals, groups } = await releaseMembership(tx, {
             orgId,
             targetId,
             memberId,
             actorUserId: authContext.userId,
             reason: dto.reason,
-          }, repository);
+            successors: dto.communityOwnerSuccessors,
+            requestId: requestId ?? null,
+          }, repository, endGroupMemberships);
+          await notifier.notify(tx, { event: 'ORG_MEMBER_REMOVED', to: targetId, actorUserId: authContext.userId, organizationId: orgId });
           return {
             statusCode: 200,
-            data: { organizationId: organizationPublicId, membershipId: String(memberId), membershipStatus: 'revoked', invalidatedShares: shares.length, revokedOrgConsents: consents.length, unassignedCases: cases.length, returnedProposalsToQueue: proposals.length },
+            data: { organizationId: organizationPublicId, membershipId: String(memberId), membershipStatus: 'revoked', invalidatedShares: shares.length, revokedOrgConsents: consents.length, unassignedCases: cases.length, returnedProposalsToQueue: proposals.length, transferredGroups: groups.transferredGroups.length, archivedGroups: groups.archivedGroups.length },
             auditOverrides: {
               targetType: 'org_membership', targetRef: String(memberId), outcome: 'success', reasonText: dto.reason,
               ...(selfLeave ? { actionCode: 'ORG_MEMBER_LEFT' } : {}),

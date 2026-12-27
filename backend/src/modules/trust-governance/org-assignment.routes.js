@@ -128,6 +128,10 @@ export function createOrgAssignmentRouter({
     ...jsonBody,
     controller.updateMemberRoles,
   );
+  router.get('/:orgId/members/me/group-successors', authenticateMiddleware, orgAndMember, controller.listMemberGroupSuccessors);
+  router.get('/:orgId/members/:membershipId/group-successors', authenticateMiddleware, orgAndMember, controller.listMemberGroupSuccessors);
+  router.get('/:orgId/ownerless-groups', authenticateMiddleware, orgAndMember, controller.listOwnerlessGroups);
+  router.post('/:orgId/ownerless-groups/:groupId/owner', authenticateMiddleware, orgAndMember, ...jsonBody, controller.assignGroupOwner);
   router.post('/:orgId/members/me/leave', authenticateMiddleware, orgAndMember, ...jsonBody, controller.leaveOrganization);
   for (const [path, share] of [['/:orgId/members/:membershipId/shares', true], ['/:orgId/members/:membershipId/shares/revoke', false]]) {
     router.post(path, authenticateMiddleware, orgAndMember, ...jsonBody, controller.setShare(share));

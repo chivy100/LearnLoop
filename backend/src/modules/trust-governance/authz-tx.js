@@ -52,6 +52,14 @@ export async function runTransactionWithDeadlockRetry({
   }
 }
 
+function auditedOrganizationId(value) {
+  if (value === null || value === undefined) return null;
+  if (!/^[1-9]\d{0,19}$/u.test(String(value))) {
+    throw new AppError({ statusCode: 500, code: 'INTERNAL_ERROR', message: 'The audited organization is not a valid identifier' });
+  }
+  return value;
+}
+
 /** Return an action result that commits its denial audit before surfacing the domain error. */
 export function rejectAfterAuthorizedAudit(error, auditOverrides = {}) {
   if (!(error instanceof AppError)) {
@@ -235,7 +243,7 @@ export function createAuthzTransactionCoordinator({
           }
 
           const actionResult = await action({ tx, liveContext, authorizedResources });
-          if (accountClosure !== null) {
+          if (accountClosure !== null && !actionResult?.[COMMITTED_REJECTION]) {
             if (actionResult?.accountClosureTransition !== true) {
               throw new AppError({
                 statusCode: 500,
@@ -251,7 +259,10 @@ export function createAuthzTransactionCoordinator({
               eventId: accountClosure.eventId,
               userId: String(closureUserId),
               source: accountClosure.source,
-              communityOwnerSuccessors: closureCommunityOwnerSuccessors,
+              // A confirmed request carries the successors chosen when it was made.
+              communityOwnerSuccessors: actionResult?.accountClosure?.communityOwnerSuccessors === undefined
+                ? closureCommunityOwnerSuccessors
+                : normalizeClosureCommunityOwnerSuccessors(actionResult.accountClosure.communityOwnerSuccessors),
             });
             for (const participant of participants) {
               await participant.execute(Object.freeze({
@@ -275,7 +286,8 @@ export function createAuthzTransactionCoordinator({
             // `anonymousActor` keeps an act on restricted feedback from naming its sender.
             const { anonymousActor = false, ...event } = { ...auditEvent, ...auditOverrides };
             // Actor and organization identity come from the live, rechecked context.
-            const organizationId = mergedOrgScope?.requestedOrgId ?? null;
+            // Outside an organization scope the server action names the organization it dealt with.
+            const organizationId = mergedOrgScope?.requestedOrgId ?? auditedOrganizationId(auditOverrides.organizationId);
             if (anonymousActor) {
               // Kept apart from audit_logs, without actor or case, where the application cannot read it.
               await auditWriter.recordAnonymous({ tx, organizationId, actionCode: event.actionCode, outcome: event.outcome });

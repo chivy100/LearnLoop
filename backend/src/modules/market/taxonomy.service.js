@@ -1,6 +1,8 @@
 import { parseListQuery } from '../../shared/list-query.js';
 import { AppError, mapZodError } from '../../shared/errors/app-error.js';
-import { aliasSchema, requirementSchema, roleSchema, roleUpdateSchema, skillSchema, skillUpdateSchema, taxonomyAiSuggestSchema, taxonomyIdSchema, taxonomyListQuerySchema, taxonomyProposalReviewSchema, taxonomyProposalSchema, taxonomyRequirementIdsSchema } from './taxonomy.schemas.js';
+import { createNotificationWriter } from '../notifications/notification.writer.js';
+import { aliasSchema, skillSchema, taxonomyAiSuggestSchema, taxonomyIdSchema, taxonomyListQuerySchema, taxonomyProposalReviewSchema, taxonomyProposalSchema, taxonomyProposalViewSchema } from './taxonomy.schemas.js';
+import { planProposal, subjectKey } from './taxonomy.rules.js';
 
 function parse(schema, value) { const parsed = schema.safeParse(value); if (!parsed.success) throw mapZodError(parsed.error); return parsed.data; }
 function mapConflict(error) {
@@ -8,60 +10,169 @@ function mapConflict(error) {
   if (error?.code === 'ER_NO_REFERENCED_ROW_2') throw new AppError({ statusCode: 422, code: 'INVALID_REFERENCE', message: 'The selected taxonomy reference is unavailable' });
   throw error;
 }
+const notPending = () => new AppError({ statusCode: 409, code: 'TAXONOMY_PROPOSAL_ALREADY_REVIEWED', message: 'This taxonomy proposal is no longer pending' });
+const notFound = () => new AppError({ statusCode: 404, code: 'RESOURCE_NOT_FOUND', message: 'Taxonomy proposal was not found' });
 
 const PROPOSAL_LIST = Object.freeze({ search: ['proposed_term'], sorts: { createdAt: 'created_at', term: 'proposed_term' }, filters: { kind: 'proposal_kind' }, defaultSort: 'createdAt', defaultOrder: 'asc', tiebreak: 'id' });
 
-export function createTaxonomyService({ repository, auditWriter, aiUc01Gateway = null } = {}) {
+/** The request a stored proposal came from, so that approval checks it against the catalogue as it is now. */
+function requestOf(proposal, decision) {
+  const { proposalKind, change = {} } = proposal;
+  const role = { targetRoleId: proposal.targetRoleId };
+  const skill = { targetSkillId: proposal.targetSkillId };
+  switch (proposalKind) {
+    case 'new_skill': return { proposalKind, proposedTerm: proposal.proposedTerm, code: change.code ?? undefined, category: decision.category || change.category || null };
+    case 'new_role': return { proposalKind, proposedTerm: proposal.proposedTerm, code: change.code ?? undefined, domainTrack: decision.domainTrack ?? change.domainTrack ?? undefined };
+    case 'alias_to_skill': return { proposalKind, proposedTerm: proposal.proposedTerm, ...skill };
+    case 'edit_role': return { proposalKind, ...role, name: change.name, domainTrack: change.domainTrack };
+    case 'edit_skill': return { proposalKind, ...skill, name: change.name, category: change.category };
+    case 'retire_role': return { proposalKind, ...role, replacementId: change.replacementId };
+    case 'retire_skill': return { proposalKind, ...skill, replacementId: change.replacementId };
+    case 'restore_role': return { proposalKind, ...role };
+    case 'restore_skill': return { proposalKind, ...skill };
+    case 'remove_alias': return { proposalKind, aliasId: change.aliasId };
+    case 'add_requirement': return { proposalKind, ...role, ...skill, importanceTier: change.importanceTier, weightPct: change.weightPct };
+    default: return { proposalKind, ...role, ...skill };
+  }
+}
+
+/** Writes one approved change and says which audit event and entry it was. */
+async function applyChange(repository, tx, actorId, proposal, plan, request) {
+  const { change } = plan;
+  const done = (actionCode, targetType, targetRef, targetRoleId = plan.targetRoleId, targetSkillId = plan.targetSkillId) => ({ actionCode, targetType, targetRef: String(targetRef), targetRoleId, targetSkillId });
+  switch (proposal.proposalKind) {
+    case 'new_skill': {
+      const skill = await repository.createSkill(tx, { code: change.code, name: request.proposedTerm, category: change.category });
+      return done('TAXONOMY_SKILL_CREATED', 'canonical_skill', skill.id, null, skill.id);
+    }
+    case 'new_role': {
+      if (!change.domainTrack) throw new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message: 'A V1 IT domain track is required to approve a role proposal' });
+      const role = await repository.createRole(tx, { code: change.code, name: request.proposedTerm, domainTrack: change.domainTrack });
+      return done('TAXONOMY_ROLE_CREATED', 'canonical_role', role.id, role.id, null);
+    }
+    case 'alias_to_skill': {
+      const alias = await repository.addAlias(tx, actorId, { canonicalSkillId: plan.targetSkillId, alias: request.proposedTerm });
+      return done('TAXONOMY_ALIAS_CREATED', 'skill_alias', alias.id);
+    }
+    case 'edit_role':
+      await repository.updateRole(tx, plan.targetRoleId, { name: change.name, domainTrack: change.domainTrack });
+      return done('TAXONOMY_ROLE_UPDATED', 'canonical_role', plan.targetRoleId);
+    case 'edit_skill':
+      await repository.updateSkill(tx, plan.targetSkillId, { name: change.name, category: change.category });
+      return done('TAXONOMY_SKILL_UPDATED', 'canonical_skill', plan.targetSkillId);
+    case 'retire_role':
+    case 'retire_skill': {
+      const kind = proposal.proposalKind === 'retire_role' ? 'role' : 'skill';
+      const id = kind === 'role' ? plan.targetRoleId : plan.targetSkillId;
+      await repository.deprecate(tx, kind, id, change.replacementId);
+      return done(`TAXONOMY_${kind.toUpperCase()}_DEPRECATED`, `canonical_${kind}`, id);
+    }
+    case 'restore_role':
+    case 'restore_skill': {
+      const kind = proposal.proposalKind === 'restore_role' ? 'role' : 'skill';
+      const id = kind === 'role' ? plan.targetRoleId : plan.targetSkillId;
+      await repository.restore(tx, kind, id);
+      return done(`TAXONOMY_${kind.toUpperCase()}_RESTORED`, `canonical_${kind}`, id);
+    }
+    case 'remove_alias':
+      await repository.removeAlias(tx, change.aliasId);
+      return done('TAXONOMY_ALIAS_DELETED', 'skill_alias', change.aliasId);
+    case 'add_requirement':
+      await repository.addRequirement(tx, { canonicalRoleId: plan.targetRoleId, canonicalSkillId: plan.targetSkillId, importanceTier: change.importanceTier, weightPct: change.weightPct });
+      return done('TAXONOMY_REQUIREMENT_CREATED', 'role_skill_requirement', `${plan.targetRoleId}:${plan.targetSkillId}`);
+    default:
+      await repository.removeRequirement(tx, plan.targetRoleId, plan.targetSkillId);
+      return done('TAXONOMY_REQUIREMENT_DELETED', 'role_skill_requirement', `${plan.targetRoleId}:${plan.targetSkillId}`);
+  }
+}
+
+export function createTaxonomyService({ repository, auditWriter, aiUc01Gateway = null, notifier = createNotificationWriter() } = {}) {
   if (!repository || typeof repository.withPlatformAdmin !== 'function' || typeof auditWriter?.record !== 'function') throw new Error('Taxonomy requires repository and transactional AuditWriter');
+  const view = (proposal, actorId) => {
+    const { proposedByUserId, ...rest } = proposal;
+    return Object.freeze({ ...rest, isOwn: proposedByUserId === String(actorId) });
+  };
   return Object.freeze({
     async publicList() { return repository.withRead((tx) => repository.list(tx, false)); },
     async adminList({ authContext, query = {} } = {}) {
       const { includeDeprecated } = parse(taxonomyListQuerySchema, query);
       return repository.withPlatformAdmin(authContext?.userId, (tx) => repository.list(tx, includeDeprecated === 'true'));
     },
-    async createRole({ authContext, payload, requestId } = {}) {
-      const value = parse(roleSchema, payload);
-      try { return await repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => { const result = await repository.createRole(tx, value); await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: 'TAXONOMY_ROLE_CREATED', targetType: 'canonical_role', targetRef: result.id, metadata: { code: result.code, domainTrack: result.domainTrack } }); return result; }); } catch (error) { return mapConflict(error); }
-    },
+    // The two writes below serve the reference-list command only; no web route reaches them.
     async createSkill({ authContext, payload, requestId } = {}) {
       const value = parse(skillSchema, payload);
       try { return await repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => { const result = await repository.createSkill(tx, value); await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: 'TAXONOMY_SKILL_CREATED', targetType: 'canonical_skill', targetRef: result.id, metadata: { code: result.code } }); return result; }); } catch (error) { return mapConflict(error); }
-    },
-    async updateRole({ authContext, id, payload, requestId } = {}) {
-      const checkedId = parse(taxonomyIdSchema, id); const value = parse(roleUpdateSchema, payload);
-      return repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => { const result = await repository.updateRole(tx, checkedId, value); await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: 'TAXONOMY_ROLE_UPDATED', targetType: 'canonical_role', targetRef: checkedId, metadata: { domainTrack: result.domainTrack } }); return result; });
-    },
-    async updateSkill({ authContext, id, payload, requestId } = {}) {
-      const checkedId = parse(taxonomyIdSchema, id); const value = parse(skillUpdateSchema, payload);
-      return repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => { const result = await repository.updateSkill(tx, checkedId, value); await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: 'TAXONOMY_SKILL_UPDATED', targetType: 'canonical_skill', targetRef: checkedId, metadata: { category: result.category } }); return result; });
     },
     async addAlias({ authContext, payload, requestId } = {}) {
       const value = parse(aliasSchema, payload);
       try { return await repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => { const result = await repository.addAlias(tx, actorId, value); await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: 'TAXONOMY_ALIAS_CREATED', targetType: 'skill_alias', targetRef: result.id, metadata: { canonicalSkillId: result.canonicalSkillId } }); return result; }); } catch (error) { return mapConflict(error); }
     },
-    async addRequirement({ authContext, payload, requestId } = {}) {
-      const value = parse(requirementSchema, payload);
-      try { return await repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => { const result = await repository.addRequirement(tx, value); await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: 'TAXONOMY_REQUIREMENT_CREATED', targetType: 'role_skill_requirement', targetRef: `${result.canonicalRoleId}:${result.canonicalSkillId}`, metadata: { importanceTier: result.importanceTier } }); return result; }); } catch (error) { return mapConflict(error); }
-    },
-    async removeAlias({ authContext, aliasId, requestId } = {}) {
-      const id = parse(taxonomyIdSchema, aliasId);
-      return repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => { const result = await repository.removeAlias(tx, id); await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: 'TAXONOMY_ALIAS_DELETED', targetType: 'skill_alias', targetRef: id }); return result; });
-    },
-    async removeRequirement({ authContext, payload, requestId } = {}) {
-      const { canonicalRoleId, canonicalSkillId } = parse(taxonomyRequirementIdsSchema, payload);
-      return repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => { const result = await repository.removeRequirement(tx, canonicalRoleId, canonicalSkillId); await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: 'TAXONOMY_REQUIREMENT_DELETED', targetType: 'role_skill_requirement', targetRef: `${canonicalRoleId}:${canonicalSkillId}` }); return result; });
-    },
     async createProposal({ authContext, payload, requestId } = {}) {
       const value = parse(taxonomyProposalSchema, payload);
-      try { return await repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => { const proposal = await repository.createProposal(tx, actorId, value); await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: 'TAXONOMY_PROPOSAL_CREATED', targetType: 'taxonomy_proposal', targetRef: proposal.id, metadata: { proposalKind: proposal.proposalKind } }); return proposal; }); } catch (error) { return mapConflict(error); }
+      try {
+        return await repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => {
+          const pending = await repository.lockPendingProposals(tx);
+          const plan = planProposal(await repository.list(tx, true), value);
+          // Only what was typed is kept for a new entry; its code and track are settled at approval.
+          const change = ['new_skill', 'new_role'].includes(value.proposalKind)
+            ? { ...plan.change, code: value.code ?? null } : plan.change;
+          const subject = subjectKey({ proposalKind: value.proposalKind, ...plan, change });
+          if (pending.some((item) => subjectKey(item) === subject)) {
+            throw new AppError({ statusCode: 409, code: 'TAXONOMY_PROPOSAL_PENDING', message: 'A pending proposal already covers this' });
+          }
+          const proposal = await repository.insertProposal(tx, actorId, { proposalKind: value.proposalKind, ...plan, change });
+          await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: 'TAXONOMY_PROPOSAL_CREATED', targetType: 'taxonomy_proposal', targetRef: proposal.id, metadata: { proposalKind: proposal.proposalKind } });
+          await notifier.notify(tx, { event: 'TAXONOMY_PROPOSAL_WAITING', to: await repository.platformAdminIds(tx), actorUserId: actorId });
+          return view(proposal, actorId);
+        });
+      } catch (error) { return mapConflict(error); }
     },
-    async pendingProposals({ authContext, query = {} } = {}) {
-      const list = parseListQuery(query, PROPOSAL_LIST);
-      return repository.withPlatformAdmin(authContext?.userId, (tx) => (list ? repository.pendingProposals(tx, list) : repository.pendingProposals(tx)));
+    async listProposals({ authContext, query = {} } = {}) {
+      const { view: wanted, ...rest } = query;
+      const chosen = parse(taxonomyProposalViewSchema, wanted);
+      const list = parseListQuery(rest, PROPOSAL_LIST);
+      return repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => {
+        const items = await repository.listProposals(tx, chosen, list);
+        const shown = items.map((item) => view(item, actorId));
+        if (items.listPagination) Object.defineProperty(shown, 'listPagination', { value: items.listPagination });
+        return shown;
+      });
     },
     async reviewProposal({ authContext, proposalId, payload, requestId } = {}) {
       const id = parse(taxonomyIdSchema, proposalId); const decision = parse(taxonomyProposalReviewSchema, payload);
-      try { return await repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => { const result = await repository.reviewProposal(tx, actorId, id, decision); await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: decision.decision === 'approve' ? 'TAXONOMY_PROPOSAL_APPROVED' : 'TAXONOMY_PROPOSAL_REJECTED', targetType: 'taxonomy_proposal', targetRef: id, metadata: { proposalKind: result.proposalKind, decision: decision.decision } }); return result; }); } catch (error) { return mapConflict(error); }
+      try {
+        return await repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => {
+          const proposal = await repository.findProposal(tx, id, { forUpdate: true });
+          if (!proposal) throw notFound();
+          if (proposal.status !== 'pending_human_review') throw notPending();
+          if (proposal.proposedByUserId === String(actorId)) throw new AppError({ statusCode: 403, code: 'RECUSAL_REQUIRED', message: 'You cannot review or approve a taxonomy proposal that you created' });
+          const approved = decision.decision === 'approve';
+          const status = approved ? 'approved' : 'rejected';
+          let applied = { targetRoleId: proposal.targetRoleId, targetSkillId: proposal.targetSkillId };
+          if (approved) {
+            const request = requestOf(proposal, decision);
+            const plan = planProposal(await repository.list(tx, true), request);
+            applied = await applyChange(repository, tx, actorId, proposal, plan, request);
+          }
+          await repository.closeProposal(tx, id, { status, reviewerId: actorId, reviewNote: decision.reviewNote || null, targetRoleId: applied.targetRoleId, targetSkillId: applied.targetSkillId });
+          await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: approved ? 'TAXONOMY_PROPOSAL_APPROVED' : 'TAXONOMY_PROPOSAL_REJECTED', targetType: 'taxonomy_proposal', targetRef: id, metadata: { proposalKind: proposal.proposalKind, decision: decision.decision } });
+          if (approved) await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: applied.actionCode, targetType: applied.targetType, targetRef: applied.targetRef, metadata: { proposalId: id } });
+          if (proposal.proposedByUserId) await notifier.notify(tx, { event: 'TAXONOMY_PROPOSAL_DECIDED', to: proposal.proposedByUserId, actorUserId: actorId, subjectRef: id, params: { status, term: proposal.proposedTerm } });
+          return { id, proposalKind: proposal.proposalKind, status, targetSkillId: applied.targetSkillId, targetRoleId: applied.targetRoleId };
+        });
+      } catch (error) { return mapConflict(error); }
+    },
+    async withdrawProposal({ authContext, proposalId, requestId } = {}) {
+      const id = parse(taxonomyIdSchema, proposalId);
+      return repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => {
+        const proposal = await repository.findProposal(tx, id, { forUpdate: true });
+        if (!proposal) throw notFound();
+        if (proposal.status !== 'pending_human_review') throw notPending();
+        if (proposal.proposedByUserId !== String(actorId)) throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Only the person who sent a proposal can withdraw it' });
+        await repository.closeProposal(tx, id, { status: 'withdrawn', targetRoleId: proposal.targetRoleId, targetSkillId: proposal.targetSkillId });
+        await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: 'TAXONOMY_PROPOSAL_WITHDRAWN', targetType: 'taxonomy_proposal', targetRef: id, metadata: { proposalKind: proposal.proposalKind } });
+        return { id, status: 'withdrawn' };
+      });
     },
     async suggestTaxonomyProposals({ authContext, requestId, payload, signal } = {}) {
       const value = parse(taxonomyAiSuggestSchema, payload);
@@ -80,12 +191,6 @@ export function createTaxonomyService({ repository, auditWriter, aiUc01Gateway =
         terms: value.terms,
         signal,
       });
-    },
-    async deprecate({ authContext, kind, id, replacementId = null, requestId } = {}) {
-      if (!['role', 'skill'].includes(kind)) throw new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message: 'Taxonomy kind is invalid' });
-      const checkedId = parse(taxonomyIdSchema, id); const replacement = replacementId == null ? null : parse(taxonomyIdSchema, replacementId);
-      if (replacement === checkedId) throw new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message: 'Replacement must be a different canonical term' });
-      return repository.withPlatformAdmin(authContext?.userId, async (tx, actorId) => { const result = await repository.deprecate(tx, kind, checkedId, replacement); await auditWriter.record({ tx, requestId, actorUserId: actorId, actionCode: `TAXONOMY_${kind.toUpperCase()}_DEPRECATED`, targetType: kind === 'role' ? 'canonical_role' : 'canonical_skill', targetRef: checkedId, metadata: { replacementId: replacement } }); return result; });
     },
   });
 }

@@ -9,7 +9,7 @@ import { mustLeavePage } from '../features/workspace-path.js';
 function getStatusMeta(rawStatus) {
   const status = String(rawStatus || '').toLowerCase();
   if (status === 'approved') return { label: t('Đang hoạt động'), cls: 'status-verified_active', dot: '' };
-  if (status === 'suspended') return { label: t('Tạm ngừng'), cls: 'status-rejected', dot: 'is-suspended' };
+  if (status === 'suspended') return { label: t('Đang tạm khóa'), cls: 'status-rejected', dot: 'is-suspended' };
   if (status === 'draft') return { label: t('Nháp'), cls: 'status-cancelled', dot: 'is-draft' };
   return { label: t('Không rõ'), cls: '', dot: 'is-draft' };
 }
@@ -131,6 +131,7 @@ export default function ContextSwitcher() {
                         <span>{displayName}</span>
                       </span>
                       <span className={`status-pill mt-1.5 ${statusMeta.cls}`}>{statusMeta.label}</span>
+                      {!approved && <span className="mt-1 block text-xs text-muted">{t('Chưa vào được cho đến khi Quản trị viên nền tảng mở lại.')}</span>}
                     </span>
                     {isSelected && <Check size={15} aria-hidden="true" className="text-teal-700 shrink-0 mt-0.5" />}
                   </button>

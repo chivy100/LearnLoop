@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { LayoutDashboard } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider.jsx';
+import SessionRecoveryNotice from './SessionRecoveryNotice.jsx';
 import SkipLink from './SkipLink.jsx';
 import BrandLogo from './BrandLogo.jsx';
 import { buttonStyles } from './ui/button.jsx';
@@ -37,7 +38,7 @@ export default function PublicShell() {
                 <LayoutDashboard size={18} aria-hidden="true" className="ll-header-app-icon" />
                 <span className="ll-header-app-label">{t('Không gian làm việc')}</span>
               </Link>
-            ) : (
+            ) : status !== 'recovery' && (
               <Link className={buttonStyles({ variant: 'primary' })} to="/login">
                 {t('Đăng nhập')}
               </Link>
@@ -46,6 +47,7 @@ export default function PublicShell() {
         </div>
       </header>
       <main id="noi-dung" tabIndex={-1} className="ll-container ll-public-main">
+        {status === 'recovery' && <div className="mb-4"><SessionRecoveryNotice /></div>}
         <Outlet />
       </main>
       <div id="ll-onboarding-inline-slot" className="ll-container pb-6 empty:hidden" />

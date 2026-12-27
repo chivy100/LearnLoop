@@ -14,7 +14,7 @@ test('a request without list parameters keeps the existing behaviour', () => {
 
 test('search, filter, sort and paging become bound and allow-listed SQL', () => {
   const list = parseListQuery({ q: "50%_'; DROP", status: 'active', sortBy: 'name', sortOrder: 'asc', limit: '10', offset: '20' }, spec);
-  assert.equal(list.where, 'WHERE (name LIKE ?) AND status = ?');
+  assert.equal(list.where, 'WHERE (CONVERT(name USING utf8mb4) LIKE ?) AND CONVERT(status USING utf8mb4) = ?');
   assert.deepEqual(list.params, ["%50\\%\\_'; DROP%", 'active']);
   assert.equal(list.orderBy, 'ORDER BY name ASC, id ASC');
   assert.deepEqual([list.limit, list.offset], [10, 20]);

@@ -41,8 +41,8 @@ export function isMarketSourceVettingComplete(source) {
 
 export function emptyMarketSourceForm() {
   return {
-    name: '', sourceKind: 'real', publisherOwner: '', referenceUrl: '', evidenceReferenceUrl: '',
-    geographyScope: 'vn_onsite_hybrid', legalBasis: '', tosAndDataRightsNotes: '',
+    name: '', sourceKind: '', publisherOwner: '', referenceUrl: '', evidenceReferenceUrl: '',
+    geographyScope: '', legalBasis: '', tosAndDataRightsNotes: '',
     rubric: MARKET_SOURCE_CRITERIA.map(([criterion]) => ({ criterion, result: '', notes: '' })),
   };
 }
@@ -63,6 +63,9 @@ export function validateMarketSourceForm(value) {
     } catch {
       errors[field] = t('Vui lòng nhập địa chỉ HTTP hoặc HTTPS đầy đủ.');
     }
+  }
+  for (const field of ['sourceKind', 'geographyScope']) {
+    if (!value?.[field]) errors[field] = t('Vui lòng chọn một mục.');
   }
   const notes = String(value?.tosAndDataRightsNotes ?? '').trim();
   if (notes && new TextEncoder().encode(notes).byteLength > 65_535) errors.tosAndDataRightsNotes = t('Ghi chú vượt quá giới hạn độ dài cho phép.');

@@ -4,6 +4,7 @@ import { AppError } from '../../src/shared/errors/app-error.js';
 import { createAuthzTransactionCoordinator } from '../../src/modules/trust-governance/authz-tx.js';
 import { createPlatformModeratorService } from '../../src/modules/trust-governance/platform-moderator.service.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
+import { createFakeNotifier } from '../helpers/fake-notifier.js';
 
 const ACTOR = '11111111-1111-4111-8111-111111111111';
 const TARGET = '22222222-2222-4222-8222-222222222222';
@@ -93,7 +94,8 @@ function makeHarness({ actorRoles = ['platform_admin'], targetStatus = 'active',
     },
   };
   const coordinator = createAuthzTransactionCoordinator({ dbGateway, auditWriter, policyEvaluator: evaluateAuthorization });
-  return { state, service: createPlatformModeratorService({ coordinator, verifyStepUp: async ({ password }) => password === 'correct horse' }) };
+  const notifier = createFakeNotifier();
+  return { state, notifier, service: createPlatformModeratorService({ coordinator, notifier, verifyStepUp: async ({ password }) => password === 'correct horse' }) };
 }
 
 function actorContext(userId = 1) {
@@ -112,10 +114,11 @@ test('never grants directly, and revokes with audit and token-version invalidati
   );
   assert.equal(refused.state.grants.some((grant) => grant.user_id === 2), false);
 
-  const { state, service } = makeHarness({ initialGrants: [{ status: 'active' }] });
+  const { state, service, notifier } = makeHarness({ initialGrants: [{ status: 'active' }] });
   const revoked = await service.revokeModerator({ ...stepUp(), authContext: actorContext(), targetUserPublicId: TARGET, reason: 'Moderation assignment ended', requestId: null });
   assert.equal(revoked.data.status, 'revoked');
   assert.equal(state.users[1].token_version, '8');
+  assert.deepEqual(notifier.events(), [['PLATFORM_ROLE_REVOKED', '2']]);
   assert.equal(state.grants.some((grant) => grant.user_id === 2 && grant.status === 'active'), false);
   assert.equal(state.audit.length, 1);
 });

@@ -2,6 +2,7 @@ import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
 import { verifyTransactionalPasswordStepUp } from '../identity/transactional-password-step-up.js';
 import { createTrustGovernanceRepository } from './trust-governance.repository.js';
+import { createNotificationWriter } from '../notifications/notification.writer.js';
 
 function invalidInput() {
   return new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message: 'Platform Moderator action is invalid' });
@@ -33,6 +34,7 @@ export function createPlatformModeratorService({
   coordinator,
   verifyStepUp = verifyTransactionalPasswordStepUp,
   repository = createTrustGovernanceRepository(),
+  notifier = createNotificationWriter(),
 } = {}) {
   if (!coordinator || typeof coordinator.runAuthorizedTransaction !== 'function') {
     throw new Error('createPlatformModeratorService requires the shared authz transaction coordinator');
@@ -123,6 +125,7 @@ export function createPlatformModeratorService({
           });
         }
         await repository.incrementUserTokenVersion(tx, target.id);
+        await notifier.notify(tx, { event: 'PLATFORM_ROLE_REVOKED', to: target.id, actorUserId: liveContext.user.id, params: { roleCode: normalizedRole } });
         return {
           statusCode: 200,
           data: { userId: target.publicId, roleCode: 'PLATFORM_MODERATOR', status: action === 'grant' ? 'active' : 'revoked' },

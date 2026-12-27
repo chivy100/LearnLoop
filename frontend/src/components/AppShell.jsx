@@ -28,7 +28,6 @@ import SkipLink from './SkipLink.jsx';
 import BrandLogo from './BrandLogo.jsx';
 import ContextSwitcher from './ContextSwitcher.jsx';
 import CanonicalErrorAlert from './CanonicalErrorAlert.jsx';
-import NewRoleNotice from './NewRoleNotice.jsx';
 import RenderErrorBoundary from './RenderErrorBoundary.js';
 import Button from './ui/button.jsx';
 import ThemeSwitcher from './ui/theme-switcher.jsx';
@@ -37,10 +36,12 @@ import { formatUserBadgeName } from './ui/display-hygiene.js';
 import { useModalFocus } from './ui/use-modal-focus.js';
 import { useExitAnimation } from './ui/use-exit-animation.js';
 import { getEducationCapabilities } from '../api/education-model.js';
-import { canUseOrganizationPulses } from '../api/learning-pulse-access.js';
+import { mayOpenOrgPage } from '../auth/page-access.js';
 import { GLOSSARY_VI } from '../i18n/vi.js';
 import { t } from '../i18n/locale.js';
 import { orgIdFromPath } from '../features/workspace-path.js';
+import NotificationsProvider, { useNotifications } from '../features/notifications/NotificationsProvider.jsx';
+import NotificationBell, { MenuCount } from '../features/notifications/NotificationBell.jsx';
 
 const SIDEBAR_COLLAPSE_KEY = 'learnloop.sidebarCollapsed';
 
@@ -53,6 +54,11 @@ function readSidebarCollapsed() {
 }
 
 export default function AppShell() {
+  return <NotificationsProvider><Shell /></NotificationsProvider>;
+}
+
+function Shell() {
+  const { summary } = useNotifications();
   const { user, platformRoles = [], orgContexts = [], activeOrganizationPublicId, setActiveOrganizationPublicId, message, logout } = useAuth();
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -67,10 +73,7 @@ export default function AppShell() {
 
   const activeContext = orgContexts.find((context) => context.organizationPublicId === activeOrganizationPublicId) || null;
   const activeRoles = (activeContext?.roles || []).map((role) => String(role).toLowerCase());
-  const canSubmitFeedback = activeRoles.includes('learner');
-  const canUseOrgPulses = canUseOrganizationPulses(activeRoles);
-  const canHandleCases = activeRoles.some((role) => ['instructor', 'mentor', 'org_admin'].includes(role));
-  const mayReviewEvidence = activeRoles.some((role) => ['instructor', 'mentor'].includes(role));
+  const mayOpen = (page) => mayOpenOrgPage(page, activeRoles);
   const isOrgAdminApproved = orgContexts.some(
     (context) => context.organizationPublicId === activeOrganizationPublicId
       && context.organizationStatus === 'approved'
@@ -80,6 +83,9 @@ export default function AppShell() {
   const isPlatformAdmin = (platformRoles || []).some((role) => String(role).toLowerCase() === 'platform_admin');
   const educationCaps = getEducationCapabilities(activeContext?.roles || []);
   const encodedActiveOrgId = activeOrganizationPublicId ? encodeURIComponent(activeOrganizationPublicId) : null;
+  const waitingHere = summary.casesWaiting.find((item) => item.organizationPublicId === activeOrganizationPublicId)?.total ?? 0;
+  const feedbackCount = <MenuCount count={summary.feedbackUpdates} label={t('{count} cập nhật mới', { count: summary.feedbackUpdates })} />;
+  const casesCount = <MenuCount count={waitingHere} label={t('{count} đang chờ bạn', { count: waitingHere })} />;
   const userLabel = formatUserBadgeName(user?.displayName);
 
   useEffect(() => {
@@ -182,13 +188,14 @@ export default function AppShell() {
                 <Sprout size={16} aria-hidden="true" />
                 <span>{t('Hồ sơ & kỹ năng')}</span>
               </NavLink>
-              <NavLink className="sidebar-link" to="/growth/pulses" title={t('Check-in cá nhân')} data-tour-anchor="growth.pulses">
+              <NavLink className="sidebar-link" to="/growth/pulses" title={t('Check-in học tập')} data-tour-anchor="growth.pulses">
                 <HeartPulse size={16} aria-hidden="true" />
-                <span>{t('Check-in cá nhân')}</span>
+                <span>{t('Check-in học tập')}</span>
               </NavLink>
               <NavLink className="sidebar-link" to="/me/feedback-cases" title={t('Phản hồi của tôi')} data-tour-anchor="support.my_cases">
                 <Inbox size={16} aria-hidden="true" />
                 <span>{t('Phản hồi của tôi')}</span>
+                {feedbackCount}
               </NavLink>
             </div>
 
@@ -215,25 +222,20 @@ export default function AppShell() {
             {encodedActiveOrgId && (
               <div className="sidebar-group">
                 <p className="sidebar-group-title">{t('Tổ chức hiện tại')}</p>
-                {canUseOrgPulses && (
-                  <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/pulses`} title={t('Check-in tổ chức')}>
-                    <HeartPulse size={16} aria-hidden="true" />
-                    <span>{t('Check-in tổ chức')}</span>
-                  </NavLink>
-                )}
-                {canSubmitFeedback && (
+                {mayOpen('feedback') && (
                   <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/feedback`} title={t('Gửi phản hồi an toàn')}>
                     <MessageSquareText size={16} aria-hidden="true" />
                     <span>{t('Gửi phản hồi an toàn')}</span>
                   </NavLink>
                 )}
-                {canHandleCases && (
+                {mayOpen('cases') && (
                   <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/cases`} title={t('Hàng đợi hỗ trợ')} data-tour-anchor="support.case_queue">
                     <Inbox size={16} aria-hidden="true" />
                     <span>{t('Hàng đợi hỗ trợ')}</span>
+                    {casesCount}
                   </NavLink>
                 )}
-                {mayReviewEvidence && (
+                {mayOpen('evidence') && (
                   <>
                     <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/reviews/evidence`} title={t('Duyệt minh chứng')} data-tour-anchor="organization.evidence_review">
                       <ClipboardCheck size={16} aria-hidden="true" />
@@ -245,7 +247,7 @@ export default function AppShell() {
                     </NavLink>
                   </>
                 )}
-                {educationCaps.canViewAnalytics && (
+                {mayOpen('analytics') && (
                   <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/analytics`} title={t('Phân tích giáo dục')} data-tour-anchor="education.analytics">
                     <BarChart3 size={16} aria-hidden="true" />
                     <span>{t('Phân tích giáo dục')}</span>
@@ -257,8 +259,8 @@ export default function AppShell() {
                     <span>{t('Đề xuất cải tiến')}</span>
                   </NavLink>
                 )}
-                {!educationCaps.canViewProposals && educationCaps.canViewYswd && (
-                  <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/proposals`} title={GLOSSARY_VI.yswd} data-tour-anchor="education.yswd">
+                {educationCaps.canViewYswd && (
+                  <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/you-said-we-did`} title={GLOSSARY_VI.yswd} data-tour-anchor="education.yswd">
                     <ClipboardList size={16} aria-hidden="true" />
                     <span>{GLOSSARY_VI.yswd}</span>
                   </NavLink>
@@ -374,8 +376,8 @@ export default function AppShell() {
                 <div className="sidebar-group">
                   <p className="sidebar-group-title">{t('Phát triển cá nhân')}</p>
                   <NavLink className="sidebar-link" to="/growth/profile"><Sprout size={16} aria-hidden="true" /><span>{t('Hồ sơ & kỹ năng')}</span></NavLink>
-                  <NavLink className="sidebar-link" to="/growth/pulses"><HeartPulse size={16} aria-hidden="true" /><span>{t('Check-in cá nhân')}</span></NavLink>
-                  <NavLink className="sidebar-link" to="/me/feedback-cases"><Inbox size={16} aria-hidden="true" /><span>{t('Phản hồi của tôi')}</span></NavLink>
+                  <NavLink className="sidebar-link" to="/growth/pulses"><HeartPulse size={16} aria-hidden="true" /><span>{t('Check-in học tập')}</span></NavLink>
+                  <NavLink className="sidebar-link" to="/me/feedback-cases"><Inbox size={16} aria-hidden="true" /><span>{t('Phản hồi của tôi')}</span>{feedbackCount}</NavLink>
                 </div>
                 <div className="sidebar-group">
                   <p className="sidebar-group-title">{t('Thị trường IT')}</p>
@@ -387,18 +389,17 @@ export default function AppShell() {
                 {encodedActiveOrgId && (
                   <div className="sidebar-group">
                     <p className="sidebar-group-title">{t('Tổ chức hiện tại')}</p>
-                    {canUseOrgPulses && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/pulses`}><HeartPulse size={16} aria-hidden="true" /><span>{t('Check-in tổ chức')}</span></NavLink>}
-                    {canSubmitFeedback && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/feedback`}><MessageSquareText size={16} aria-hidden="true" /><span>{t('Gửi phản hồi an toàn')}</span></NavLink>}
-                    {canHandleCases && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/cases`}><Inbox size={16} aria-hidden="true" /><span>{t('Hàng đợi hỗ trợ')}</span></NavLink>}
-                    {mayReviewEvidence && (
+                    {mayOpen('feedback') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/feedback`}><MessageSquareText size={16} aria-hidden="true" /><span>{t('Gửi phản hồi an toàn')}</span></NavLink>}
+                    {mayOpen('cases') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/cases`}><Inbox size={16} aria-hidden="true" /><span>{t('Hàng đợi hỗ trợ')}</span>{casesCount}</NavLink>}
+                    {mayOpen('evidence') && (
                       <>
                         <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/reviews/evidence`}><ClipboardCheck size={16} aria-hidden="true" /><span>{t('Duyệt minh chứng')}</span></NavLink>
                         <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/shared-journals`}><Inbox size={16} aria-hidden="true" /><span>{t('Nhật ký được chia sẻ')}</span></NavLink>
                       </>
                     )}
-                    {educationCaps.canViewAnalytics && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/analytics`}><BarChart3 size={16} aria-hidden="true" /><span>{t('Phân tích giáo dục')}</span></NavLink>}
+                    {mayOpen('analytics') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/analytics`}><BarChart3 size={16} aria-hidden="true" /><span>{t('Phân tích giáo dục')}</span></NavLink>}
                     {educationCaps.canViewProposals && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/proposals`}><ClipboardList size={16} aria-hidden="true" /><span>{t('Đề xuất cải tiến')}</span></NavLink>}
-                    {!educationCaps.canViewProposals && educationCaps.canViewYswd && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/proposals`}><ClipboardList size={16} aria-hidden="true" /><span>{GLOSSARY_VI.yswd}</span></NavLink>}
+                    {educationCaps.canViewYswd && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/you-said-we-did`}><ClipboardList size={16} aria-hidden="true" /><span>{GLOSSARY_VI.yswd}</span></NavLink>}
                     {isOrgAdminApproved && (
                       <>
                         <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/admin/members`}><UsersRound size={16} aria-hidden="true" /><span>{t('Thành viên tổ chức')}</span></NavLink>
@@ -462,12 +463,13 @@ export default function AppShell() {
           </div>
 
           <div className="app-topbar-context" data-tour-anchor="app.context_switcher">
-            <RenderErrorBoundary region={t('bộ chuyển ngữ cảnh tổ chức')}>
+            <RenderErrorBoundary region={t('ô chọn không gian làm việc')}>
               <ContextSwitcher />
             </RenderErrorBoundary>
           </div>
 
           <div className="app-topbar-right">
+            <NotificationBell />
             <Link
               to="/help"
               className="topbar-help-link"
@@ -503,9 +505,8 @@ export default function AppShell() {
         <main id="noi-dung" tabIndex={-1} className="app-content">
           {message && <p className="notice mb-4" role="status">{message}</p>}
           <CanonicalErrorAlert error={error} />
-          <NewRoleNotice />
           <div id="ll-onboarding-hint-slot" className="mb-4 empty:hidden" />
-          <RenderErrorBoundary region={t('nội dung không gian làm việc')}>
+          <RenderErrorBoundary region={t('nội dung không gian làm việc')} resetKey={location.pathname}>
             <Outlet />
           </RenderErrorBoundary>
         </main>

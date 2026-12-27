@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import axios from 'axios';
-import { createApiClient } from '../src/api/client-core.js';
+import { createApiClient, oneTabAtATime, refreshInTurn } from '../src/api/client-core.js';
 
 function getHeader(config, name) {
   return config.headers?.get?.(name) ?? config.headers?.[name] ?? config.headers?.[name.toLowerCase()];
@@ -364,4 +364,60 @@ test('FormData uploads transmit multipart/form-data with a boundary over HTTP wi
   assert.match(String(receivedHeaders['content-type']), /^multipart\/form-data;\s*boundary=/i);
   assert.equal(receivedHeaders['idempotency-key'], 'key-1');
   assert.equal(receivedHeaders.authorization, 'Bearer old-access-token');
+});
+
+function tabLocks() {
+  let last = Promise.resolve();
+  return {
+    request(name, { signal }, run) {
+      const turn = last.then(() => { signal.throwIfAborted(); return run(); });
+      last = turn.catch(() => {});
+      return Promise.race([turn, new Promise((_, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); })]);
+    },
+  };
+}
+
+test('tabs opened together refresh the session one after another', async () => {
+  const locks = tabLocks();
+  let active = 0;
+  let most = 0;
+  const refresh = async () => {
+    active += 1;
+    most = Math.max(most, active);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    active -= 1;
+    return 'token';
+  };
+  assert.deepEqual(await Promise.all([1, 2, 3, 4, 5].map(() => oneTabAtATime(refresh, { locks }))), Array(5).fill('token'));
+  assert.equal(most, 1);
+});
+
+test('a stuck tab, a refused refresh, and a browser without locks never block signing in again', async () => {
+  const locks = tabLocks();
+  let release;
+  const stuck = oneTabAtATime(() => new Promise((resolve) => { release = resolve; }), { locks });
+  assert.equal(await oneTabAtATime(async () => 'own turn', { locks, waitMs: 20 }), 'own turn');
+  release('late');
+  assert.equal(await stuck, 'late');
+  let calls = 0;
+  await assert.rejects(oneTabAtATime(async () => { calls += 1; throw new Error('refused'); }, { locks: tabLocks() }), /refused/u);
+  assert.equal(calls, 1);
+  assert.equal(await oneTabAtATime(async () => 'direct', { locks: undefined }), 'direct');
+});
+
+test('every refresh of the session goes through the shared queue and repeats only for another tab', async () => {
+  const refused = (status, code) => Object.assign(new Error(code), { response: { status, headers: { 'retry-after': '0.01' }, data: { error: { code } } } });
+  let calls = 0;
+  assert.equal(await refreshInTurn(async () => { calls += 1; if (calls === 1) throw refused(409, 'CONCURRENT_REFRESH_RETRY'); return 'ok'; }, { locks: tabLocks() }), 'ok');
+  assert.equal(calls, 2);
+  calls = 0;
+  await assert.rejects(refreshInTurn(async () => { calls += 1; throw refused(401, 'SESSION_REVOKED'); }, { locks: tabLocks() }), /SESSION_REVOKED/u);
+  assert.equal(calls, 1);
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const src = new URL('../src/', import.meta.url);
+  for (const name of readdirSync(src, { recursive: true }).filter((file) => /\.jsx?$/u.test(file) && !file.endsWith('mock-adapter.js'))) {
+    for (const line of readFileSync(new URL(name.replaceAll('\\', '/'), src), 'utf8').split('\n')) {
+      if (/post\('\/auth\/refresh'/u.test(line)) assert.match(line, /refreshInTurn\(/u, name);
+    }
+  }
 });

@@ -54,6 +54,11 @@ function createFakeProposalsDb({ failAudit = false } = {}) {
       const tx = {
         async execute(sql, params = []) {
           executedQueries.push({ sql, params });
+          if (/user_notifications/i.test(sql)) return [/^\s*SELECT/i.test(sql) ? [] : { affectedRows: 1 }];
+          if (/SELECT om\.user_id FROM org_memberships om/i.test(sql)) return [[{ user_id: 1 }, { user_id: 7 }]];
+          if (/FROM proposal_updates pu JOIN users/i.test(sql)) return [updates.filter((u) => params.map(String).includes(String(u.improvement_proposal_id)))];
+          if (/SELECT id, display_name FROM users WHERE id IN/i.test(sql)) return [users.filter((u) => params.map(String).includes(String(u.id)))];
+          if (/FROM aggregate_snapshots[\s\S]*id IN/i.test(sql)) return [snapshots.filter((s) => params.slice(1).map(String).includes(String(s.id)))];
           if (/FROM organizations WHERE id = \?/i.test(sql)) {
             return [orgs.filter((o) => String(o.id) === String(params[0]))];
           }
@@ -85,7 +90,7 @@ function createFakeProposalsDb({ failAudit = false } = {}) {
               instructorAssignments.filter(
                 (a) => String(a.organization_id) === String(orgId)
                   && String(a.user_id) === String(userId)
-                  && cohortIds.map(String).includes(String(a.cohort_id)),
+                  && (cohortIds.length === 0 || cohortIds.map(String).includes(String(a.cohort_id))),
               ),
             ];
           }
@@ -241,14 +246,25 @@ test('full happy-path 8-state lifecycle including deferred/rejected branches and
   assert.equal(cur.status, 'approved');
 
   // approved -> in_progress -> implemented (requires implementationNote) -> outcome_reviewed (requires outcomeSummary)
-  cur = await service.transition({ authContext: admin, organizationId: 10, proposalId: created.id, payload: { status: 'in_progress' } });
+  // Only the person in charge carries the work out.
+  const owner = { userId: 2, tokenVersion: '1' };
+  await assert.rejects(
+    () => service.transition({ authContext: admin, organizationId: 10, proposalId: created.id, payload: { status: 'in_progress' } }),
+    (err) => err.statusCode === 403 && err.code === 'PROPOSAL_OWNER_ONLY',
+  );
+  cur = await service.transition({ authContext: owner, organizationId: 10, proposalId: created.id, payload: { status: 'in_progress' } });
   assert.equal(cur.status, 'in_progress');
   await assert.rejects(
-    () => service.transition({ authContext: admin, organizationId: 10, proposalId: created.id, payload: { status: 'implemented' } }),
+    () => service.addProgress({ authContext: admin, organizationId: 10, proposalId: created.id, payload: { noteText: 'Not mine' } }),
+    (err) => err.statusCode === 403 && err.code === 'PROPOSAL_OWNER_ONLY',
+  );
+  await service.addProgress({ authContext: owner, organizationId: 10, proposalId: created.id, payload: { noteText: 'Two of three labs written.' } });
+  await assert.rejects(
+    () => service.transition({ authContext: owner, organizationId: 10, proposalId: created.id, payload: { status: 'implemented' } }),
     (err) => err.statusCode === 422 && err.code === 'VALIDATION_ERROR',
   );
   cur = await service.transition({
-    authContext: admin,
+    authContext: owner,
     organizationId: 10,
     proposalId: created.id,
     payload: { status: 'implemented', implementationNote: 'Published guided lab notes.' },
@@ -257,6 +273,10 @@ test('full happy-path 8-state lifecycle including deferred/rejected branches and
   await assert.rejects(
     () => service.transition({ authContext: admin, organizationId: 10, proposalId: created.id, payload: { status: 'outcome_reviewed' } }),
     (err) => err.statusCode === 422 && err.code === 'VALIDATION_ERROR',
+  );
+  await assert.rejects(
+    () => service.transition({ authContext: owner, organizationId: 10, proposalId: created.id, payload: { status: 'outcome_reviewed', outcomeSummary: 'Mine' } }),
+    (err) => err.statusCode === 403 && err.code === 'RECUSAL_REQUIRED',
   );
   cur = await service.transition({
     authContext: admin,

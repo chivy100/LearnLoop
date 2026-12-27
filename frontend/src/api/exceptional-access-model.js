@@ -1,23 +1,5 @@
 import { t } from '../i18n/locale.js';
 
-export const AUDIENCE_SCOPES = Object.freeze([
-  'public_in_group',
-  'private_to_recipient',
-  'anonymous_mode',
-]);
-
-export const AUDIENCE_RANK = Object.freeze({
-  public_in_group: 0,
-  private_to_recipient: 1,
-  anonymous_mode: 2,
-});
-
-export const AUDIENCE_LABELS = Object.freeze({
-  public_in_group: t('Công khai trong nhóm'),
-  private_to_recipient: t('Riêng tư tới người nhận'),
-  anonymous_mode: t('Chế độ ẩn danh'),
-});
-
 export const MIN_REASON_LENGTH = 20;
 export const MAX_REASON_LENGTH = 500;
 export const MAX_APPROVAL_REF_LENGTH = 128;
@@ -31,23 +13,6 @@ export function isValidCaseRef(value) {
 
 export function normalizeCaseRef(value) {
   return typeof value === 'string' ? value.trim().toLowerCase() : '';
-}
-
-export function isValidAudienceScope(value) {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(AUDIENCE_RANK, value);
-}
-
-export function isAudienceNarrowing(currentAudience, targetAudience) {
-  if (!isValidAudienceScope(currentAudience) || !isValidAudienceScope(targetAudience)) return false;
-  return AUDIENCE_RANK[targetAudience] > AUDIENCE_RANK[currentAudience];
-}
-
-export function getAllowedNarrowingTargets(currentAudience = null) {
-  if (!isValidAudienceScope(currentAudience)) {
-    return [...AUDIENCE_SCOPES];
-  }
-  const currentRank = AUDIENCE_RANK[currentAudience];
-  return AUDIENCE_SCOPES.filter((scope) => AUDIENCE_RANK[scope] > currentRank);
 }
 
 function validateReason(rawReason) {
@@ -70,7 +35,7 @@ export function validateExceptionalAccessForm({ caseRef, approvalRef, reason, cu
   const errors = {};
   const normalizedRef = normalizeCaseRef(caseRef);
   if (!CASE_REF_UUID_PATTERN.test(normalizedRef)) {
-    errors.caseRef = t('Vui lòng nhập mã trường hợp hỗ trợ (UUID) hợp lệ.');
+    errors.caseRef = t('Mã hồ sơ chưa đúng. Hãy chép nguyên mã từ trang hồ sơ hỗ trợ.');
   }
 
   const trimmedApprovalRef = typeof approvalRef === 'string' ? approvalRef.trim() : '';
@@ -105,60 +70,12 @@ export function validateExceptionalAccessForm({ caseRef, approvalRef, reason, cu
   };
 }
 
-export function validateAudienceNarrowingForm({
-  caseRef,
-  targetAudience,
-  reason,
-  currentPassword,
-  currentAudience = null,
-} = {}) {
-  const errors = {};
-  const normalizedRef = normalizeCaseRef(caseRef);
-  if (!CASE_REF_UUID_PATTERN.test(normalizedRef)) {
-    errors.caseRef = t('Vui lòng nhập mã trường hợp hỗ trợ (UUID) hợp lệ.');
-  }
-
-  if (!isValidAudienceScope(targetAudience)) {
-    errors.targetAudience = t('Vui lòng chọn phạm vi hiển thị đích hợp lệ.');
-  } else if (currentAudience !== null && isValidAudienceScope(currentAudience)) {
-    if (AUDIENCE_RANK[targetAudience] < AUDIENCE_RANK[currentAudience]) {
-      errors.targetAudience = t('Không thể mở rộng phạm vi hiển thị.');
-    } else if (AUDIENCE_RANK[targetAudience] === AUDIENCE_RANK[currentAudience]) {
-      errors.targetAudience = t('Vui lòng chọn phạm vi hẹp hơn thiết lập hiện tại.');
-    }
-  }
-
-  const reasonError = validateReason(reason);
-  if (reasonError) errors.reason = reasonError;
-
-  const passwordError = validatePassword(currentPassword);
-  if (passwordError) errors.currentPassword = passwordError;
-
-  const valid = Object.keys(errors).length === 0;
-  return {
-    valid,
-    errors,
-    payload: valid
-      ? {
-          caseRef: normalizedRef,
-          body: {
-            targetAudience,
-            reason: reason.trim(),
-            currentPassword,
-          },
-        }
-      : null,
-  };
-}
-
 const ERROR_COPY = Object.freeze({
-  APPROVAL_STORE_NOT_CONFIGURED: t('Chưa thể truy xuất danh tính ngoại lệ vì chưa cấu hình kho xác minh phê duyệt (503).'),
+  APPROVAL_STORE_NOT_CONFIGURED: t('Chưa truy xuất được danh tính vì hệ thống chưa bật nơi kiểm tra mã phê duyệt. Hãy báo người vận hành máy chủ.'),
   APPROVAL_REF_ALREADY_USED: t('Mã phê duyệt này đã được sử dụng và không thể dùng lại.'),
   APPROVAL_REF_CONTEXT_MISMATCH: t('Mã phê duyệt này không khớp với trường hợp hoặc người thực hiện.'),
   APPROVAL_REF_INVALID_OR_EXPIRED: t('Mã phê duyệt này không hợp lệ hoặc đã hết hạn.'),
-  AUDIENCE_WIDENING_FORBIDDEN: t('Không thể mở rộng phạm vi hiển thị. Chỉ được thu hẹp.'),
-  AUDIENCE_NARROWING_REQUIRES_RECIPIENT: t('Không thể thu hẹp trường hợp này vì chưa có người nhận đích.'),
-  INVALID_STATE_TRANSITION: t('Trường hợp này đã dùng phạm vi hiển thị được chọn.'),
+  INVALID_STATE_TRANSITION: t('Đề nghị này đã được trả lời. Hãy tải lại trang.'),
   STEP_UP_REQUIRED: t('Xác nhận mật khẩu không thành công. Vui lòng nhập lại mật khẩu hiện tại.'),
   FORBIDDEN: t('Chỉ Quản trị viên nền tảng đang hoạt động mới được thực hiện thao tác hỗ trợ ngoại lệ.'),
   RESOURCE_NOT_FOUND: t('Không tìm thấy trường hợp hỗ trợ.'),

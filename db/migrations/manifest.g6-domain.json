@@ -356,6 +356,72 @@
       "reason": "Enforces source-scoped normalized URL uniqueness for CSV job posting imports."
     },
     {
+      "id": "025_user_notifications",
+      "kind": "migration",
+      "file": "025_user_notifications.sql",
+      "status": "ACTIVE",
+      "sha256": "263e25072be138c99e22e9bb257e3664ee889616cea2f69e01dad51da242c363",
+      "dependsOn": [
+        "024_job_postings_url_unique"
+      ],
+      "reason": "Adds in-app notifications and the read mark of a feedback sender."
+    },
+    {
+      "id": "026_account_closure_requests",
+      "kind": "migration",
+      "file": "026_account_closure_requests.sql",
+      "status": "ACTIVE",
+      "sha256": "e2607c93a4b726a7b1f3c4b7fd08759fb1f9ff6777e7c4467066dc40bae3ed36",
+      "dependsOn": [
+        "025_user_notifications"
+      ],
+      "reason": "Adds requests to close an account, an optional outside number for incidents, and the password changed email."
+    },
+    {
+      "id": "027_group_ownership_and_content_edits",
+      "kind": "migration",
+      "file": "027_group_ownership_and_content_edits.sql",
+      "status": "ACTIVE",
+      "sha256": "6d22ccd703681a8884a2fcb0adbedb391d41573fc9dee0515c0e5219549e9d3a",
+      "dependsOn": [
+        "026_account_closure_requests"
+      ],
+      "reason": "Adds offers to take over a study group, blocked members, and the edited mark of posts and comments."
+    },
+    {
+      "id": "028_taxonomy_change_proposals",
+      "kind": "migration",
+      "file": "028_taxonomy_change_proposals.sql",
+      "status": "ACTIVE",
+      "sha256": "a571c4a9cd11f4d7761f8d281e80659b22b7ca0fa361eec1bfa468e4fc52ed87",
+      "dependsOn": [
+        "027_group_ownership_and_content_edits"
+      ],
+      "reason": "Makes every catalogue change a proposal and keeps accented alternative names apart."
+    },
+    {
+      "id": "029_support_followup_and_identity_requests",
+      "kind": "migration",
+      "file": "029_support_followup_and_identity_requests.sql",
+      "status": "ACTIVE",
+      "sha256": "87f7716784144339be6c88af26b8fbbe82cf4c2052101beeb15c4901bbec1c0f",
+      "dependsOn": [
+        "028_taxonomy_change_proposals"
+      ],
+      "reason": "Separates staff notes from messages to the sender and adds in-app identity access requests."
+    },
+    {
+      "id": "030_verified_level_and_archive",
+      "kind": "migration",
+      "file": "030_verified_level_and_archive.sql",
+      "status": "ACTIVE",
+      "sha256": "5c8c9273be05cac1a53f47a5fde730b1f15f50548cf59332333d12c038f8f76c",
+      "dependsOn": [
+        "029_support_followup_and_identity_requests"
+      ],
+      "reason": "Keeps the verified level apart from the declared level and lets skills be archived."
+    },
+    {
       "id": "batch-007-scheduled-p3-snapshots",
       "kind": "scope",
       "file": null,

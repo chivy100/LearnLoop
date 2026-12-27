@@ -73,10 +73,10 @@ export async function runAuthTransaction(
   }
 }
 
-/** A role counts as new for this long, or until the person says they have seen it. */
-const NEW_ROLE_NOTICE_DAYS = 30;
-const ROLES_SEEN_KEY = 'roles_seen';
-
+/**
+ * A suspended organization stays in the list with its status, so that its members see what happened to it.
+ * Nothing in it opens: every organization request checks the live status again.
+ */
 async function loadActiveContextsWithExecutor(exec, userId) {
   const [roleRows] = await exec.execute(
     "SELECT role_code FROM platform_role_grants WHERE user_id = ? AND status = 'active' ORDER BY role_code ASC",
@@ -92,16 +92,15 @@ async function loadActiveContextsWithExecutor(exec, userId) {
             o.status AS organization_status,
             CAST(om.permission_version AS CHAR) AS permission_version,
             mr.role_code AS role_code,
-            mr.updated_at AS role_granted_at,
-            (mr.updated_at > UTC_TIMESTAMP(3) - INTERVAL ${NEW_ROLE_NOTICE_DAYS} DAY
-              AND (seen.dismissed_at IS NULL OR mr.updated_at > seen.dismissed_at)) AS role_is_new
+            (SELECT GROUP_CONCAT(sg.share_code ORDER BY sg.share_code)
+               FROM org_share_grants sg
+              WHERE sg.org_membership_id = om.id AND sg.status = 'active') AS shared_items
      FROM org_memberships om
      INNER JOIN organizations o ON o.id = om.organization_id
      LEFT JOIN membership_roles mr ON mr.org_membership_id = om.id AND mr.status = 'active'
-     LEFT JOIN user_contextual_dismissals seen ON seen.user_id = om.user_id AND seen.context_key = ?
-     WHERE om.user_id = ? AND om.status = 'active' AND o.status = 'approved'
+     WHERE om.user_id = ? AND om.status = 'active' AND o.status IN ('approved', 'suspended')
      ORDER BY o.id ASC, mr.role_code ASC`,
-    [ROLES_SEEN_KEY, userId],
+    [userId],
   );
 
   const orgMap = new Map();
@@ -115,18 +114,13 @@ async function loadActiveContextsWithExecutor(exec, userId) {
         organizationStatus: row.organization_status,
         permissionVersion: normalizeTokenVersionDecimal(row.permission_version ?? '1'),
         roles: [],
-        newRoles: [],
-        newRolesGrantedAt: null,
       };
       orgMap.set(row.organization_public_id, entry);
     }
     if (row.role_code) {
       entry.roles.push(row.role_code);
-      if (Number(row.role_is_new) === 1) {
-        const grantedAt = new Date(row.role_granted_at).toISOString();
-        entry.newRoles.push(row.role_code);
-        if (!entry.newRolesGrantedAt || grantedAt > entry.newRolesGrantedAt) entry.newRolesGrantedAt = grantedAt;
-      }
+      // What the organization shares with this employer, so that the app only offers pages that will open.
+      if (row.role_code === 'employer') entry.sharedItems = row.shared_items ? String(row.shared_items).split(',') : [];
     }
   }
 
@@ -1481,6 +1475,89 @@ export function createAuthRepository({ dbGateway, auditWriter, logger = null }) 
     });
   }
 
+  async function findPasswordContext(userId) {
+    return dbGateway.withConnection(async (conn) => {
+      const [rows] = await conn.execute(
+        `SELECT u.public_id, u.email_normalized, u.display_name, u.status, c.password_hash
+         FROM users u INNER JOIN credentials c ON c.user_id = u.id WHERE u.id = ? LIMIT 1`,
+        [userId],
+      );
+      const row = rows[0];
+      return row
+        ? { publicId: row.public_id, emailNormalized: row.email_normalized, displayName: row.display_name, status: row.status, passwordHash: row.password_hash }
+        : null;
+    });
+  }
+
+  async function recordPasswordChangeRefused({ userId, userPublicId, requestId = null }) {
+    return runAuthTransaction({ dbGateway, logger }, async (tx) => {
+      await auditWriter.record({
+        tx, requestId, actorUserId: userId, actionCode: 'AUTH_PASSWORD_CHANGED', targetType: 'user', targetRef: userPublicId, outcome: 'denied',
+      });
+      return { result: { recorded: true } };
+    });
+  }
+
+  /**
+   * Replaces the password of a signed-in person. Every session ends, and the device they are on gets a new
+   * one in the same transaction, so nobody else stays signed in with the old password.
+   */
+  async function changePassword({
+    userId, expectedTokenVersion, verifiedPasswordHash, newPasswordHash,
+    tokenFamilyId, refreshTokenHash, idleExpiresAt, absoluteExpiresAt, userAgentSummary, ipPrefix,
+    requestId, now, afterChange = null,
+  }) {
+    const nowSql = toMysqlTimestampOrNull(now);
+    const stale = () => ({ domainError: new AppError({ statusCode: 401, code: 'TOKEN_VERSION_STALE', message: 'Access token version is stale' }) });
+    return runAuthTransaction({ dbGateway, logger }, async (tx) => {
+      const [userRows] = await tx.execute(
+        'SELECT id, public_id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? LIMIT 1 FOR UPDATE',
+        [userId],
+      );
+      const user = userRows[0];
+      if (!user || user.status !== 'active') {
+        return { domainError: new AppError({ statusCode: 401, code: 'SESSION_REVOKED', message: 'User account is not active' }) };
+      }
+      const liveVersion = normalizeTokenVersionDecimal(user.token_version);
+      if (liveVersion !== normalizeTokenVersionDecimal(expectedTokenVersion)) return stale();
+      await tx.execute(
+        `UPDATE user_security_tokens SET revoked_at = ?, updated_at = ?
+         WHERE user_id = ? AND token_purpose = 'password_reset' AND consumed_at IS NULL AND revoked_at IS NULL`,
+        [nowSql, nowSql, user.id],
+      );
+      const [credentialRows] = await tx.execute('SELECT password_hash FROM credentials WHERE user_id = ? LIMIT 1 FOR UPDATE', [user.id]);
+      // The password that was checked must still be the one stored.
+      if (credentialRows[0]?.password_hash !== verifiedPasswordHash) return stale();
+      await tx.execute(
+        "UPDATE credentials SET password_hash = ?, hash_algorithm = 'argon2id', password_updated_at = ?, updated_at = ? WHERE user_id = ?",
+        [newPasswordHash, nowSql, nowSql, user.id],
+      );
+      await tx.execute('UPDATE users SET token_version = token_version + 1, updated_at = ? WHERE id = ?', [nowSql, user.id]);
+      await tx.execute("SELECT id FROM auth_sessions WHERE user_id = ? AND status = 'active' ORDER BY id ASC FOR UPDATE", [user.id]);
+      const [ended] = await tx.execute(
+        `UPDATE auth_sessions SET status = 'revoked', revoked_at = ?, revoke_reason = 'PASSWORD_CHANGED', updated_at = ?
+         WHERE user_id = ? AND status = 'active'`,
+        [nowSql, nowSql, user.id],
+      );
+      const tokenVersion = String(BigInt(liveVersion) + 1n);
+      await tx.execute(
+        `INSERT INTO auth_sessions
+           (user_id, token_family_id, refresh_token_hash, token_version_snapshot, status,
+            replaced_by_session_id, rotated_at, grace_hit_count, user_agent_summary, ip_prefix,
+            idle_expires_at, absolute_expires_at, revoked_at, revoke_reason, created_at)
+         VALUES (?, ?, ?, ?, 'active', NULL, NULL, 0, ?, ?, ?, ?, NULL, NULL, ?)`,
+        [user.id, tokenFamilyId, refreshTokenHash, tokenVersion, userAgentSummary || null, ipPrefix || null,
+          toMysqlTimestampOrNull(idleExpiresAt), toMysqlTimestampOrNull(absoluteExpiresAt), nowSql],
+      );
+      if (afterChange) await afterChange(tx, { userId: user.id });
+      await auditWriter.record({
+        tx, requestId, actorUserId: user.id, actionCode: 'AUTH_PASSWORD_CHANGED', targetType: 'user', targetRef: user.public_id,
+        outcome: 'success', metadata: { endedSessions: ended.affectedRows ?? 0 },
+      });
+      return { result: { userPublicId: user.public_id, tokenVersion } };
+    });
+  }
+
   async function getLiveUserContextsByPublicId(userPublicId) {
     return dbGateway.withConnection(async (conn) => {
       const [userRows] = await conn.execute(
@@ -1510,21 +1587,6 @@ export function createAuthRepository({ dbGateway, auditWriter, logger = null }) 
         platformRoles,
         orgContexts,
       };
-    });
-  }
-
-  /** Never moves the mark back, nor past now, so a role granted later is still announced. */
-  async function markRolesSeen({ userId, seenUntil }) {
-    const until = toMysqlTimestampOrNull(seenUntil);
-    return runAuthTransaction({ dbGateway, logger }, async (tx) => {
-      await tx.execute(
-        `INSERT INTO user_contextual_dismissals (user_id, context_key, dismissed_at, created_at, updated_at)
-         VALUES (?, ?, LEAST(CAST(? AS DATETIME(3)), UTC_TIMESTAMP(3)), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
-         ON DUPLICATE KEY UPDATE
-           dismissed_at = GREATEST(dismissed_at, LEAST(CAST(? AS DATETIME(3)), UTC_TIMESTAMP(3))), updated_at = UTC_TIMESTAMP(3)`,
-        [userId, ROLES_SEEN_KEY, until, until],
-      );
-      return { result: { seen: true } };
     });
   }
 
@@ -1560,7 +1622,9 @@ export function createAuthRepository({ dbGateway, auditWriter, logger = null }) 
     issuePasswordResetToken,
     findResetContextByTokenHash,
     confirmPasswordReset,
+    findPasswordContext,
+    recordPasswordChangeRefused,
+    changePassword,
     getLiveUserContextsByPublicId,
-    markRolesSeen,
   });
 }

@@ -21,7 +21,7 @@ function MarketDemandCard({ market }) {
         <label className="text-sm text-muted">
           {t('Loại dữ liệu')}{' '}
           <select className="ml-1 rounded-md border border-hairline bg-canvas px-2 py-1 text-ink" value={dataset} onChange={(event) => setChosen(event.target.value)}>
-            <option value="real">{t('Dữ liệu trực tiếp')}</option>
+            <option value="real">{t('Dữ liệu thực tế')}</option>
             <option value="demo">{t('Dữ liệu minh họa')}</option>
           </select>
         </label>

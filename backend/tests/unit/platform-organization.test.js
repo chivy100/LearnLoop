@@ -4,6 +4,7 @@ import { AppError } from '../../src/shared/errors/app-error.js';
 import { createAuthzTransactionCoordinator } from '../../src/modules/trust-governance/authz-tx.js';
 import { createPlatformOrganizationService } from '../../src/modules/trust-governance/platform-organization.service.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
+import { createFakeNotifier } from '../helpers/fake-notifier.js';
 
 const ACTOR = '11111111-1111-4111-8111-111111111111';
 const TARGET = '22222222-2222-4222-8222-222222222222';
@@ -132,11 +133,13 @@ function makeHarness({ orgStatus = 'draft', activeVerifiedAdmins = 1, auditFailu
     },
   };
   const coordinator = createAuthzTransactionCoordinator({ dbGateway, auditWriter, policyEvaluator: evaluateAuthorization });
+  const notifier = createFakeNotifier();
   const service = createPlatformOrganizationService({
     coordinator,
+    notifier,
     verifyStepUp: async ({ password }) => password === 'correct horse',
   });
-  return { state, service };
+  return { state, service, notifier };
 }
 
 const input = (overrides = {}) => ({
@@ -206,12 +209,14 @@ test('rejects failed step-up before mutation', async () => {
 });
 
 test('assigns an eligible verified Org Admin in the locked organization transaction', async () => {
-  const { state, service } = makeHarness();
+  const { state, service, notifier } = makeHarness();
   const result = await service.assignOrgAdmin(assignmentInput());
   assert.equal(result.data.roleCode, 'ORG_ADMIN');
   assert.equal(state.membership.status, 'active');
   assert.equal(state.memberRoles[0].role_code, 'org_admin');
   assert.equal(state.audit.length, 1);
+  assert.equal(state.audit[0].organizationId, state.org.id, 'the entry names the organization although the act has no organization scope');
+  assert.deepEqual(notifier.sent.map(({ event, userIds, params }) => ({ event, userIds, params })), [{ event: 'ORG_MEMBER_ADDED', userIds: ['2'], params: { roles: ['org_admin'] } }]);
 });
 
 test('does not assign Org Admin to a non-active or unverified account', async () => {

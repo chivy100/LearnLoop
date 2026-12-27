@@ -13,6 +13,28 @@ export const GOAL_STATUS_LABELS = Object.freeze({ active: t('Đang hoạt độn
 
 export const SKILL_LEVEL_LABELS = Object.freeze({ beginner: t('Mới bắt đầu'), intermediate: t('Trung cấp'), advanced: t('Nâng cao') });
 
+/** Today in the person's own time zone, in the form date inputs use. */
+export function localToday(now = new Date()) {
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
+/** A plan date may not be moved into the past, but a record that already holds an old one can keep it. */
+export const earliestPlanDate = (current) => (current && current < localToday() ? current : localToday());
+
+/** A warning only: the link is still saved. */
+export function githubLinkMismatch(evidenceType, url) {
+  if (evidenceType !== 'github') return false;
+  try { return !/(^|\.)github\.(com|io)$/i.test(new URL(url).hostname); } catch { return false; }
+}
+
+export function savedWarnings(result) {
+  const texts = {
+    DUPLICATE_GOAL: t('Lưu ý: bạn đang có một mục tiêu khác cho cùng vai trò này.'),
+    DUPLICATE_EVIDENCE_LINK: t('Lưu ý: liên kết này đã dùng cho một minh chứng khác của bạn.'),
+  };
+  return (result?.warnings ?? []).map((code) => texts[code]).filter(Boolean).join(' ');
+}
+
 export const VERIFICATION_LABELS = Object.freeze({ self_reported: t('Tự khai báo'), assessed: t('Đã tự đánh giá kỹ năng'), verified: t('Đã duyệt minh chứng') });
 
 export const EVIDENCE_TYPE_LABELS = Object.freeze({ github: 'GitHub', portfolio: 'Portfolio', public_demo: t('Bản demo công khai'), external_document: t('Tài liệu bên ngoài') });

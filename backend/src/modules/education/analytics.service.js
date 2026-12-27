@@ -106,6 +106,25 @@ function assertNoClientDerivedSnapshotFields(payload, ErrorClass) {
   }
 }
 
+/** How averages are computed. Snapshots saved before this have no mark: they averaged every check-in. */
+export const CALCULATION_METHOD = 'per_person';
+
+/**
+ * A topic share is taken over the shown topics only: a share of everything would give away how many
+ * people are behind the hidden ones.
+ */
+function shareAmongShown(rawCells, suppressedCells) {
+  const rawById = new Map(rawCells.map((cell) => [String(cell.id), cell]));
+  const shown = suppressedCells.filter((cell) => !cell.suppressed && cell.metrics !== null).map((cell) => rawById.get(String(cell.id)));
+  const totals = new Map();
+  for (const raw of shown) totals.set(raw.similarityKey, (totals.get(raw.similarityKey) ?? 0) + raw.contributorIds.length);
+  return (id) => {
+    const raw = rawById.get(String(id));
+    const total = totals.get(raw?.similarityKey) ?? 0;
+    return total > 0 ? Number(((raw.contributorIds.length / total) * 100).toFixed(2)) : 0;
+  };
+}
+
 /** The people behind each cell that is actually shown; a suppressed cell shows nothing. */
 function releasedGroups(rawCells, suppressedCells) {
   const shown = new Set(suppressedCells.filter((cell) => !cell.suppressed && cell.metrics !== null).map((cell) => String(cell.id)));
@@ -283,11 +302,16 @@ export function createEducationAnalyticsService({
         groups: releasedGroups(rawCells, suppressed),
       });
 
-      const cells = suppressed.map((cell) => {
+      const isTopics = reportCode === REPORT_CODES.COHORT_FEEDBACK_TOPICS;
+      const share = isTopics ? shareAmongShown(rawCells, suppressed) : null;
+      const rawById = new Map(rawCells.map((cell) => [String(cell.id), cell]));
+      const cells = suppressed.map((cell, index) => {
         if (cell.suppressed || cell.metrics === null) {
+          // A hidden topic gives neither its name nor an id made from it: the name is what a learner typed.
           return Object.freeze({
-            id: cell.id,
-            label: cell.label,
+            // An outside partner is never shown the internal name of a pool of classes.
+            id: isTopics || isEmployerOnly ? `hidden-${index + 1}` : cell.id,
+            label: isTopics || isEmployerOnly ? null : cell.label,
             value: null,
             metrics: null,
             distinctContributorsCount: null,
@@ -301,12 +325,28 @@ export function createEducationAnalyticsService({
           isEmployerOnly,
           ErrorClass: AppError,
         });
+        if (isTopics) {
+          const sharePct = share(cell.id);
+          return Object.freeze({
+            id: cell.id,
+            label: cell.label,
+            scopeNames: rawById.get(String(cell.id))?.scopeNames ?? [],
+            value: sharePct,
+            metrics: Object.freeze({ ...filteredMetrics, sharePct }),
+            distinctContributorsCount: cell.distinctContributorsCount,
+            suppressed: false,
+            suppression: null,
+            suppressionState: cell.suppressionState,
+            status: 'AVAILABLE',
+          });
+        }
         return Object.freeze({
-          id: cell.id,
-          label: cell.label,
+          id: isEmployerOnly ? `pool-${index + 1}` : cell.id,
+          label: isEmployerOnly ? null : cell.label,
           value: cell.value,
-          metrics: filteredMetrics,
-          distinctContributorsCount: cell.distinctContributorsCount,
+          metrics: isEmployerOnly ? Object.freeze({ ...filteredMetrics, cohortPoolLabel: null }) : filteredMetrics,
+          // People, not check-ins, and only for a group large enough to be shown. An outside partner gets no counts.
+          distinctContributorsCount: isEmployerOnly ? null : new Set(rawById.get(String(cell.id)).contributorIds).size,
           suppressed: false,
           suppression: null,
           suppressionState: cell.suppressionState,
@@ -343,6 +383,7 @@ export function createEducationAnalyticsService({
         correctionVersion,
         finalized: true,
         computedAt: now().toISOString(),
+        calculationMethod: CALCULATION_METHOD,
         cells: Object.freeze(cells),
         meta: Object.freeze({
           suppressionThreshold: MIN_DISTINCT_CONTRIBUTORS,
@@ -377,7 +418,43 @@ export function createEducationAnalyticsService({
     }
   }
 
+  /** Staff of the organization, and the cohorts they may report on (null: all of them). */
+  async function staffScope(tx, authContext, organizationId) {
+    const auth = await authorizeOrgMemberInTx({ tx, authContext, organizationId, allowedRoles: SNAPSHOT_ALLOWED_ROLES, isMutation: false, repository, AppError });
+    if (auth.isOrgAdmin) return { auth, cohortIds: null };
+    const rows = await repository.findActiveInstructorCohortIdsForShare(tx, { organizationId: auth.organizationId, actorUserId: auth.actorUserId });
+    return { auth, cohortIds: rows.map((row) => String(row.cohort_id)) };
+  }
+
   return Object.freeze({
+    async listReportCohorts({ authContext, organizationId }) {
+      return withTx(async (tx) => {
+        const { auth, cohortIds } = await staffScope(tx, authContext, organizationId);
+        const rows = await repository.listReportCohorts(tx, { organizationId: auth.organizationId, cohortIds });
+        return Object.freeze(rows.map((row) => Object.freeze({
+          id: String(row.id), name: row.name, termLabel: row.term_label, status: row.status, poolKey: row.similarity_pool_key ?? null,
+        })));
+      });
+    },
+
+    /** Saved figures that are complete enough to support a proposal. */
+    async listSnapshots({ authContext, organizationId }) {
+      return withTx(async (tx) => {
+        const { auth, cohortIds } = await staffScope(tx, authContext, organizationId);
+        const rows = await repository.listVisibleSnapshots(tx, { organizationId: auth.organizationId, cohortIds });
+        return Object.freeze(rows.map((row) => Object.freeze({
+          id: String(row.id),
+          cohortId: row.cohort_id == null ? null : String(row.cohort_id),
+          cohortName: row.cohort_name ?? null,
+          reportCode: row.report_catalogue_code,
+          periodBucket: row.period_bucket_key,
+          savedAt: row.computed_at ?? null,
+          contributors: Number(row.distinct_contributors_count),
+          metrics: typeof row.metrics_payload_json === 'string' ? JSON.parse(row.metrics_payload_json) : row.metrics_payload_json,
+        })));
+      });
+    },
+
     async getReport({ authContext, organizationId, query = {}, requestId = null }) {
       return executeReport({ authContext, organizationId, query, requestId });
     },
@@ -430,16 +507,11 @@ export function createEducationAnalyticsService({
           AppError,
         });
 
-        let queryCohortIds = cohortId ? [cohortId] : [];
-        if (!auth.isOrgAdmin && auth.isInstructor && queryCohortIds.length === 0) {
-          queryCohortIds = await loadInstructorAssignedCohortIds({
-            tx,
-            organizationId: auth.organizationId,
-            actorUserId: auth.actorUserId,
-            repository,
-            AppError,
-          });
+        // Saved figures name one cohort or the whole organization; an instructor's cohorts are neither.
+        if (!cohortId && !auth.isOrgAdmin) {
+          fail(422, 'VALIDATION_ERROR', 'Choose one of your cohorts before saving figures', [{ field: 'cohortId', issue: 'REQUIRED' }], AppError);
         }
+        const queryCohortIds = cohortId ? [cohortId] : [];
 
         if (cohortId) {
           const cohortRow = await repository.findCohortProgramForShare(tx, {
@@ -488,9 +560,15 @@ export function createEducationAnalyticsService({
               serverContributorIds.push(...cell.contributorIds);
             }
           }
+          const share = shareAmongShown(rawCells, suppressedCells);
+          const rawById = new Map(rawCells.map((cell) => [String(cell.id), cell]));
           const visibleTopics = suppressedCells
             .filter((cell) => !cell.suppressed && cell.metrics !== null)
-            .map((cell) => filterReportFields(reportCode, cell.metrics, { isEmployerOnly: false, ErrorClass: AppError }));
+            .map((cell) => ({
+              ...filterReportFields(reportCode, cell.metrics, { isEmployerOnly: false, ErrorClass: AppError }),
+              sharePct: share(cell.id),
+              scopeNames: rawById.get(String(cell.id))?.scopeNames ?? [],
+            }));
           const hasComplementary = suppressedCells.some((cell) => cell.suppression === 'complementary');
           const distinctTotal = new Set(serverContributorIds.map((id) => String(id).trim()).filter(Boolean)).size;
           if (hasComplementary || (distinctTotal >= MIN_DISTINCT_CONTRIBUTORS && visibleTopics.length === 0)) {
@@ -543,9 +621,12 @@ export function createEducationAnalyticsService({
           }
         }
 
+        // Only the people behind shown figures are counted: a larger total would reveal the hidden ones.
+        const scopedCells = cohortId && reportCode !== REPORT_CODES.COHORT_FEEDBACK_TOPICS ? rawCells.filter((cell) => String(cell.id) === String(cohortId)) : rawCells;
+        const released = releasedGroups(scopedCells, suppressedCells);
         const snapshotGuard = buildSnapshotSuppressionState({
-          contributorIds: serverContributorIds,
-          metricsPayload: serverMetricsPayload,
+          contributorIds: released.length > 0 ? released.flat() : serverContributorIds,
+          metricsPayload: serverMetricsPayload === null ? null : { ...serverMetricsPayload, calcMethod: CALCULATION_METHOD },
           complementarySuppressed,
           minimumContributors: MIN_DISTINCT_CONTRIBUTORS,
           ErrorClass: AppError,
@@ -554,14 +635,13 @@ export function createEducationAnalyticsService({
         // A saved snapshot shows numbers too, so it goes through the same ledger as a report.
         if (snapshotGuard.suppressionState === 'visible') {
           refusal = { actorUserId: auth.actorUserId, organizationId: auth.organizationId, reportCode, period };
-          const scoped = cohortId && reportCode !== REPORT_CODES.COHORT_FEEDBACK_TOPICS ? rawCells.filter((cell) => String(cell.id) === String(cohortId)) : rawCells;
           await ledger.admit({
             tx,
             organizationId: auth.organizationId,
             actorUserId: auth.actorUserId,
             reportCode,
             period,
-            groups: releasedGroups(scoped, suppressedCells),
+            groups: released,
           });
         }
 

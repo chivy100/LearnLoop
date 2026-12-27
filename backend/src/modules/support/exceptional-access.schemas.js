@@ -1,18 +1,6 @@
 import { z } from 'zod';
 import { AppError, mapZodError } from '../../shared/errors/app-error.js';
 
-export const AUDIENCE_SCOPES = Object.freeze([
-  'public_in_group',
-  'private_to_recipient',
-  'anonymous_mode',
-]);
-
-export const AUDIENCE_RANK = Object.freeze({
-  public_in_group: 0,
-  private_to_recipient: 1,
-  anonymous_mode: 2,
-});
-
 export const MIN_REASON_LENGTH = 20;
 export const MAX_REASON_LENGTH = 500;
 export const MAX_APPROVAL_REF_LENGTH = 128;
@@ -53,11 +41,7 @@ const exceptionalAccessBodySchema = z.strictObject({
   currentPassword: currentPasswordSchema,
 });
 
-const audienceNarrowingBodySchema = z.strictObject({
-  targetAudience: z.enum(AUDIENCE_SCOPES),
-  reason: reasonSchema,
-  currentPassword: currentPasswordSchema,
-});
+const declineBodySchema = z.strictObject({ reason: reasonSchema });
 
 /**
  * Strictly parse a support case reference route parameter (canonical UUID format, no padding/control chars).
@@ -87,15 +71,9 @@ export function parseExceptionalAccessBody(body) {
   });
 }
 
-/**
- * Parse audience narrowing request body.
- */
-export function parseAudienceNarrowingBody(body) {
-  const parsed = audienceNarrowingBodySchema.safeParse(body);
+/** Parse the reason given when an identity access request is declined. */
+export function parseDeclineBody(body) {
+  const parsed = declineBodySchema.safeParse(body);
   if (!parsed.success) throw mapZodError(parsed.error);
-  return Object.freeze({
-    targetAudience: parsed.data.targetAudience,
-    reason: parsed.data.reason,
-    currentPassword: parsed.data.currentPassword,
-  });
+  return Object.freeze({ reason: parsed.data.reason });
 }

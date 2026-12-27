@@ -49,7 +49,7 @@ const RAW_CATALOG = Object.freeze([
       'LearnLoop kết nối thông tin thị trường việc làm IT, hồ sơ kỹ năng có minh chứng, hỗ trợ học tập và cộng đồng trao đổi. Mỗi bước tiếp theo sẽ chỉ rõ khu vực nào dùng cho việc gì và cách sử dụng thực tế.',
     actionGuide: Object.freeze([
       'Bạn luôn có thể nhấn Tạm dừng để quay lại bất cứ lúc nào.',
-      'Chỉ các khu vực phù hợp với vai trò và ngữ cảnh hiện tại mới xuất hiện.',
+      'Chỉ các khu vực phù hợp với vai trò và không gian làm việc hiện tại mới xuất hiện.',
     ]),
     roles: STANDARD_ROLES,
     capability: 'workspace',
@@ -84,7 +84,7 @@ const RAW_CATALOG = Object.freeze([
     description:
       'Dùng ô chuyển đổi trên thanh trên cùng để chuyển giữa Không gian cá nhân và các tổ chức đã được duyệt. Quyền hạn, menu và tiến độ hướng dẫn của từng không gian luôn tách biệt.',
     actionGuide: Object.freeze([
-      'Nếu một tổ chức tạm ngừng hoạt động, các tính năng trong tổ chức đó sẽ tạm khóa nhưng Không gian cá nhân vẫn dùng bình thường.',
+      'Tổ chức đang tạm khóa vẫn có trong danh sách nhưng chưa vào được cho tới khi mở lại. Không gian cá nhân vẫn dùng bình thường.',
     ]),
     roles: STANDARD_ROLES,
     capability: 'workspace',
@@ -114,7 +114,7 @@ const RAW_CATALOG = Object.freeze([
     sectionLabel: 'Tổng quan và điều hướng',
     title: 'Tài khoản, giao diện và phiên đăng nhập',
     description:
-      'Đổi chế độ hiển thị Sáng, Tối hoặc theo hệ thống; xem thông tin tài khoản, đăng xuất trên mọi thiết bị hoặc tự đóng tài khoản khi cần (luôn có bước xác nhận và nhập lại mật khẩu).',
+      'Đổi chế độ hiển thị Sáng, Tối hoặc theo hệ thống; xem thông tin tài khoản, đổi mật khẩu, đăng xuất trên mọi thiết bị hoặc tự đóng tài khoản khi cần (luôn có bước xác nhận và nhập lại mật khẩu).',
     actionGuide: Object.freeze([
       'Mật khẩu hợp lệ cần từ 15 đến 128 ký tự.',
     ]),
@@ -134,7 +134,7 @@ const RAW_CATALOG = Object.freeze([
     description:
       'Tìm kiếm tin tuyển dụng IT đã kiểm duyệt nguồn với bộ lọc theo lĩnh vực, cấp bậc, khu vực, loại nguồn và độ mới. Mở chi tiết để xem kỹ năng yêu cầu.',
     actionGuide: Object.freeze([
-      'Kiểm tra nhãn nguồn: Dữ liệu trực tiếp, Dữ liệu nhập từ tệp hoặc Dữ liệu minh họa.',
+      'Kiểm tra nhãn nguồn: Dữ liệu thực tế, Dữ liệu nhập từ tệp hoặc Dữ liệu minh họa.',
       'Lưu ý: số tin tuyển dụng không đồng nghĩa với tổng số việc làm hay cam kết tuyển dụng.',
     ]),
     roles: ['learner'],
@@ -198,7 +198,7 @@ const RAW_CATALOG = Object.freeze([
     sectionLabel: 'Các phân hệ theo vai trò',
     title: 'Check-in học tập và theo dõi phản hồi',
     description:
-      'Ghi nhận mức độ tự tin định kỳ trong mục Check-in cá nhân. Khi đã gửi phản hồi cho tổ chức, bạn có thể theo dõi tiến trình xử lý tại mục Phản hồi của tôi.',
+      'Ghi nhận mức độ tự tin định kỳ trong mục Check-in học tập. Khi đã gửi phản hồi cho tổ chức, bạn có thể theo dõi tiến trình xử lý tại mục Phản hồi của tôi.',
     actionGuide: Object.freeze([
       'Báo cáo tổng hợp luôn bảo vệ quyền riêng tư khi chưa đủ tối thiểu 10 người đóng góp.',
     ]),
@@ -299,7 +299,7 @@ const RAW_CATALOG = Object.freeze([
     description:
       'Chuyển các tín hiệu lặp lại từ báo cáo tổng hợp và phản hồi thực tế thành đề xuất cải tiến chương trình, sau đó công bố tiến độ ở bảng Bạn nói – Chúng tôi thực hiện.',
     actionGuide: Object.freeze([
-      'Luôn liên kết đề xuất với bản tổng hợp đủ ngưỡng riêng tư.',
+      'Tạo đề xuất từ số liệu ở trang Phân tích giáo dục để giữ lại con số gốc.',
     ]),
     roles: ['instructor'],
     capability: 'education_analytics',
@@ -320,7 +320,7 @@ const RAW_CATALOG = Object.freeze([
     roles: ['mentor'],
     capability: 'education_yswd',
     anchor: 'education.yswd',
-    routePath: '/orgs/:orgId/education/proposals',
+    routePath: '/orgs/:orgId/education/you-said-we-did',
   },
 
   // ── Quản trị viên tổ chức ───────────────────────────────────────────────
@@ -414,7 +414,7 @@ const RAW_CATALOG = Object.freeze([
     sectionLabel: 'Các phân hệ theo vai trò',
     title: 'Báo cáo thị trường và nguồn dữ liệu',
     description:
-      'Theo dõi xu hướng kỹ năng cốt lõi theo kỳ và đối chiếu nguồn đóng góp rõ ràng giữa dữ liệu trực tiếp và dữ liệu minh họa.',
+      'Theo dõi xu hướng kỹ năng cốt lõi theo kỳ và đối chiếu nguồn đóng góp rõ ràng giữa dữ liệu thực tế và dữ liệu minh họa.',
     actionGuide: Object.freeze([
       'Luôn kiểm tra nhãn nguồn và thời gian cập nhật gần nhất trước khi sử dụng số liệu.',
     ]),
@@ -480,7 +480,7 @@ const RAW_CATALOG = Object.freeze([
     sectionLabel: 'Các phân hệ theo vai trò',
     title: 'Quản trị tổ chức',
     description:
-      'Duyệt hoặc tạm ngừng tổ chức. Khi tổ chức tạm ngừng, Không gian cá nhân của thành viên vẫn hoạt động an toàn.',
+      'Duyệt, tạm khóa hoặc mở lại tổ chức. Khi tổ chức bị tạm khóa, thành viên được báo và Không gian cá nhân của họ vẫn dùng bình thường.',
     actionGuide: Object.freeze([
       'Hệ thống luôn bảo vệ tài khoản Quản trị viên tổ chức và nền tảng hoạt động cuối cùng.',
     ]),
@@ -514,7 +514,7 @@ const RAW_CATALOG = Object.freeze([
     description:
       'Thẩm định đủ 9 tiêu chí nguồn gốc trước khi kích hoạt nguồn tuyển dụng mới để bảo đảm độ tin cậy báo cáo.',
     actionGuide: Object.freeze([
-      'Luôn tách bạch dữ liệu trực tiếp với dữ liệu minh họa.',
+      'Luôn tách bạch dữ liệu thực tế với dữ liệu minh họa.',
     ]),
     roles: ['platform_admin'],
     capability: 'platform_market_ops',
@@ -665,7 +665,7 @@ const RAW_CATALOG = Object.freeze([
     description:
       'Xem Báo cáo thị trường để nắm xu hướng kỹ năng theo kỳ, sau đó tra cứu Từ điển kỹ năng và dữ liệu tổng hợp được phép xem để đối chiếu năng lực chuẩn.',
     actionGuide: Object.freeze([
-      'Ưu tiên nguồn dữ liệu trực tiếp và kiểm tra ngày cập nhật gần nhất.',
+      'Ưu tiên nguồn dữ liệu thực tế và kiểm tra ngày cập nhật gần nhất.',
     ]),
     roles: ['employer'],
     capability: 'market_insights',
@@ -754,7 +754,7 @@ const RAW_CATALOG = Object.freeze([
     contextKey: 'workspace.home',
     section: 'navigation',
     sectionLabel: 'Tổng quan và điều hướng',
-    title: 'Chuyển đổi ngữ cảnh khi cần',
+    title: 'Chuyển không gian làm việc khi cần',
     description: 'Không gian tổ chức sẽ thay đổi bộ công cụ hiển thị. Không gian cá nhân luôn được tách biệt rõ ràng.',
     roles: ORG_ROLES,
     capability: 'workspace',

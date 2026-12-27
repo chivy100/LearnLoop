@@ -6,6 +6,7 @@
 -- Run as a MySQL administrator AFTER both migration profiles. GRANT only adds: on a
 -- database that already has broader rights, revoke the extra ones explicitly.
 
+GRANT SELECT, INSERT, UPDATE ON learnloop_dev.account_closure_requests TO 'learnloop_app'@'localhost';
 GRANT INSERT ON learnloop_dev.account_status_history TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT ON learnloop_dev.aggregate_snapshots TO 'learnloop_app'@'localhost';
 GRANT INSERT ON learnloop_dev.ai_invocation_logs TO 'learnloop_app'@'localhost';
@@ -37,9 +38,10 @@ GRANT SELECT, INSERT, UPDATE ON learnloop_dev.data_sources TO 'learnloop_app'@'l
 GRANT SELECT, INSERT, UPDATE ON learnloop_dev.education_units TO 'learnloop_app'@'localhost';
 -- Identity linkage: write only. Read access exists only through 04_support_identity_boundary.sql.
 GRANT INSERT ON learnloop_dev.feedback_restricted_linkages TO 'learnloop_app'@'localhost';
-GRANT SELECT, INSERT ON learnloop_dev.feedback_sender_refs TO 'learnloop_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE (seen_history_id, seen_disclosures) ON learnloop_dev.feedback_sender_refs TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON learnloop_dev.feedback_submissions TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON learnloop_dev.group_memberships TO 'learnloop_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON learnloop_dev.group_owner_offers TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON learnloop_dev.import_batches TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON learnloop_dev.import_rows TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON learnloop_dev.improvement_proposals TO 'learnloop_app'@'localhost';
@@ -73,8 +75,10 @@ GRANT SELECT, INSERT, UPDATE ON learnloop_dev.study_groups TO 'learnloop_app'@'l
 GRANT SELECT, INSERT ON learnloop_dev.support_cases TO 'learnloop_app'@'localhost';
 GRANT UPDATE (status, assigned_handler_user_id, sender_rating, updated_at) ON learnloop_dev.support_cases TO 'learnloop_app'@'localhost';
 GRANT SELECT ON learnloop_dev.support_identity_disclosures TO 'learnloop_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON learnloop_dev.support_identity_requests TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON learnloop_dev.taxonomy_proposals TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE ON learnloop_dev.user_contextual_dismissals TO 'learnloop_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON learnloop_dev.user_notifications TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE ON learnloop_dev.user_onboarding_progress TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON learnloop_dev.user_onboarding_step_progress TO 'learnloop_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE ON learnloop_dev.user_security_tokens TO 'learnloop_app'@'localhost';

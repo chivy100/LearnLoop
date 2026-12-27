@@ -8,6 +8,7 @@ import {
 import { createPersonalGrowthService } from '../../src/modules/growth/personal-growth.service.js';
 import { createAuthzTransactionCoordinator } from '../../src/modules/trust-governance/authz-tx.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
+import { createFakeNotifier } from '../helpers/fake-notifier.js';
 
 test('gap classification is deterministic and keeps confidence separate from status', () => {
   const result = buildDeterministicGap({
@@ -81,7 +82,7 @@ test('evidence list verifies owner before returning active non-redacted URLs', a
   const statements = [];
   const tx = { async execute(sql, params) {
     statements.push({ sql, params });
-    if (sql.startsWith('SELECT id FROM user_skills')) return [[{ id: 4 }], []];
+    if (sql.startsWith('SELECT id, archived_at FROM user_skills')) return [[{ id: 4 }], []];
     if (sql.includes('FROM skill_evidence')) return [[{ id: 12, title: 'Portfolio', evidence_type: 'portfolio', description: null, evidence_url: 'https://example.test', completed_on: null, visibility: 'private', review_status: 'unreviewed', created_at: 'now', updated_at: 'now' }], []];
     if (sql.includes('FROM membership_scoped_shares')) return [[{ skill_evidence_id: 12, public_id: 'org-public-id' }], []];
     if (sql.includes('FROM skill_evidence_reviews')) return [[], []];
@@ -136,12 +137,13 @@ test('failed consent audit aborts the revoke transaction', async () => {
   let rollbacks = 0;
   const tx = { async execute(sql, params) {
     writes.push({ sql, params });
-    if (sql.includes('SELECT id, status, org_scope_id FROM consent_records')) return [[{ id: 44, status: 'active', org_scope_id: 3 }], []];
+    if (sql.includes('SELECT id, status, org_scope_id, grantee_user_id, learning_journal_id FROM consent_records')) return [[{ id: 44, status: 'active', org_scope_id: 3, grantee_user_id: 9, learning_journal_id: 5 }], []];
     if (sql.startsWith('UPDATE consent_records')) return [{ affectedRows: 1 }, []];
     if (sql.includes('FROM users WHERE id = ?')) return [[{ id: 7, status: 'active', token_version: '1' }], []];
     throw new Error(`Unexpected query: ${sql}`);
   } };
   const service = createPersonalGrowthService({
+    notifier: createFakeNotifier(),
     dbGateway: { async withTransaction(callback) { try { return await callback(tx); } catch (error) { rollbacks += 1; throw error; } } },
     auditWriter: { async record({ tx: auditTx }) { assert.equal(auditTx, tx); throw new Error('audit failure'); } },
   });

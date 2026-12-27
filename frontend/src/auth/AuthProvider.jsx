@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { authApi } from '../api/auth.js';
-import { getMyContexts, markRolesSeen } from '../api/contexts.js';
+import { getMyContexts } from '../api/contexts.js';
 import { invalidateOrganizationRequests } from '../api/context-scope.js';
 import { setApiLifecycleHandlers } from '../api/client.js';
 import {
@@ -8,9 +8,12 @@ import {
   getAccessToken,
   setAccessToken,
 } from '../api/session-token.js';
+import { formatWorkspaceName } from '../components/ui/display-hygiene.js';
 import { t } from '../i18n/locale.js';
 
 const AuthContext = createContext(null);
+const RECOVERY_RETRY_MIN_MS = 5_000;
+const RECOVERY_RETRY_MAX_MS = 60_000;
 
 function apiErrorCode(error) {
   return error?.response?.data?.error?.code;
@@ -45,6 +48,8 @@ export function AuthProvider({ children }) {
   });
   const initializationRef = useRef(null);
   const sessionEpochRef = useRef(0);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
 
   const restoreSession = useCallback(() => {
     if (!initializationRef.current) {
@@ -73,6 +78,7 @@ export function AuthProvider({ children }) {
           return {
             ...anonymousSession(),
             status: 'recovery',
+            tooManyRequests: error?.response?.status === 429,
             message: t('Chưa thể kiểm tra phiên đăng nhập. Vui lòng thử lại khi kết nối máy chủ sẵn sàng.'),
           };
         } finally {
@@ -107,13 +113,14 @@ export function AuthProvider({ children }) {
     setSession(anonymousSession());
   }, []);
 
-  const handleRecoveryNeeded = useCallback(() => {
+  const handleRecoveryNeeded = useCallback((error) => {
     advanceAccessTokenSessionGeneration();
     sessionEpochRef.current += 1;
     setAccessToken(null);
     setSession((current) => ({
       ...current,
       status: 'recovery',
+      tooManyRequests: error?.response?.status === 429,
       activeOrganizationPublicId: null,
       orgContexts: [],
       message: t('Không thể làm mới phiên đăng nhập. Vui lòng kiểm tra kết nối và thử lại.'),
@@ -144,15 +151,16 @@ export function AuthProvider({ children }) {
 
   const handleOrganizationContextInvalid = useCallback((code) => {
     invalidateOrganizationRequests();
-    setSession((current) => ({
-      ...current,
-      activeOrganizationPublicId: null,
-      orgContexts: [],
-      message: code === 'ORG_SUSPENDED'
-        ? t('Tổ chức này hiện không khả dụng. Bạn đã trở về Không gian cá nhân.')
-        : t('Quyền truy cập tổ chức của bạn đã thay đổi. Danh sách không gian đã được cập nhật.'),
-    }));
-    void refreshContexts();
+    const { activeOrganizationPublicId, orgContexts } = sessionRef.current;
+    const left = orgContexts.find((context) => context.organizationPublicId === activeOrganizationPublicId);
+    let message = t('Quyền truy cập tổ chức của bạn đã thay đổi. Danh sách không gian đã được cập nhật.');
+    if (code === 'ORG_SUSPENDED') {
+      message = left
+        ? t('{name} đang tạm khóa nên chưa vào được. Bạn đã trở về Không gian cá nhân.', { name: formatWorkspaceName(left.name) })
+        : t('Tổ chức này đang tạm khóa nên chưa vào được. Bạn đã trở về Không gian cá nhân.');
+    }
+    setSession((current) => ({ ...current, activeOrganizationPublicId: null, orgContexts: [], message }));
+    void refreshContexts(message);
   }, [refreshContexts]);
 
   useEffect(() => {
@@ -218,6 +226,14 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  /** The server ends every session, this one included, and hands this browser a new one. */
+  const changePassword = useCallback(async (input) => {
+    const result = await authApi.changePassword(input);
+    advanceAccessTokenSessionGeneration();
+    sessionEpochRef.current += 1;
+    setAccessToken(result.accessToken);
+  }, []);
+
   const closeAccount = useCallback(async (currentPassword) => {
     const result = await authApi.deleteAccount(currentPassword);
     advanceAccessTokenSessionGeneration();
@@ -239,16 +255,19 @@ export function AuthProvider({ children }) {
     return true;
   }, [session.orgContexts]);
 
-  const markNewRolesSeen = useCallback(async () => {
-    const seenUntil = session.orgContexts.map((context) => context.newRolesGrantedAt).filter(Boolean).sort().at(-1);
-    if (!seenUntil) return;
-    setSession((current) => ({
-      ...current,
-      orgContexts: current.orgContexts.map((context) => ({ ...context, newRoles: [], newRolesGrantedAt: null })),
-    }));
-    // If this is not saved, the notice simply appears again next time.
-    try { await markRolesSeen(seenUntil); } catch { /* nothing the person needs to act on */ }
-  }, [session.orgContexts]);
+  // Brings roles and organizations up to date without moving the person or interrupting their work.
+  const syncContexts = useCallback(async () => {
+    const requestEpoch = sessionEpochRef.current;
+    try {
+      const contexts = await getMyContexts({ background: true });
+      setSession((current) => {
+        if (sessionEpochRef.current !== requestEpoch || current.status !== 'authenticated') return current;
+        const orgContexts = contexts.orgContexts || [];
+        const stillThere = orgContexts.some((context) => context.organizationPublicId === current.activeOrganizationPublicId && context.organizationStatus === 'approved');
+        return { ...current, platformRoles: contexts.platformRoles || [], orgContexts, activeOrganizationPublicId: stillThere ? current.activeOrganizationPublicId : null };
+      });
+    } catch { /* the next page that needs the new roles asks again */ }
+  }, []);
 
   const retrySessionRecovery = useCallback(async () => {
     advanceAccessTokenSessionGeneration();
@@ -259,18 +278,46 @@ export function AuthProvider({ children }) {
     setSession(restored);
   }, [restoreSession]);
 
+  // While the server cannot be reached, keep asking in the background, less and less often, and at once
+  // when the browser comes back online. The screen changes only when the answer does.
+  useEffect(() => {
+    if (session.status !== 'recovery') return undefined;
+    let timer;
+    let stopped = false;
+    let delay = RECOVERY_RETRY_MIN_MS;
+    const epoch = sessionEpochRef.current;
+    const attempt = async () => {
+      clearTimeout(timer);
+      const restored = await restoreSession();
+      if (stopped || sessionEpochRef.current !== epoch) return;
+      if (restored.status !== 'recovery') { setSession(restored); return; }
+      const { tooManyRequests } = restored;
+      setSession((current) => (current.tooManyRequests === tooManyRequests ? current : { ...current, tooManyRequests }));
+      delay = tooManyRequests ? RECOVERY_RETRY_MAX_MS : Math.min(delay * 2, RECOVERY_RETRY_MAX_MS);
+      timer = setTimeout(attempt, delay);
+    };
+    timer = setTimeout(attempt, delay);
+    window.addEventListener('online', attempt);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      window.removeEventListener('online', attempt);
+    };
+  }, [restoreSession, session.status]);
+
   const value = useMemo(() => ({
     ...session,
     login,
     register,
     logout,
+    changePassword,
     closeAccount,
     clearSuspendedState,
     setActiveOrganizationPublicId,
-    markNewRolesSeen,
+    syncContexts,
     retrySessionRecovery,
     refreshContexts,
-  }), [session, login, register, logout, closeAccount, clearSuspendedState, setActiveOrganizationPublicId, markNewRolesSeen, retrySessionRecovery, refreshContexts]);
+  }), [session, login, register, logout, changePassword, closeAccount, clearSuspendedState, setActiveOrganizationPublicId, syncContexts, retrySessionRecovery, refreshContexts]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

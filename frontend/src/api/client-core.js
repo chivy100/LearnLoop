@@ -16,6 +16,7 @@ const COOKIE_LIFECYCLE_PATHS = new Set([
   '/auth/logout',
   '/auth/logout-all',
   '/users/me/delete-request',
+  '/users/me/password',
 ]);
 const BEARER_EXEMPT_AUTH_PATHS = new Set([
   '/auth/login',
@@ -56,6 +57,42 @@ function isAuthEndpoint(path) {
 
 function isAuthenticationFailure(error) {
   return error?.response?.status === 401 && REFRESHABLE_CODES.has(errorCode(error));
+}
+
+/**
+ * Every open tab shares one refresh cookie, and the server treats repeated use of an old one as theft. Tabs
+ * opened together therefore take turns, so each uses the cookie the previous one received. A tab waits at
+ * most a few seconds for its turn; browsers without the Web Locks API keep the server's own retry reply.
+ */
+export async function oneTabAtATime(run, { locks = globalThis.navigator?.locks, waitMs = 8_000 } = {}) {
+  if (typeof locks?.request !== 'function') return run();
+  const waiting = new AbortController();
+  const timer = setTimeout(() => waiting.abort(), waitMs);
+  let started = false;
+  try {
+    return await locks.request('learnloop-session-refresh', { signal: waiting.signal }, () => {
+      started = true;
+      clearTimeout(timer);
+      return run();
+    });
+  } catch (error) {
+    if (started || !waiting.signal.aborted) throw error;
+    return run();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The one way to refresh a session: in turn, and once more if another tab got there first. */
+export async function refreshInTurn(post, options) {
+  try {
+    return await oneTabAtATime(post, options);
+  } catch (error) {
+    if (error?.response?.status !== 409 || errorCode(error) !== 'CONCURRENT_REFRESH_RETRY') throw error;
+    const seconds = Number(error.response.headers?.['retry-after']);
+    await new Promise((resolve) => setTimeout(resolve, seconds > 0 ? Math.min(seconds * 1000, 2000) : 1000));
+    return oneTabAtATime(post, options);
+  }
 }
 
 export function createApiClient({
@@ -113,24 +150,7 @@ export function createApiClient({
     if (!refreshPromise) {
       const startedInSessionGeneration = getSessionGeneration();
       refreshSessionGeneration = startedInSessionGeneration;
-      const attemptRefresh = async (retried = false) => {
-        try {
-          return await rawClient.post('/auth/refresh', undefined, { headers: { [CSRF_HEADER]: '1', 'Content-Type': 'application/json' } });
-        } catch (refreshError) {
-          const status = refreshError?.response?.status;
-          const refreshCode = errorCode(refreshError);
-          if (!retried && status === 409 && refreshCode === 'CONCURRENT_REFRESH_RETRY') {
-            const retryAfterHeader = Number(refreshError?.response?.headers?.['retry-after']);
-            const delayMs = Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
-              ? Math.min(retryAfterHeader * 1000, 2000)
-              : 1000;
-            await new Promise((resolve) => setTimeout(resolve, delayMs));
-            return attemptRefresh(true);
-          }
-          throw refreshError;
-        }
-      };
-      refreshPromise = attemptRefresh(false)
+      refreshPromise = refreshInTurn(() => rawClient.post('/auth/refresh', undefined, { headers: { [CSRF_HEADER]: '1', 'Content-Type': 'application/json' } }))
         .then((response) => {
           if (getSessionGeneration() !== startedInSessionGeneration) {
             throw new Error('Session changed while access token refresh was in progress');
@@ -172,6 +192,8 @@ export function createApiClient({
       const config = error?.config;
       const path = normalizedPath(config || {}).replace(/^\/api\/v1/, '') || '/';
       const code = errorCode(error);
+      // A check nobody asked for must not refresh, end or change the session; the next real request does.
+      if (config?.background) return Promise.reject(error);
       const requestStateForError = config ? requestState.get(config) : null;
       if (
         !isAuthEndpoint(path) && error?.response?.status === 403 &&

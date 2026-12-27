@@ -13,7 +13,7 @@ const PURPOSES = Object.freeze({
     excludeCaller: true,
     verifiedEmailOnly: true,
     roleCodes: ['instructor', 'mentor'],
-    toResult: (row) => ({ userId: String(row.id), publicUserRef: row.public_id, displayName: row.display_name }),
+    toResult: (row) => ({ userId: String(row.id), publicUserRef: row.public_id, displayName: row.display_name, ...(Number(row.inCohort ?? 0) ? { inCohort: true } : {}) }),
   }),
   // Improvement proposal owner: anyone inside the organisation (not an outside partner).
   proposal_owner: Object.freeze({
@@ -72,8 +72,10 @@ export function createRecipientLookupService({ coordinator, repository = createS
   return Object.freeze({
     async list({ authContext, organizationPublicId, query = {} } = {}) {
       if (!authContext?.userId) throw new AppError({ statusCode: 401, code: 'UNAUTHORIZED', message: 'Authentication required' });
-      const { q = '', purpose = 'mentor', ...unknown } = query;
+      // `cohortId` only puts that class's instructors and mentors first; it grants and hides nothing.
+      const { q = '', purpose = 'mentor', cohortId = null, ...unknown } = query;
       if (Object.keys(unknown).length || typeof q !== 'string' || q.trim().length > MAX_TERM
+        || (cohortId !== null && (typeof cohortId !== 'string' || !/^[1-9]\d{0,19}$/u.test(cohortId) || purpose !== 'mentor'))
         || typeof purpose !== 'string' || !Object.hasOwn(PURPOSES, purpose)) {
         throw new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message: 'Recipient query is invalid' });
       }
@@ -89,6 +91,7 @@ export function createRecipientLookupService({ coordinator, repository = createS
             verifiedEmailOnly: rule.verifiedEmailOnly,
             roleCodes: rule.roleCodes,
             term,
+            priorityCohortId: cohortId,
             limit: RECIPIENT_LIMIT,
           });
           return rows.map(rule.toResult);

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import ListControls from '../../components/ui/list-controls.jsx';
-import Dialog from '../../components/ui/dialog.jsx';
+import StatusNotice from '../../components/ui/status-notice.jsx';
 import EmptyState from '../../components/ui/empty-state.jsx';
 import { Flag, MessageSquarePlus, MessageSquareText, ShieldCheck } from 'lucide-react';
 import { t } from '../../i18n/locale.js';
@@ -9,7 +9,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { cleanSyntheticTitle, getInitials } from '../../components/ui/display-hygiene.js';
 import { REACTION_OPTIONS, isReactionPressed } from '../../api/community-reaction.js';
 import { communityApi } from '../../api/community.js';
-import { REACTION_LABELS, formatTimestamp } from './community-shared.js';
+import GroupActionDialog from './GroupActionDialog.jsx';
+import GroupMembers from './GroupMembers.jsx';
+import { REACTION_LABELS, formatTimestamp, isSameNameRefusal, visibilityLabel } from './community-shared.js';
 
 export default function GroupThread({
   GroupVisIcon,
@@ -19,11 +21,12 @@ export default function GroupThread({
   form,
   group,
   groupId,
-  groupVis,
   handleReactionToggle,
   joinRequests,
   memberList,
   members,
+  onActionDone,
+  onlyPostId,
   postList,
   reactingPostKeys,
   set,
@@ -42,67 +45,91 @@ export default function GroupThread({
   thread,
 }) {
   const navigate = useNavigate();
-  const [confirmLeave, setConfirmLeave] = useState(false);
-  // One owner-only decision waits for confirmation at a time: hand the group over, or archive it.
-  const [ownerAction, setOwnerAction] = useState(null);
-  async function confirmOwnerAction() {
-    const chosen = ownerAction;
-    setOwnerAction(null);
-    await submit(null, async () => {
-      if (chosen.member) {
-        await communityApi.transferOwnership(groupId, chosen.member.publicId);
-        setNotice(t('Đã chuyển quyền chủ nhóm.'));
-      } else {
-        try {
-          await communityApi.archiveGroup(groupId);
-        } catch (error) {
-          if (error?.response?.status !== 409) throw error;
-          throw t('Nhóm còn báo cáo chờ xử lý. Hãy xử lý hết trong Kiểm duyệt nhóm rồi lưu trữ.');
-        }
-        navigate('/community');
-        return false;
-      }
-    });
-  }
+  // One decision waits for confirmation at a time; GroupActionDialog knows each kind.
+  const [request, setRequest] = useState(null);
+  const active = group?.status !== 'archived';
+  const isOwner = group?.viewerRoleCode === 'group_owner';
+  const isMember = ['member', 'group_moderator', 'group_owner'].includes(group?.viewerRoleCode);
+  const canWrite = active && status === 'authenticated';
+  const offer = group?.ownerOffer;
+  const answerOffer = (decision, notice) => submit(null, async () => {
+    await communityApi.decideOwnerOffer(groupId, decision);
+    setNotice(notice);
+  });
+  // The author changes or removes their own text; everyone else in the group can report it.
+  const contentActions = (type, item, className) => {
+    if (!canWrite || !isMember) return null;
+    if (!item.isMine) {
+      return (
+        <button
+          type="button"
+          className={className}
+          aria-label={type === 'post' ? t('Báo cáo bài viết') : t('Báo cáo bình luận')}
+          onClick={() => { setReportTarget({ type, id: item.id }); setReportReason(''); setReportDetails(''); }}
+        >
+          {type === 'post' && <Flag size={13} aria-hidden="true" />}
+          <span className={type === 'post' ? 'sr-only sm:not-sr-only' : undefined}>{t('Báo cáo')}</span>
+        </button>
+      );
+    }
+    const content = { type, id: item.id, title: item.title, body: item.body };
+    return (
+      <>
+        <button type="button" className={className} aria-label={type === 'post' ? t('Sửa bài viết') : t('Sửa bình luận')} onClick={() => setRequest({ kind: 'edit', content })}>{t('Sửa')}</button>
+        <button type="button" className={className} aria-label={type === 'post' ? t('Xóa bài viết') : t('Xóa bình luận')} onClick={() => setRequest({ kind: 'delete', content })}>{t('Xóa')}</button>
+      </>
+    );
+  };
   // The profile page only answers to people who share a study group, so names link for signed-in readers.
   const nameLink = (publicId, name) => (status === 'authenticated' && publicId
     ? <Link className="text-inherit hover:underline" to={`/profiles/${publicId}`}>{name}</Link>
     : name);
   const [groupEdit, setGroupEdit] = useState(null);
+  const [sameName, setSameName] = useState(false);
   const canLeave = status === 'authenticated' && ['member', 'group_moderator'].includes(group?.viewerRoleCode);
   return (
     <div className="ll-dash-grid">
       <div className="grid gap-4 content-start">
+        {!active && (
+          <StatusNotice variant="info" title={t('Nhóm đã lưu trữ')}>
+            <p>{isOwner ? t('Mọi người chỉ đọc được. Bạn khôi phục được nhóm khi cần dùng lại.') : t('Mọi người chỉ đọc được. Chỉ chủ nhóm khôi phục được.')}</p>
+            {isOwner && <Button type="button" variant="primary" className="mt-2" disabled={busy} onClick={() => setRequest({ kind: 'restore' })}>{t('Khôi phục nhóm')}</Button>}
+          </StatusNotice>
+        )}
+        {offer?.toMe && (
+          <StatusNotice variant="info" title={t('Bạn được mời làm chủ nhóm này')}>
+            <p>{t('Chủ nhóm quản lý thành viên, chỉ định điều phối viên và xử lý báo cáo vi phạm. Nếu đồng ý, bạn thay chủ nhóm hiện tại ngay.')}</p>
+            <div className="button-row mt-2">
+              <Button type="button" variant="primary" disabled={busy} onClick={() => answerOffer('accept', t('Bạn đã là chủ nhóm.'))}>{t('Đồng ý')}</Button>
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => answerOffer('decline', t('Đã từ chối lời mời làm chủ nhóm.'))}>{t('Từ chối')}</Button>
+            </div>
+          </StatusNotice>
+        )}
+        {offer && !offer.toMe && (
+          <StatusNotice variant="info" title={t('Đang chờ người nhận đồng ý')}>
+            <p>{t('Bạn đã mời {name} làm chủ nhóm. Bạn vẫn là chủ nhóm cho đến khi người đó đồng ý.', { name: cleanSyntheticTitle(offer.to?.displayName) || t('Thành viên') })}</p>
+            <Button type="button" variant="secondary" className="mt-2" disabled={busy} onClick={() => answerOffer('cancel', t('Đã hủy lời mời làm chủ nhóm.'))}>{t('Hủy lời mời')}</Button>
+          </StatusNotice>
+        )}
         {canLeave && (
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {confirmLeave ? (
-              <>
-                <span className="text-sm text-muted">{t('Rời nhóm này? Bài viết đã đăng vẫn được giữ lại.')}</span>
-                <Button type="button" variant="secondary" disabled={busy} onClick={() => setConfirmLeave(false)}>{t('Hủy')}</Button>
-                <Button
-                  type="button"
-                  variant="primary"
-                  disabled={busy}
-                  onClick={() => submit(null, async () => {
-                    await communityApi.leaveGroup(groupId);
-                    navigate('/community');
-                  })}
-                >
-                  {t('Xác nhận rời nhóm')}
-                </Button>
-              </>
-            ) : (
-              <Button type="button" variant="secondary" disabled={busy} onClick={() => setConfirmLeave(true)}>{t('Rời nhóm')}</Button>
-            )}
+          <div className="flex justify-end">
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => setRequest({ kind: 'leave' })}>{t('Rời nhóm')}</Button>
           </div>
         )}
-        <ListControls list={postList} label={t('Tìm trong thảo luận')} filters={[['postType', t('Loại bài viết'), { discussion: t('Thảo luận'), q_and_a: t('Hỏi & đáp (Q&A)') }]]} sorts={[['createdAt', t('Thời điểm tạo')], ['title', t('Tiêu đề')]]} pagination={thread.pagination} />
-        {thread.posts.length === 0 ? (
+        {onlyPostId ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted" role="status">{thread.posts.length === 0 ? t('Bài viết này không còn hiển thị.') : t('Bạn đang xem một bài viết.')}</p>
+            <Link className="button button-secondary" to={`/community/groups/${encodeURIComponent(groupId)}`}>{t('Xem tất cả bài viết')}</Link>
+          </div>
+        ) : (
+          <ListControls list={postList} label={t('Tìm trong thảo luận')} filters={[['postType', t('Loại bài viết'), { discussion: t('Thảo luận'), q_and_a: t('Hỏi & đáp (Q&A)') }]]} sorts={[['createdAt', t('Thời điểm tạo')], ['title', t('Tiêu đề')]]} pagination={thread.pagination} />
+        )}
+        {thread.posts.length === 0 ? !onlyPostId && (
           <EmptyState
             icon={MessageSquareText}
             title={postList.q ? t('Không tìm thấy kết quả phù hợp') : t('Chưa có bài thảo luận nào')}
             description={postList.q ? t('Hãy thử từ khóa khác.') : t('Hãy mở đầu cuộc trao đổi bằng một câu hỏi chuyên môn hoặc kinh nghiệm thực tế.')}
-            action={
+            action={!active ? null :
               status === 'authenticated' ? (
                 <Button type="button" variant="primary" onClick={() => setComposerOpen(true)}>
                   <MessageSquarePlus size={15} aria-hidden="true" />
@@ -133,6 +160,7 @@ export default function GroupThread({
                             <span className="tabular-nums">{formatTimestamp(post.createdAt)}</span>
                           </>
                         )}
+                        {post.editedAt && <><span aria-hidden="true">·</span><span title={formatTimestamp(post.editedAt)}>{t('đã sửa')}</span></>}
                       </p>
                     </div>
                   </div>
@@ -157,7 +185,7 @@ export default function GroupThread({
                           type="button"
                           className="ll-reaction-btn"
                           aria-pressed={pressed ? 'true' : 'false'}
-                          disabled={busy || isReacting || status !== 'authenticated'}
+                          disabled={busy || isReacting || !canWrite}
                           onClick={() => { void handleReactionToggle(post, type, key); }}
                         >
                           <span>{REACTION_LABELS[type] || type}</span>
@@ -167,8 +195,8 @@ export default function GroupThread({
                     })}
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    {status === 'authenticated' && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {canWrite && (
                       <button
                         type="button"
                         className="ll-reaction-btn"
@@ -181,18 +209,7 @@ export default function GroupThread({
                         <span>{t('Bình luận ({length})', { length: postComments.length })}</span>
                       </button>
                     )}
-                    {status === 'authenticated' && ['member', 'group_moderator', 'group_owner'].includes(group?.viewerRoleCode) && (
-                      <button
-                        type="button"
-                        className="ll-reaction-btn"
-                        aria-label={t('Báo cáo bài viết')}
-                        title={t('Báo cáo bài viết')}
-                        onClick={() => { setReportTarget({ type: 'post', id: post.id }); setReportReason(''); setReportDetails(''); }}
-                      >
-                        <Flag size={13} aria-hidden="true" />
-                        <span className="sr-only sm:not-sr-only">{t('Báo cáo')}</span>
-                      </button>
-                    )}
+                    {contentActions('post', post, 'll-reaction-btn')}
                   </div>
                 </div>
 
@@ -205,7 +222,8 @@ export default function GroupThread({
                           <p className="text-sm text-ink leading-relaxed">{comment.body}</p>
                           <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
                             <span className="font-medium text-text-secondary">{nameLink(comment.authorPublicId, cAuthor)}</span>
-                            {status === 'authenticated' && Number(comment.depth) < 2 && (
+                            {comment.editedAt && <span title={formatTimestamp(comment.editedAt)}>{t('đã sửa')}</span>}
+                            {canWrite && Number(comment.depth) < 2 && (
                               <button
                                 type="button"
                                 className="text-button text-xs"
@@ -217,15 +235,7 @@ export default function GroupThread({
                                 {t('Trả lời')}
                               </button>
                             )}
-                            {status === 'authenticated' && ['member', 'group_moderator', 'group_owner'].includes(group?.viewerRoleCode) && (
-                              <button
-                                type="button"
-                                className="text-button text-xs"
-                                onClick={() => { setReportTarget({ type: 'comment', id: comment.id }); setReportReason(''); setReportDetails(''); }}
-                              >
-                                {t('Báo cáo')}
-                              </button>
-                            )}
+                            {contentActions('comment', comment, 'text-button text-xs')}
                           </div>
                         </div>
                       );
@@ -233,7 +243,7 @@ export default function GroupThread({
                   </div>
                 )}
 
-                {status === 'authenticated' && showCommentForm && (
+                {canWrite && showCommentForm && (
                   <form
                     className="community-comment-form"
                     onSubmit={(event) => submit(event, async () => {
@@ -273,7 +283,7 @@ export default function GroupThread({
         <section className="ll-dash-panel grid gap-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-teal-700">
             <GroupVisIcon size={14} aria-hidden="true" />
-            <span>{groupVis.label}</span>
+            <span>{visibilityLabel(group)}</span>
           </div>
           {group?.topic && (
             <div>
@@ -281,11 +291,13 @@ export default function GroupThread({
               <p className="text-sm font-semibold text-ink mt-0.5">{group.topic}</p>
             </div>
           )}
-          <div>
-            <p className="text-xs text-muted">{t('Số bài thảo luận hiện có')}</p>
-            <p className="text-lg font-bold text-teal-900 tabular-nums mt-0.5">{thread.pagination?.total ?? thread.posts.length}</p>
-          </div>
-          {['group_owner', 'group_moderator'].includes(group?.viewerRoleCode) && (
+          {!onlyPostId && (
+            <div>
+              <p className="text-xs text-muted">{t('Số bài thảo luận hiện có')}</p>
+              <p className="text-lg font-bold text-teal-900 tabular-nums mt-0.5">{thread.pagination?.total ?? thread.posts.length}</p>
+            </div>
+          )}
+          {active && ['group_owner', 'group_moderator'].includes(group?.viewerRoleCode) && (
             <Link className="button button-secondary w-full" to={`/community/groups/${encodeURIComponent(groupId)}/moderation`}>
               <ShieldCheck size={15} aria-hidden="true" />
               <span>{t('Kiểm duyệt nhóm')}</span>
@@ -294,7 +306,7 @@ export default function GroupThread({
           <Link to="/community" className="text-xs font-semibold text-center pt-1">{t('← Xem tất cả nhóm học tập')}</Link>
         </section>
 
-        {group?.viewerRoleCode === 'group_owner' && group?.visibility === 'restricted' && (
+        {active && isOwner && group?.visibility === 'restricted' && (
           <section className="ll-dash-panel grid gap-3" aria-labelledby="group-requests-title">
             <h2 id="group-requests-title" className="ll-dash-panel-title">{t('Yêu cầu tham gia')}</h2>
             {joinRequests.items.length === 0 ? (
@@ -316,65 +328,48 @@ export default function GroupThread({
           </section>
         )}
 
-        {group?.viewerRoleCode === 'group_owner' && (
-          <section className="ll-dash-panel grid gap-3" aria-labelledby="group-mod-title">
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="group-mod-title" className="ll-dash-panel-title">{t('Điều phối viên')}</h2>
-              <button type="button" className="text-button text-xs" onClick={() => setShowModerators((v) => !v)}>
-                {showModerators ? t('Thu gọn') : t('Quản lý')}
-              </button>
-            </div>
-            {showModerators && <ListControls list={memberList} label={t('Tìm thành viên')} filters={[['role', t('Vai trò'), { member: t('Thành viên'), group_moderator: t('Điều phối viên') }]]} sorts={[['name', t('Tên')], ['role', t('Vai trò')]]} pagination={members.pagination} />}
-            {showModerators && (
-              members.filter((m) => m.roleCode !== 'group_owner').length === 0 ? (
-                <p className="text-xs text-muted">{t('Chưa có thành viên hoạt động khác trong nhóm.')}</p>
-              ) : (
-                <ul className="community-moderator-list">
-                  {members.filter((m) => m.roleCode !== 'group_owner').map((member) => (
-                    <li key={member.publicId}>
-                      <span className="text-xs">
-                        <strong className="block text-ink">{nameLink(member.publicId, cleanSyntheticTitle(member.displayName))}</strong>
-                        <span className="text-muted">{member.roleCode === 'group_moderator' ? t('Điều phối viên') : t('Thành viên')}</span>
-                      </span>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => {
-                          const nextRole = member.roleCode === 'group_moderator' ? 'member' : 'group_moderator';
-                          setRoleDialog({ member, nextRole });
-                        }}
-                      >
-                        {member.roleCode === 'group_moderator' ? t('Thu hồi') : t('Chỉ định')}
-                      </Button>
-                      <Button type="button" variant="secondary" disabled={busy} aria-label={`${t('Chuyển quyền chủ nhóm')}: ${member.displayName}`} onClick={() => setOwnerAction({ member })}>
-                        {t('Chuyển quyền chủ nhóm')}
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              )
-            )}
-          </section>
+        {active && ['group_owner', 'group_moderator'].includes(group?.viewerRoleCode) && (
+          <GroupMembers
+            group={group}
+            groupId={groupId}
+            members={members}
+            memberList={memberList}
+            open={showModerators}
+            onToggle={() => setShowModerators((value) => !value)}
+            busy={busy}
+            nameLink={nameLink}
+            onChangeRole={(member, nextRole) => setRoleDialog({ member, nextRole })}
+            onAction={setRequest}
+            onUnblock={(member) => submit(null, async () => {
+              await communityApi.unblockMember(groupId, member.publicId);
+              setNotice(t('Đã bỏ chặn {name}. Người này xin tham gia lại được.', { name: cleanSyntheticTitle(member.displayName) }));
+            })}
+          />
         )}
-        {group?.viewerRoleCode === 'group_owner' && (
+        {active && isOwner && (
           <section className="ll-dash-panel grid gap-2" aria-labelledby="group-info-title">
             <h2 id="group-info-title" className="ll-dash-panel-title">{t('Thông tin nhóm')}</h2>
             {groupEdit ? (
               <form
                 className="grid gap-2"
                 onSubmit={(event) => submit(event, async () => {
-                  await communityApi.updateGroup(groupId, { ...groupEdit, charterAcknowledged: true });
+                  try {
+                    await communityApi.updateGroup(groupId, { ...groupEdit, charterAcknowledged: true, ...(sameName ? { allowDuplicateName: true } : {}) });
+                  } catch (error) {
+                    setSameName(isSameNameRefusal(error));
+                    throw error;
+                  }
+                  setSameName(false);
                   setGroupEdit(null);
                   setNotice(t('Đã cập nhật thông tin nhóm.'));
                 })}
               >
-                <label className="field"><span>{t('Tên nhóm')}</span><input name="groupEditName" required maxLength={160} value={groupEdit.name} onChange={(e) => setGroupEdit({ ...groupEdit, name: e.target.value })} /></label>
+                <label className="field"><span>{t('Tên nhóm')}</span><input name="groupEditName" required maxLength={160} value={groupEdit.name} onChange={(e) => { setSameName(false); setGroupEdit({ ...groupEdit, name: e.target.value }); }} /></label>
                 <label className="field"><span>{t('Chủ đề')}</span><input name="groupEditTopic" required maxLength={160} value={groupEdit.topic} onChange={(e) => setGroupEdit({ ...groupEdit, topic: e.target.value })} /></label>
-                <label className="field"><span>{t('Mô tả')}</span><textarea name="groupEditDescription" maxLength={1000} value={groupEdit.description} onChange={(e) => setGroupEdit({ ...groupEdit, description: e.target.value })} /></label>
+                <label className="field"><span>{t('Mô tả (tùy chọn)')}</span><textarea name="groupEditDescription" maxLength={1000} value={groupEdit.description} onChange={(e) => setGroupEdit({ ...groupEdit, description: e.target.value })} /></label>
                 <div className="button-row">
                   <Button type="button" variant="secondary" onClick={() => setGroupEdit(null)}>{t('Hủy')}</Button>
-                  <Button type="submit" disabled={busy}>{t('Lưu thay đổi')}</Button>
+                  <Button type="submit" disabled={busy}>{sameName ? t('Vẫn dùng tên này') : t('Lưu thay đổi')}</Button>
                 </div>
               </form>
             ) : (
@@ -382,28 +377,26 @@ export default function GroupThread({
             )}
           </section>
         )}
-        {group?.viewerRoleCode === 'group_owner' && (
+        {active && isOwner && (
           <section className="ll-dash-panel grid gap-2" aria-labelledby="group-archive-title">
             <h2 id="group-archive-title" className="ll-dash-panel-title">{t('Lưu trữ nhóm')}</h2>
-            <p className="text-xs text-muted">{t('Nhóm biến mất khỏi danh sách và không ai đăng bài được nữa. Dữ liệu vẫn được giữ.')}</p>
-            <Button type="button" variant="secondary" disabled={busy} onClick={() => setOwnerAction({})}>{t('Lưu trữ nhóm')}</Button>
+            <p className="text-xs text-muted">{t('Thành viên vẫn đọc được nhưng không ai đăng bài nữa. Bạn khôi phục lại được. Nếu muốn rời nhóm, hãy mời người khác làm chủ trước.')}</p>
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => setRequest({ kind: 'archive' })}>{t('Lưu trữ nhóm')}</Button>
           </section>
         )}
       </aside>
-      <Dialog
-        open={Boolean(ownerAction)}
-        title={ownerAction?.member ? t('Chuyển quyền chủ nhóm') : t('Lưu trữ nhóm')}
-        description={ownerAction?.member
-          ? t('{name} sẽ là chủ nhóm, còn bạn trở thành Điều phối viên. Chỉ chủ nhóm mới chuyển lại được.', { name: cleanSyntheticTitle(ownerAction.member.displayName) })
-          : t('Không thể mở lại nhóm từ giao diện sau khi lưu trữ.')}
-        onClose={() => setOwnerAction(null)}
-        footer={(
-          <div className="button-row">
-            <Button type="button" variant="secondary" onClick={() => setOwnerAction(null)}>{t('Hủy')}</Button>
-            <Button type="button" variant="danger" disabled={busy} onClick={() => { void confirmOwnerAction(); }}>{t('Xác nhận')}</Button>
-          </div>
-        )}
-      />
+      {request && (
+        <GroupActionDialog
+          request={request}
+          groupId={groupId}
+          onClose={() => setRequest(null)}
+          onDone={(notice, { left = false } = {}) => {
+            setRequest(null);
+            if (left) navigate('/community');
+            else onActionDone(notice);
+          }}
+        />
+      )}
     </div>
   );
 }

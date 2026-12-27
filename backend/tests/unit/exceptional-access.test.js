@@ -8,8 +8,8 @@ import { createAuthzTransactionCoordinator } from '../../src/modules/trust-gover
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
 import { hashNewPassword } from '../../src/modules/identity/password.service.js';
 import {
-  parseAudienceNarrowingBody,
   parseCaseRef,
+  parseDeclineBody,
   parseExceptionalAccessBody,
 } from '../../src/modules/support/exceptional-access.schemas.js';
 import { createExceptionalAccessService } from '../../src/modules/support/exceptional-access.service.js';
@@ -51,8 +51,10 @@ function createFakeDbGateway({
     status: 'active',
   },
   failAudit = false,
+  identityRequest = null,
 } = {}) {
   const auditRows = [];
+  const notices = [];
   const updates = [];
   const statements = [];
   let txCount = 0;
@@ -62,6 +64,7 @@ function createFakeDbGateway({
 
   const dbGateway = {
     auditRows,
+    notices,
     updates,
     statements,
     get txCount() { return txCount; },
@@ -80,7 +83,6 @@ function createFakeDbGateway({
       txCount += 1;
       const pendingAudit = [];
       const pendingUpdates = [];
-      const previousAudience = currentCase?.audience_scope;
       const tx = {
         async execute(sql, params = []) {
           const normalized = sql.replace(/\s+/gu, ' ').trim();
@@ -88,6 +90,9 @@ function createFakeDbGateway({
 
           if (normalized === 'SELECT id FROM support_cases WHERE case_ref = ?') {
             return [currentCase && currentCase.case_ref === params[0] ? [{ id: currentCase.id }] : []];
+          }
+          if (normalized === 'SELECT organization_id AS organizationId FROM support_cases WHERE case_ref = ?') {
+            return [currentCase && currentCase.case_ref === params[0] ? [{ organizationId: currentCase.organization_id }] : []];
           }
           if (normalized.startsWith('SELECT COUNT(*) AS total FROM audit_logs')) {
             return [[{ total: auditRows.filter((row) => row.actorUserId === params[0] && row.outcome !== 'success').length }]];
@@ -101,19 +106,21 @@ function createFakeDbGateway({
           if (normalized.startsWith('SELECT password_hash FROM credentials')) {
             return [passwordHash ? [{ password_hash: passwordHash }] : []];
           }
-          if (normalized.includes('FROM support_cases sc JOIN feedback_submissions fs')) {
-            return [currentCase && currentCase.case_ref === params[0] ? [{ ...currentCase }] : []];
+          if (normalized.startsWith('SELECT r.requested_by_user_id AS userId')) return [[]];
+          if (normalized.startsWith('SELECT r.id, r.organization_id AS organizationId')) return [identityRequest ? [{ ...identityRequest }] : []];
+          if (normalized.startsWith('UPDATE support_identity_requests')) {
+            pendingUpdates.push({ sql: normalized, params });
+            return [{ affectedRows: 1 }];
+          }
+          if (normalized.startsWith('INSERT INTO user_notifications')) {
+            notices.push(params);
+            return [{ affectedRows: 1 }];
           }
           if (normalized.includes('FROM feedback_restricted_linkages')) {
             return [linkage ? [{ ...linkage }] : []];
           }
           if (normalized.includes('SELECT public_id, display_name, email_display, status FROM users')) {
             return [senderUser ? [{ ...senderUser }] : []];
-          }
-          if (normalized.startsWith('UPDATE feedback_submissions SET audience_scope = ?')) {
-            pendingUpdates.push({ sql: normalized, params });
-            if (currentCase) currentCase.audience_scope = params[0];
-            return [{ affectedRows: 1 }];
           }
           if (normalized.startsWith('INSERT INTO audit_logs')) {
             if (failAudit) {
@@ -143,7 +150,6 @@ function createFakeDbGateway({
         committedCount += 1;
         return result;
       } catch (error) {
-        if (currentCase) currentCase.audience_scope = previousAudience;
         rolledBackCount += 1;
         throw error;
       }
@@ -210,24 +216,9 @@ test('[UNIT] exceptional-access schemas validate caseRef, bounds, enum, and reje
     (err) => err.statusCode === 422,
   );
 
-  const validNarrow = parseAudienceNarrowingBody({
-    targetAudience: 'anonymous_mode',
-    reason: VALID_REASON,
-    currentPassword: VALID_PASSWORD,
-  });
-  assert.equal(validNarrow.targetAudience, 'anonymous_mode');
-  assert.throws(
-    () => parseAudienceNarrowingBody({ targetAudience: 'invalid_scope', reason: VALID_REASON, currentPassword: VALID_PASSWORD }),
-    (err) => err.statusCode === 422,
-  );
-  assert.throws(
-    () => parseAudienceNarrowingBody({ targetAudience: 'anonymous_mode', reason: 'short', currentPassword: VALID_PASSWORD }),
-    (err) => err.statusCode === 422,
-  );
-  assert.throws(
-    () => parseAudienceNarrowingBody({ targetAudience: 'anonymous_mode', reason: VALID_REASON, currentPassword: VALID_PASSWORD, extra: 1 }),
-    (err) => err.statusCode === 422,
-  );
+  assert.equal(parseDeclineBody({ reason: VALID_REASON }).reason, VALID_REASON);
+  assert.throws(() => parseDeclineBody({ reason: 'short' }), (err) => err.statusCode === 422);
+  assert.throws(() => parseDeclineBody({ reason: VALID_REASON, extra: 1 }), (err) => err.statusCode === 422);
 });
 
 test('[UNIT] full role denial matrix blocks all non-platform_admin callers with 403', async () => {
@@ -257,16 +248,12 @@ test('[UNIT] full role denial matrix blocks all non-platform_admin callers with 
       `accessIdentity must deny roles=${JSON.stringify(platformRoles)}`,
     );
 
-    await assert.rejects(
-      service.narrowAudience({
-        authContext: { userId: 1, tokenVersion: '1' },
-        caseRef: CASE_REF,
-        body: { targetAudience: 'anonymous_mode', reason: VALID_REASON, currentPassword: VALID_PASSWORD },
-        requestId: REQUEST_ID,
-      }),
-      (err) => err.statusCode === 403 && err.code === 'FORBIDDEN',
-      `narrowAudience must deny roles=${JSON.stringify(platformRoles)}`,
-    );
+    for (const call of [
+      () => service.listRequests({ authContext: { userId: 1, tokenVersion: '1' } }),
+      () => service.declineRequest({ authContext: { userId: 1, tokenVersion: '1' }, identityRequestId: '5', body: { reason: VALID_REASON } }),
+    ]) {
+      await assert.rejects(call(), (err) => err.statusCode === 403 && err.code === 'FORBIDDEN', `requests must be closed to roles=${JSON.stringify(platformRoles)}`);
+    }
 
     // The refused identity request is recorded as denied; nothing else is written.
     assert.deepEqual(db.auditRows.map((row) => [row.outcome, row.targetRef]), [['denied', CASE_REF]]);
@@ -335,114 +322,27 @@ test('[UNIT] a refusal stays a refusal when its audit cannot be written', async 
   await assert.rejects(access(makeService(db, createFakeGate()), { currentPassword: 'wrong-password-12345' }), (err) => err.statusCode === 401);
 });
 
-test('[UNIT] narrowAudience enforces strict rank ordering, recipient requirement, step-up, and fail-closed audit', async () => {
-  // Widening forbidden (anonymous_mode -> private_to_recipient and -> public_in_group)
-  for (const targetAudience of ['private_to_recipient', 'public_in_group']) {
-    const db = createFakeDbGateway({
-      supportCase: { id: 1, case_ref: CASE_REF, feedback_id: 2, organization_id: 20, audience_scope: 'anonymous_mode', target_recipient_user_id: 42 },
-    });
+test('[UNIT] declining needs a waiting request, and the decline is audited with its notice', async () => {
+  for (const [status, expected] of [['completed', 409], ['declined', 409], [null, 404]]) {
+    const db = createFakeDbGateway({ identityRequest: status && { id: 5, organizationId: 20, requestedByUserId: 33, caseRef: CASE_REF, status } });
     await assert.rejects(
-      makeService(db).narrowAudience({
-        authContext: { userId: 1, tokenVersion: '1' },
-        caseRef: CASE_REF,
-        body: { targetAudience, reason: VALID_REASON, currentPassword: VALID_PASSWORD },
-        requestId: REQUEST_ID,
-      }),
-      (err) => err.statusCode === 403 && err.code === 'AUDIENCE_WIDENING_FORBIDDEN',
+      makeService(db).declineRequest({ authContext: { userId: 1, tokenVersion: '1' }, identityRequestId: '5', body: { reason: VALID_REASON } }),
+      (err) => err.statusCode === expected,
     );
     assert.equal(db.updates.length, 0);
-    assert.equal(db.auditRows.length, 0);
+    assert.equal(db.notices.length, 0);
   }
-
-  // Same audience -> 409 INVALID_STATE_TRANSITION
-  {
-    const db = createFakeDbGateway({
-      supportCase: { id: 1, case_ref: CASE_REF, feedback_id: 2, organization_id: 20, audience_scope: 'private_to_recipient', target_recipient_user_id: 42 },
-    });
-    await assert.rejects(
-      makeService(db).narrowAudience({
-        authContext: { userId: 1, tokenVersion: '1' },
-        caseRef: CASE_REF,
-        body: { targetAudience: 'private_to_recipient', reason: VALID_REASON, currentPassword: VALID_PASSWORD },
-        requestId: REQUEST_ID,
-      }),
-      (err) => err.statusCode === 409 && err.code === 'INVALID_STATE_TRANSITION',
-    );
-    assert.equal(db.updates.length, 0);
-  }
-
-  // public_in_group -> private_to_recipient with null recipient -> 409 AUDIENCE_NARROWING_REQUIRES_RECIPIENT
-  {
-    const db = createFakeDbGateway({
-      supportCase: { id: 1, case_ref: CASE_REF, feedback_id: 2, organization_id: 20, audience_scope: 'public_in_group', target_recipient_user_id: null },
-    });
-    await assert.rejects(
-      makeService(db).narrowAudience({
-        authContext: { userId: 1, tokenVersion: '1' },
-        caseRef: CASE_REF,
-        body: { targetAudience: 'private_to_recipient', reason: VALID_REASON, currentPassword: VALID_PASSWORD },
-        requestId: REQUEST_ID,
-      }),
-      (err) => err.statusCode === 409 && err.code === 'AUDIENCE_NARROWING_REQUIRES_RECIPIENT',
-    );
-    assert.equal(db.updates.length, 0);
-  }
-
-  // Happy path narrowing + audit
-  {
-    const db = createFakeDbGateway({
-      supportCase: { id: 1, case_ref: CASE_REF, feedback_id: 2, organization_id: 20, audience_scope: 'public_in_group', target_recipient_user_id: 42 },
-    });
-    const res = await makeService(db).narrowAudience({
-      authContext: { userId: 1, tokenVersion: '1' },
-      caseRef: CASE_REF,
-      body: { targetAudience: 'private_to_recipient', reason: VALID_REASON, currentPassword: VALID_PASSWORD },
-      requestId: REQUEST_ID,
-    });
-    assert.equal(res.statusCode, 200);
-    assert.deepEqual(res.data, {
-      caseRef: CASE_REF,
-      previousAudience: 'public_in_group',
-      audienceScope: 'private_to_recipient',
-    });
-    assert.equal(db.updates.length, 1);
-    assert.equal(db.auditRows.length, 1);
-    assert.equal(db.auditRows[0].actionCode, 'SUPPORT_AUDIENCE_NARROWED');
-    assert.equal(db.auditRows[0].organizationId, null);
-    assert.equal(db.auditRows[0].reasonText, null);
-    assert.deepEqual(JSON.parse(db.auditRows[0].metadataJson), {
-      action: 'audience_narrowed',
-      fromAudience: 'public_in_group',
-      toAudience: 'private_to_recipient',
-    });
-    assert.equal(db.auditRows[0].metadataJson.includes(VALID_PASSWORD), false);
-    assert.equal(db.auditRows[0].metadataJson.includes(VALID_REASON), false);
-  }
-
-  // Audit write failure rolls back audience update
-  {
-    const db = createFakeDbGateway({
-      supportCase: { id: 1, case_ref: CASE_REF, feedback_id: 2, organization_id: 20, audience_scope: 'private_to_recipient', target_recipient_user_id: 42 },
-      failAudit: true,
-    });
-    await assert.rejects(
-      makeService(db).narrowAudience({
-        authContext: { userId: 1, tokenVersion: '1' },
-        caseRef: CASE_REF,
-        body: { targetAudience: 'anonymous_mode', reason: VALID_REASON, currentPassword: VALID_PASSWORD },
-        requestId: REQUEST_ID,
-      }),
-      /Simulated immutable audit write failure/u,
-    );
-    assert.equal(db.currentCase.audience_scope, 'private_to_recipient');
-    assert.equal(db.committedCount, 0);
-    assert.equal(db.rolledBackCount, 1);
-  }
+  const db = createFakeDbGateway({ identityRequest: { id: 5, organizationId: 20, requestedByUserId: 33, caseRef: CASE_REF, status: 'pending' } });
+  const done = await makeService(db).declineRequest({ authContext: { userId: 1, tokenVersion: '1' }, identityRequestId: '5', body: { reason: VALID_REASON } });
+  assert.deepEqual(done.data, { id: '5', status: 'declined' });
+  assert.equal(db.updates.length, 1);
+  assert.equal(db.notices.length, 1);
+  assert.deepEqual(db.auditRows.map((row) => [row.actionCode, row.targetRef, row.reasonText]), [['SUPPORT_IDENTITY_REQUEST_DECLINED', CASE_REF, null]]);
 });
 
-test('[MOCK HTTP] routes serve canonical envelopes for 503 unconfigured store and 200 audience narrowing', async (t) => {
+test('[MOCK HTTP] routes serve canonical envelopes; the narrowing route is gone', async (t) => {
   const db = createFakeDbGateway({
-    supportCase: { id: 1, case_ref: CASE_REF, feedback_id: 2, organization_id: 20, audience_scope: 'private_to_recipient', target_recipient_user_id: 42 },
+    supportCase: { id: 1, case_ref: CASE_REF, feedback_id: 2, organization_id: 20 },
   });
   const service = makeService(db, null);
 
@@ -475,17 +375,6 @@ test('[MOCK HTTP] routes serve canonical envelopes for 503 unconfigured store an
   assert.equal(accessBody.error.code, 'APPROVAL_STORE_NOT_CONFIGURED');
   assert.equal(accessBody.error.requestId, REQUEST_ID);
 
-  const narrowRes = await fetch(`${baseUrl}/support/cases/${CASE_REF}/audience`, {
-    method: 'PATCH',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ targetAudience: 'anonymous_mode', reason: VALID_REASON, currentPassword: VALID_PASSWORD }),
-  });
-  assert.equal(narrowRes.status, 200);
-  const narrowBody = await narrowRes.json();
-  assert.deepEqual(narrowBody.data, {
-    caseRef: CASE_REF,
-    previousAudience: 'private_to_recipient',
-    audienceScope: 'anonymous_mode',
-  });
-  assert.equal(narrowBody.meta.requestId, REQUEST_ID);
+  const narrowRes = await fetch(`${baseUrl}/support/cases/${CASE_REF}/audience`, { method: 'PATCH' });
+  assert.equal(narrowRes.status, 404);
 });

@@ -7,6 +7,7 @@ export function createLearningPulseApi(apiClient) {
     throw new TypeError('Learning Pulse API requires the shared API client');
   }
   return Object.freeze({
+    cohorts: ({ signal } = {}) => apiClient.get('/me/learning-cohorts', { signal }).then(dataOf),
     list: (organizationPublicId = null, { signal, params } = {}) => {
       const path = organizationPublicId
         ? `/orgs/${encodeURIComponent(organizationPublicId)}/pulses`

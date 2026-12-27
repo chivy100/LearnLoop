@@ -168,20 +168,32 @@ export function createIdentityController({
         now,
       });
     },
-
-    async markRolesSeen(req, res) {
-      const data = await authService.markRolesSeen({ authContext: req.auth, seenUntil: req.body.seenUntil });
-      return sendSuccess(res, { data, requestId: req.requestId, now });
-    },
   });
 }
 
 export function createAccountOwnerController({
   accountLifecycleService,
+  authService = null,
   cookieSecure = false,
   now = () => new Date(),
 } = {}) {
   return Object.freeze({
+    async previewSelfDelete(req, res) {
+      return sendSuccess(res, { statusCode: 200, data: await accountLifecycleService.previewClosure({ authContext: req.auth }), requestId: req.requestId, now });
+    },
+
+    async changePassword(req, res) {
+      const { responseBody, refreshCookie } = await authService.changePassword({
+        authContext: req.auth,
+        payload: req.body,
+        userAgent: req.headers?.['user-agent'],
+        ip: req.ip || req.socket?.remoteAddress,
+        requestId: req.requestId,
+      });
+      setRefreshCookie(res, { ...refreshCookie, secure: cookieSecure });
+      return sendSuccess(res, { statusCode: 200, data: responseBody, requestId: req.requestId, now });
+    },
+
     async requestSelfDelete(req, res) {
       const parsed = accountCloseBodySchema.safeParse(req.body);
       if (!parsed.success) {

@@ -1,10 +1,9 @@
-/** CSV role and skill import, publisher request limits, and the new-role notice, against live MySQL. */
+/** CSV role and skill import, and publisher request limits, against live MySQL. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { parseEnv } from '../../src/config/env.js';
 import { createDbGateway } from '../../src/db/gateway.js';
-import { createAuthRepository } from '../../src/modules/identity/auth.repository.js';
 import { createMarketImportBatchRepository } from '../../src/modules/market/import-batch.repository.js';
 import { createMarketImportBatchService } from '../../src/modules/market/import-batch.service.js';
 import { MARKET_SYNC_FETCH_ACTION, reserveProviderFetches, withMarketSyncLock } from '../../src/modules/market/providers/sync-limits.js';
@@ -128,32 +127,4 @@ test('[GATED MYSQL INTEGRATION] a publisher is asked no more than its daily limi
   assert.equal(await first, 'done');
   await assert.rejects(withMarketSyncLock({ dbGateway: db }, async () => { throw new Error('sync failed'); }), /sync failed/u);
   assert.equal(await withMarketSyncLock({ dbGateway: db }, async () => 'again'), 'again', 'a finished or failed sync frees the lock');
-});
-
-test('[GATED MYSQL INTEGRATION] a new organization role is announced until the person has seen it', options, async (t) => {
-  const { db, q, insert, user } = connect(t);
-  const run = randomUUID().slice(0, 8);
-  const [member, admin] = [await user('member'), await user('org-admin')];
-  const orgId = await insert('organizations', { public_id: randomUUID(), slug: `org-${run}`, name: `Org ${run}`, status: 'approved', created_by_user_id: admin.id });
-  const membershipId = await insert('org_memberships', { user_id: member.id, organization_id: orgId, status: 'active', assigned_by_user_id: admin.id });
-  const grant = (roleCode) => insert('membership_roles', { org_membership_id: membershipId, role_code: roleCode, status: 'active', assigned_by_user_id: admin.id });
-  const oldRole = await grant('learner');
-  await q('UPDATE membership_roles SET updated_at = UTC_TIMESTAMP(3) - INTERVAL 31 DAY WHERE id = ?', [oldRole]);
-  await grant('instructor');
-
-  const auth = createAuthRepository({ dbGateway: db, auditWriter: createAuditWriter() });
-  const context = async () => (await auth.getLiveUserContextsByPublicId(member.publicId)).orgContexts[0];
-  const before = await context();
-  assert.deepEqual([before.roles, before.newRoles], [['learner', 'instructor'], ['instructor']], 'a role held for long is not news');
-
-  await auth.markRolesSeen({ userId: member.id, seenUntil: new Date(before.newRolesGrantedAt) });
-  assert.deepEqual((await context()).newRoles, []);
-  await new Promise((resolve) => { setTimeout(resolve, 20); });
-  await grant('mentor');
-  assert.deepEqual((await context()).newRoles, ['mentor'], 'a later role is announced again');
-  await auth.markRolesSeen({ userId: member.id, seenUntil: new Date(0) });
-  assert.deepEqual((await context()).newRoles, ['mentor'], 'the mark never moves back');
-  await auth.markRolesSeen({ userId: member.id, seenUntil: new Date('2999-01-01') });
-  await q("UPDATE membership_roles SET updated_at = UTC_TIMESTAMP(3) + INTERVAL 1 SECOND WHERE org_membership_id = ? AND role_code = 'mentor'", [membershipId]);
-  assert.deepEqual((await context()).newRoles, ['mentor'], 'a date in the future cannot hide later roles');
 });

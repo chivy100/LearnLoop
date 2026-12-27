@@ -250,7 +250,8 @@ test('[GATED MYSQL INTEGRATION] live Education Intelligence N=10, primary/comple
       requestId: randomUUID(),
     });
     // Only the pool shared by several classes is returned: never a class, never a pool of one class.
-    assert.deepEqual(empReport.cells.map((c) => c.id), [`pool-shared-${shortId}`]);
+    // The pool code is an internal name, so the partner sees a number instead.
+    assert.deepEqual(empReport.cells.map((c) => c.id), ['pool-1']);
     const empVisible = empReport.cells[0];
     assert.ok(empVisible);
     assert.equal(Object.hasOwn(empVisible.metrics, 'responseCount'), false, 'employer must not see responseCount');

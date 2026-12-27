@@ -109,7 +109,7 @@ function createStatefulMockDbGateway({ liveDb = 'learnloop_dev', failOnTable = n
                 case 'aggregate_snapshots': return [params[0], params[2], params[3]];
                 case 'improvement_proposals': return [params[0], 'DEMO: Thêm buổi lab gỡ lỗi bất đồng bộ có hướng dẫn'];
                 case 'proposal_updates': return [params[0]];
-                case 'you_said_we_did_items': return [params[0], 'DEMO: Đã thêm giờ hỏi đáp ngoài buổi học'];
+                case 'you_said_we_did_items': return [params[0], 'DEMO: Thêm giờ hỏi đáp ngoài buổi học'];
                 case 'study_groups': return [params[0]];
                 case 'group_memberships': return [params[0], params[1]];
                 case 'community_posts': return [params[0], 'DEMO: Viết unit test bất đồng bộ sao cho rõ ràng?'];
@@ -325,4 +325,21 @@ test('rolls back entire transaction on mid-flight error', async () => {
     /SIMULATED_SEED_FAILURE_study_groups/,
   );
   assert.deepEqual(dbGateway.getCounts(), {});
+});
+
+test('a closed demo account stops the seed with a clear message before anything is written', async () => {
+  const gateway = createStatefulMockDbGateway();
+  const [first] = buildDemoUsersCatalog();
+  gateway.seedExternalRow('users', { id: 9999, public_id: first.publicId, status: 'closed' });
+  await assert.rejects(
+    runDemoSeed({
+      dbGateway: { withTransaction: (fn) => gateway.withTransaction((tx) => fn({
+        execute: async (sql, params) => (/status = 'closed'/u.test(sql) ? [[{ id: 9999 }]] : tx.execute(sql, params)),
+      })) },
+      hashPassword: async () => 'hash', demoPassword: TEST_SYNTHETIC_PASSWORD, senderRefKey: 'k'.repeat(43),
+      appEnv: 'development', nodeEnv: 'development', databaseName: 'learnloop_dev',
+    }),
+    { code: 'DEMO_ACCOUNT_CLOSED' },
+  );
+  assert.deepEqual(gateway.getCounts(), { users: 1 });
 });

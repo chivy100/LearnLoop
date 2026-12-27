@@ -14,8 +14,8 @@ export function normalizeMarketDatasetMode(value) {
 export function getMarketDatasetOptions() {
   return Object.freeze([
     Object.freeze({ value: 'real', label: t('Thực tế'), description: t('Chỉ dữ liệu thực tế đã xác minh') }),
-    Object.freeze({ value: 'synthetic', label: t('Demo'), description: t('Chỉ dữ liệu mô phỏng phục vụ trình diễn') }),
-    Object.freeze({ value: 'all', label: t('Tất cả'), description: t('Hiển thị cả dữ liệu thực tế và mô phỏng kèm nhãn riêng') }),
+    Object.freeze({ value: 'synthetic', label: t('Minh họa'), description: t('Chỉ dữ liệu minh họa phục vụ trình diễn') }),
+    Object.freeze({ value: 'all', label: t('Tất cả'), description: t('Hiển thị cả dữ liệu thực tế và minh họa kèm nhãn riêng') }),
   ]);
 }
 

@@ -12,6 +12,7 @@ import EmptyState from '../components/ui/empty-state.jsx';
 import { SkeletonCardList } from '../components/ui/skeleton.jsx';
 import StatusNotice from '../components/ui/status-notice.jsx';
 import { t } from '../i18n/locale.js';
+import { SKILL_LEVEL_LABELS } from '../features/growth/growth-shared.js';
 
 export default function EvidenceReviewPage() {
   const { orgId } = useParams();
@@ -37,6 +38,7 @@ export default function EvidenceReviewPage() {
   useEffect(() => { load(); }, [load]);
 
   async function decide(item, outcome) {
+    const reviewedLevel = item.skill?.proficiencyLevel;
     const notes = selection[item.evidenceId]?.notes || '';
     if (['needs_revision', 'rejected'].includes(outcome) && !notes.trim()) {
       setError(t('Vui lòng nhập ghi chú trước khi yêu cầu chỉnh sửa hoặc từ chối minh chứng.'));
@@ -47,7 +49,7 @@ export default function EvidenceReviewPage() {
     setError(null);
     setNotice('');
     try {
-      await evidenceReviewApi.decideEvidenceReview(orgId, item.evidenceId, { outcome, notes: notes || null });
+      await evidenceReviewApi.decideEvidenceReview(orgId, item.evidenceId, { outcome, notes: notes || null, ...(reviewedLevel ? { reviewedLevel } : {}) });
       setNotice(t('Đã lưu kết quả duyệt minh chứng.'));
       await load();
     } catch (requestError) {
@@ -91,6 +93,7 @@ export default function EvidenceReviewPage() {
                     <div>
                       <h2 className="mt-0 text-lg font-semibold text-ink">{item.skill?.name}: {item.title}</h2>
                       <p className="text-sm text-text-secondary mt-0.5">{item.owner?.displayName}</p>
+                      {item.skill?.proficiencyLevel && <p className="text-sm text-text-secondary mt-0.5">{t('Phê duyệt sẽ xác minh mức {level}.', { level: SKILL_LEVEL_LABELS[item.skill.proficiencyLevel] })}</p>}
                     </div>
                     <span className="status-pill status-candidate">{t('Chờ duyệt')}</span>
                   </div>
@@ -109,9 +112,11 @@ export default function EvidenceReviewPage() {
                       id={noteId}
                       name={`reviewNote_${item.evidenceId}`}
                       rows={3}
+                      maxLength={1000}
                       value={selection[item.evidenceId]?.notes ?? ''}
                       onChange={(event) => setSelection({ ...selection, [item.evidenceId]: { notes: event.target.value } })}
                     />
+                    <small className="text-muted">{t('Người học đọc được ghi chú này.')}</small>
                   </label>
                   <div className="button-row mt-4">
                     <Button disabled={busy} onClick={() => decide(item, 'approved')}>{t('Phê duyệt')}</Button>

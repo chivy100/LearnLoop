@@ -205,7 +205,7 @@ export default function WatchlistsPage() {
       <PageHeader
         eyebrow={t('Theo dõi cá nhân')}
         title={t('Danh sách theo dõi của tôi')}
-        description={t('Lưu các vai trò, kỹ năng và tin tuyển dụng bạn quan tâm trong không gian riêng. Tìm việc làm ra cả tin thực tế và tin mô phỏng (luôn gắn nhãn "Minh họa").')}
+        description={t('Lưu các vai trò, kỹ năng và tin tuyển dụng bạn quan tâm trong không gian riêng. Tìm việc làm ra cả tin thực tế và tin minh họa (luôn gắn nhãn "Minh họa").')}
         actions={
           <Button type="button" variant="primary" onClick={() => setCreateOpen(true)}>
             <Plus size={15} aria-hidden="true" />
@@ -319,7 +319,7 @@ export default function WatchlistsPage() {
                       ? catalog.roles.find((role) => String(role.id) === String(entry.canonicalRoleId))?.name
                       : entry.canonicalSkillId
                         ? catalog.skills.find((skill) => String(skill.id) === String(entry.canonicalSkillId))?.name
-                        : (savedJob ? jobOptionLabel(savedJob) : t('Việc làm #{jobPostingId}', { jobPostingId: entry.jobPostingId }));
+                        : (savedJob ? jobOptionLabel(savedJob) : t('Việc làm đã lưu'));
                     return (
                       <li key={entry.id} className="flex items-center justify-between gap-2 rounded-lg bg-subtle/60 px-3 py-2 text-sm">
                         {label && watchlistEntryPath(entry, savedJob)

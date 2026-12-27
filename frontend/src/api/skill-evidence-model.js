@@ -1,4 +1,5 @@
 import { t } from '../i18n/locale.js';
+import { localToday } from '../features/growth/growth-shared.js';
 export function buildSkillEvidencePayload({ title, evidenceType, description, evidenceUrl, completedOn }) {
   const errors = {};
   const cleanTitle = String(title ?? '').trim();
@@ -27,6 +28,8 @@ export function buildSkillEvidencePayload({ title, evidenceType, description, ev
     const parsedDate = dateMatch ? new Date(`${cleanCompletedOn}T00:00:00.000Z`) : null;
     if (!dateMatch || Number(dateMatch[1]) < 1000 || parsedDate.toISOString().slice(0, 10) !== cleanCompletedOn) {
       errors.completedOn = t('Vui lòng nhập ngày có thật theo dạng YYYY-MM-DD.');
+    } else if (cleanCompletedOn > localToday()) {
+      errors.completedOn = t('Ngày hoàn thành không được ở tương lai.');
     }
   }
   if (!['github', 'portfolio', 'public_demo', 'external_document'].includes(evidenceType)) {

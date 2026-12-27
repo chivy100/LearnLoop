@@ -1,70 +1,110 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AppError } from '../../src/shared/errors/app-error.js';
+import { codeFromName, nameKey, wordsKey } from '../../src/shared/text-key.js';
+import { planProposal, subjectKey } from '../../src/modules/market/taxonomy.rules.js';
 import { createTaxonomyService } from '../../src/modules/market/taxonomy.service.js';
+
+const catalog = () => ({
+  roles: [{ id: '1', code: 'backend', name: 'Backend Developer', domainTrack: 'software_engineering', status: 'active' }],
+  skills: [
+    { id: '10', code: 'docker', name: 'Docker', category: 'devops', status: 'active' },
+    { id: '11', code: 'lop', name: 'Lớp', category: null, status: 'active' },
+    { id: '12', code: 'perl', name: 'Perl', category: null, status: 'deprecated' },
+  ],
+  aliases: [{ id: '5', canonicalSkillId: '10', alias: 'Moby' }],
+  requirements: [{ canonicalRoleId: '1', canonicalSkillId: '10' }],
+});
+const failsWith = (code, issue) => (error) => error instanceof AppError && error.code === code && (!issue || error.details[0].issue === issue);
+
+test('text matching keeps accents, other alphabets and symbols', () => {
+  assert.notEqual(wordsKey('Lớp học'), wordsKey('Lợp học'));
+  assert.equal(wordsKey('  Lớp   học! '), wordsKey('lớp học'));
+  assert.notEqual(wordsKey('日本語'), wordsKey('中文'));
+  assert.equal(wordsKey('Lớp học'.normalize('NFD')), wordsKey('Lớp học'));
+  assert.equal(new Set(['C', 'C++', 'C#'].map(nameKey)).size, 3);
+  assert.equal(codeFromName('Đám mây'), 'dam-may');
+  assert.equal(codeFromName('日本語'), '');
+});
+
+test('a proposal that repeats a name, code or alternative name is refused when it is sent', () => {
+  const add = (proposedTerm, extra = {}) => planProposal(catalog(), { proposalKind: 'new_skill', proposedTerm, ...extra });
+  assert.throws(() => add('docker'), failsWith('TAXONOMY_TERM_EXISTS', 'SKILL'));
+  assert.throws(() => add('MOBY'), failsWith('TAXONOMY_TERM_EXISTS', 'ALIAS'));
+  assert.throws(() => add('Perl'), failsWith('TAXONOMY_TERM_EXISTS', 'SKILL_RETIRED'));
+  assert.throws(() => add('Containers', { code: 'docker' }), failsWith('TAXONOMY_TERM_EXISTS', 'CODE'));
+  assert.throws(() => add('日本語'), failsWith('TAXONOMY_CODE_REQUIRED'));
+  assert.equal(add('日本語', { code: 'japanese' }).change.code, 'japanese');
+  // A different word with the same letters without accents is a new skill with its own code.
+  assert.equal(add('Lợp').change.code, 'lop-2');
+  assert.throws(() => planProposal(catalog(), { proposalKind: 'add_requirement', targetRoleId: '1', targetSkillId: '10', importanceTier: 'core_required', weightPct: 1 }), failsWith('TAXONOMY_TERM_EXISTS', 'REQUIREMENT'));
+  assert.throws(() => planProposal(catalog(), { proposalKind: 'retire_skill', targetSkillId: '10', replacementId: '10' }), failsWith('VALIDATION_ERROR'));
+  assert.throws(() => planProposal(catalog(), { proposalKind: 'restore_skill', targetSkillId: '10' }), failsWith('INVALID_REFERENCE'));
+  assert.equal(planProposal(catalog(), { proposalKind: 'restore_skill', targetSkillId: '12' }).term, 'Perl');
+});
+
+test('two pending proposals collide on the same new name or the same entry', () => {
+  const key = (value) => subjectKey({ proposalKind: value.proposalKind, ...planProposal(catalog(), value) });
+  assert.equal(key({ proposalKind: 'new_skill', proposedTerm: 'Helm' }), key({ proposalKind: 'alias_to_skill', proposedTerm: 'helm', targetSkillId: '10' }));
+  assert.equal(key({ proposalKind: 'retire_skill', targetSkillId: '10' }), key({ proposalKind: 'edit_skill', targetSkillId: '10', name: 'Docker Engine', category: 'devops' }));
+  assert.notEqual(key({ proposalKind: 'new_skill', proposedTerm: 'Helm' }), key({ proposalKind: 'new_role', proposedTerm: 'Helm' }));
+});
 
 function setup() {
   const calls = [];
+  const notices = [];
+  const stored = [];
   const tx = { marker: 'same-transaction' };
   const repository = {
     async withRead(callback) { return callback(tx); },
-    async withPlatformAdmin(actor, callback) { calls.push(['admin', actor]); if (actor !== 'admin') throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Platform Admin access is required' }); return callback(tx, actor); },
-    async list(_tx, includeDeprecated) { calls.push(['list', _tx, includeDeprecated]); return { roles: [], skills: [], aliases: [], requirements: [] }; },
-    async createRole(_tx, value) { calls.push(['role', _tx, value]); return { id: '11', ...value }; },
-    async createSkill(_tx, value) { calls.push(['skill', _tx, value]); return { id: '12', ...value }; },
-    async addAlias(_tx, actor, value) { calls.push(['alias', _tx, actor, value]); return { id: '13', canonicalSkillId: value.canonicalSkillId }; },
-    async addRequirement(_tx, value) { calls.push(['requirement', _tx, value]); return value; },
-    async deprecate(_tx, kind, id, replacement) { calls.push(['deprecate', _tx, kind, id, replacement]); return { id, status: 'deprecated' }; },
-    async createProposal(_tx, actor, value) { calls.push(['proposal-create', _tx, actor, value]); return { id: '21', proposalKind: value.proposalKind }; },
-    async pendingProposals(_tx) { calls.push(['proposal-list', _tx]); return [{ id: '21', proposalKind: 'new_role', status: 'pending_human_review' }]; },
-    async reviewProposal(_tx, actor, id, decision) { calls.push(['proposal-review', _tx, actor, id, decision]); return { id, proposalKind: 'new_role', status: decision.decision === 'approve' ? 'approved' : 'rejected' }; },
+    async withPlatformAdmin(actor, callback) { if (!['maker', 'checker'].includes(actor)) throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Platform Admin access is required' }); return callback(tx, actor); },
+    async list(_tx, includeDeprecated) { calls.push(['list', includeDeprecated]); return catalog(); },
+    async lockPendingProposals() { return stored.filter((row) => row.status === 'pending_human_review').map((row) => ({ ...row, term: row.proposedTerm })); },
+    async insertProposal(_tx, actor, value) { const row = { id: String(stored.length + 1), proposalKind: value.proposalKind, proposedTerm: value.term, targetRoleId: value.targetRoleId, targetSkillId: value.targetSkillId, change: value.change, status: 'pending_human_review', proposedByUserId: actor }; stored.push(row); return row; },
+    async findProposal(_tx, id) { return stored.find((row) => row.id === id) ?? null; },
+    async listProposals(_tx, view) { return stored.filter((row) => (view === 'pending') === (row.status === 'pending_human_review')); },
+    async closeProposal(_tx, id, value) { Object.assign(stored.find((row) => row.id === id), value); },
+    async platformAdminIds() { return ['maker', 'checker']; },
+    async createSkill(_tx, value) { calls.push(['skill', value]); return { id: '99', ...value }; },
+    async removeAlias(_tx, id) { calls.push(['remove-alias', id]); },
   };
-  const audit = { async record(input) { calls.push(['audit', input.tx, input.actionCode, input.actorUserId]); } };
-  return { service: createTaxonomyService({ repository, auditWriter: audit }), calls };
+  const audit = { async record(input) { assert.equal(input.tx, tx); calls.push(['audit', input.actionCode, input.actorUserId]); } };
+  const notifier = { async notify(_tx, notice) { notices.push(notice); } };
+  return { service: createTaxonomyService({ repository, auditWriter: audit, notifier }), calls, notices, stored };
 }
+const by = (userId) => ({ authContext: { userId } });
 
-test('public taxonomy list is read-only and omits deprecated terms by default', async () => {
+test('a change reaches the catalogue only when a second Platform Admin approves it', async () => {
+  const { service, calls, notices } = setup();
+  const sent = await service.createProposal({ ...by('maker'), payload: { proposalKind: 'new_skill', proposedTerm: 'Helm', category: 'devops' } });
+  assert.equal(sent.isOwn, true);
+  assert.equal(sent.proposedByUserId, undefined);
+  assert.equal(calls.some((call) => call[0] === 'skill'), false);
+  assert.equal(notices[0].event, 'TAXONOMY_PROPOSAL_WAITING');
+  await assert.rejects(service.reviewProposal({ ...by('maker'), proposalId: sent.id, payload: { decision: 'approve' } }), failsWith('RECUSAL_REQUIRED'));
+  await assert.rejects(service.createProposal({ ...by('checker'), payload: { proposalKind: 'new_skill', proposedTerm: 'HELM' } }), failsWith('TAXONOMY_PROPOSAL_PENDING'));
+  const done = await service.reviewProposal({ ...by('checker'), proposalId: sent.id, payload: { decision: 'approve' } });
+  assert.equal(done.status, 'approved');
+  assert.deepEqual(calls.find((call) => call[0] === 'skill')[1], { code: 'helm', name: 'Helm', category: 'devops' });
+  assert.deepEqual(calls.filter((call) => call[0] === 'audit').map((call) => call[1]), ['TAXONOMY_PROPOSAL_CREATED', 'TAXONOMY_PROPOSAL_APPROVED', 'TAXONOMY_SKILL_CREATED']);
+  assert.deepEqual([notices.at(-1).event, notices.at(-1).to, notices.at(-1).params.status], ['TAXONOMY_PROPOSAL_DECIDED', 'maker', 'approved']);
+  await assert.rejects(service.reviewProposal({ ...by('checker'), proposalId: sent.id, payload: { decision: 'approve' } }), failsWith('TAXONOMY_PROPOSAL_ALREADY_REVIEWED'));
+});
+
+test('rejecting needs a reason, and only the sender can withdraw', async () => {
   const { service, calls } = setup();
-  await service.publicList();
-  assert.deepEqual(calls[0], ['list', { marker: 'same-transaction' }, false]);
+  const sent = await service.createProposal({ ...by('maker'), payload: { proposalKind: 'remove_alias', aliasId: '5' } });
+  await assert.rejects(service.reviewProposal({ ...by('checker'), proposalId: sent.id, payload: { decision: 'reject' } }), failsWith('VALIDATION_ERROR'));
+  await assert.rejects(service.withdrawProposal({ ...by('checker'), proposalId: sent.id }), failsWith('FORBIDDEN'));
+  assert.equal((await service.withdrawProposal({ ...by('maker'), proposalId: sent.id })).status, 'withdrawn');
+  assert.equal(calls.some((call) => call[0] === 'remove-alias'), false);
+  assert.equal((await service.listProposals({ ...by('maker'), query: { view: 'decided' } })).length, 1);
+  await assert.rejects(service.listProposals(by('learner')), failsWith('FORBIDDEN'));
 });
 
-test('Platform Admin taxonomy writes audit on the same transaction', async () => {
-  const { service, calls } = setup();
-  await service.createRole({ authContext: { userId: 'admin' }, payload: { code: 'cloud.engineer', name: 'Cloud Engineer', domainTrack: 'cloud_infrastructure' } });
-  const writeIndex = calls.findIndex((call) => call[0] === 'role');
-  const auditIndex = calls.findIndex((call) => call[0] === 'audit');
-  assert.ok(writeIndex >= 0 && auditIndex > writeIndex);
-  assert.equal(calls[writeIndex][1], calls[auditIndex][1]);
-  assert.equal(calls[auditIndex][2], 'TAXONOMY_ROLE_CREATED');
-});
-
-test('taxonomy writes reject unapproved conditional tracks and unknown payload fields', async () => {
+test('the service exposes no direct way to edit, retire or remove a catalogue entry', () => {
   const { service } = setup();
-  await assert.rejects(service.createRole({ authContext: { userId: 'admin' }, payload: { code: 'security', name: 'Security', domainTrack: 'cybersecurity_conditional' } }), (error) => error instanceof AppError && error.statusCode === 422);
-  await assert.rejects(service.createSkill({ authContext: { userId: 'admin' }, payload: { code: 'linux', name: 'Linux', status: 'approved' } }), (error) => error instanceof AppError && error.statusCode === 422);
-});
-
-test('taxonomy write requires server-side Platform Admin authorization', async () => {
-  const { service } = setup();
-  await assert.rejects(service.createSkill({ authContext: { userId: 'learner' }, payload: { code: 'linux', name: 'Linux' } }), (error) => error instanceof AppError && error.statusCode === 403);
-});
-
-test('alias and requirement records have strict target and bounded weight', async () => {
-  const { service } = setup();
-  await service.addAlias({ authContext: { userId: 'admin' }, payload: { canonicalSkillId: '12', alias: '  JS  ' } });
-  await service.addRequirement({ authContext: { userId: 'admin' }, payload: { canonicalRoleId: '11', canonicalSkillId: '12', importanceTier: 'core_required', weightPct: 65 } });
-  await assert.rejects(service.addRequirement({ authContext: { userId: 'admin' }, payload: { canonicalRoleId: '11', canonicalSkillId: '12', weightPct: 101 } }), (error) => error instanceof AppError && error.statusCode === 422);
-});
-
-test('taxonomy proposals require a Platform Admin review and approval metadata is audited in the transaction', async () => {
-  const { service, calls } = setup();
-  await service.createProposal({ authContext: { userId: 'admin' }, payload: { proposalKind: 'new_role', proposedTerm: 'Backend Developer' } });
-  assert.equal((await service.pendingProposals({ authContext: { userId: 'admin' } }))[0].status, 'pending_human_review');
-  await service.reviewProposal({ authContext: { userId: 'admin' }, proposalId: '21', payload: { decision: 'approve', domainTrack: 'software_engineering' } });
-  const review = calls.find((call) => call[0] === 'proposal-review');
-  const audit = calls.filter((call) => call[0] === 'audit').at(-1);
-  assert.equal(review[1], audit[1]);
-  assert.equal(review[4].domainTrack, 'software_engineering');
-  await assert.rejects(service.reviewProposal({ authContext: { userId: 'learner' }, proposalId: '21', payload: { decision: 'approve' } }), (error) => error instanceof AppError && error.statusCode === 403);
+  for (const name of ['createRole', 'updateRole', 'updateSkill', 'addRequirement', 'removeAlias', 'removeRequirement', 'deprecate']) {
+    assert.equal(service[name], undefined, name);
+  }
 });

@@ -6,6 +6,7 @@ import { listOrganizationMembers } from '../api/org-members.js';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
 import Alert from '../components/ui/alert.jsx';
 import Button from '../components/ui/button.jsx';
+import RevealPanel from '../components/ui/reveal-panel.jsx';
 import { Card } from '../components/ui/card.jsx';
 import Dialog from '../components/ui/dialog.jsx';
 import Input from '../components/ui/input.jsx';
@@ -30,10 +31,9 @@ const FIELDS = {
   termLabel: { label: () => t('Học kỳ'), required: true, maxLength: 80 },
   startDate: { label: () => t('Ngày bắt đầu'), type: 'date' },
   endDate: { label: () => t('Ngày kết thúc'), type: 'date' },
-  similarityPoolKey: { label: () => t('Mã nhóm so sánh'), maxLength: 80 },
+  similarityPoolKey: { label: () => t('Mã nhóm so sánh'), maxLength: 80, hint: () => t('Các khóa cùng mã được gộp thành một nhóm trong báo cáo chia sẻ cho nhà tuyển dụng. Để trống thì khóa không vào báo cáo đó.') },
 };
 
-const SELECT_CLASS = 'min-h-11 w-full rounded-xl border border-border bg-white px-3 text-ink';
 
 /** One request at a time: a second submit while the first is on its way is ignored. */
 function useSingleFlight() {
@@ -59,7 +59,25 @@ function useSingleFlight() {
   return { busy, error, run };
 }
 
-function ConfirmDialog({ target, busy, error, onConfirm, onClose }) {
+const parentArchived = (error) => (error?.response?.data?.error ?? error)?.details?.some((detail) => detail.issue === 'INACTIVE_PARENT') ?? false;
+
+/** Names what still sits under the item, and where to deal with it. */
+function StillInUse({ error, kind }) {
+  const body = error?.response?.data?.error ?? error;
+  if (body?.code !== 'HIERARCHY_IN_USE') return null;
+  return (
+    <div className="mt-2 text-sm">
+      <p>{kind === 'units'
+        ? t('Đang còn chương trình thuộc đơn vị này. Sang mục Chương trình để lưu trữ hoặc chuyển sang đơn vị khác:')
+        : t('Đang còn khóa thuộc chương trình này. Sang mục Khóa đào tạo để lưu trữ hoặc chuyển sang chương trình khác:')}</p>
+      <ul className="mt-1 list-disc pl-5">
+        {(body.details ?? []).map((detail, index) => <li key={index}>{detail.message}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+function ConfirmDialog({ target, busy, error, onConfirm, onClose, children }) {
   return (
     <Dialog
       open={Boolean(target)}
@@ -74,6 +92,7 @@ function ConfirmDialog({ target, busy, error, onConfirm, onClose }) {
       )}
     >
       <CanonicalErrorAlert error={error} />
+      {children}
     </Dialog>
   );
 }
@@ -136,42 +155,37 @@ function Roster({ orgId, cohort, kind, members, membersPagination, memberQuery, 
       {cohort.status !== 'archived' && (
         <form className="flex flex-wrap items-end gap-2" onSubmit={add}>
           {isInstructors && (
-            <label className="grid gap-1 text-sm font-semibold">
-              {t('Vai trò')}
-              <select className={SELECT_CLASS} value={roleScope} onChange={(event) => { setRoleScope(event.target.value); setPersonId(''); }}>
+            <label className="field">
+              <span>{t('Vai trò')}</span>
+              <select value={roleScope} onChange={(event) => { setRoleScope(event.target.value); setPersonId(''); }}>
                 <option value="instructor">{t('Giảng viên')}</option>
                 <option value="mentor">{t('Cố vấn')}</option>
               </select>
             </label>
           )}
-          <label className="grid min-w-56 flex-1 gap-1 text-sm font-semibold">
-            {t('Chọn thành viên tổ chức')}
-            <div className="flex flex-wrap gap-2">
-              <Input
-                type="search"
-                value={memberQuery}
-                onChange={(event) => setMemberQuery(event.target.value)}
-                placeholder={t('Tìm theo tên hoặc email thành viên…')}
-                className="min-w-40 flex-1"
-              />
-              <Button type="button" variant="secondary" disabled={loadingMembers} onClick={() => { void onSearchMembers(memberQuery); }}>
-                {loadingMembers ? t('Đang tải…') : t('Tìm thành viên')}
-              </Button>
-            </div>
-            <select className={SELECT_CLASS} value={personId} required onChange={(event) => setPersonId(event.target.value)}>
+          <label className="field min-w-48 flex-1">
+            <span>{t('Tìm theo tên hoặc email')}</span>
+            <Input type="search" value={memberQuery} onChange={(event) => setMemberQuery(event.target.value)} />
+          </label>
+          <Button type="button" variant="secondary" disabled={loadingMembers} onClick={() => { void onSearchMembers(memberQuery); }}>
+            {loadingMembers ? t('Đang tải…') : t('Tìm thành viên')}
+          </Button>
+          <label className="field min-w-56 flex-1">
+            <span>{t('Chọn thành viên tổ chức')}</span>
+            <select value={personId} required onChange={(event) => setPersonId(event.target.value)}>
               <option value="">{t('— Chọn —')}</option>
               {candidates.map((member) => <option key={member.membershipId} value={member.membershipId}>{member.displayName} ({member.email})</option>)}
             </select>
-            {membersPagination && members.length < membersPagination.total && (
-              <div className="flex items-center justify-between gap-2 text-xs text-muted">
-                <span>{t('Đang hiển thị {shown} / {total} thành viên.', { shown: members.length, total: membersPagination.total })}</span>
-                <Button type="button" variant="quiet" disabled={loadingMembers} onClick={() => { void onLoadMoreMembers(); }}>
-                  {loadingMembers ? t('Đang tải…') : t('Tải thêm thành viên')}
-                </Button>
-              </div>
-            )}
           </label>
           <Button type="submit" disabled={busy || !personId}>{t('Thêm')}</Button>
+          {membersPagination && members.length < membersPagination.total && (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-muted">
+              <span>{t('Đang hiển thị {shown} / {total} thành viên.', { shown: members.length, total: membersPagination.total })}</span>
+              <Button type="button" variant="quiet" disabled={loadingMembers} onClick={() => { void onLoadMoreMembers(); }}>
+                {loadingMembers ? t('Đang tải…') : t('Tải thêm thành viên')}
+              </Button>
+            </div>
+          )}
         </form>
       )}
       <ConfirmDialog
@@ -236,6 +250,12 @@ function StructureSection({ orgId, kind, members, membersPagination, memberQuery
     if (done) { setEditing(null); setNotice(t('Đã lưu.')); setVersion((value) => value + 1); }
   }
 
+  async function restore(item) {
+    setNotice('');
+    const done = await run(() => educationApi.restoreStructure(orgId, kind, item.id));
+    if (done) { setNotice(t('Đã khôi phục “{name}”.', { name: item.name })); setVersion((value) => value + 1); }
+  }
+
   async function archive() {
     const done = await run(() => educationApi.archiveStructure(orgId, kind, archiving.id));
     if (done) { setArchiving(null); setNotice(t('Đã lưu trữ.')); setVersion((value) => value + 1); }
@@ -248,39 +268,45 @@ function StructureSection({ orgId, kind, members, membersPagination, memberQuery
       <div><Button onClick={startCreate}>{t('Tạo {thing}', { thing: config.one() })}</Button></div>
       {notice && <Alert variant="success">{notice}</Alert>}
       <CanonicalErrorAlert error={loadError} />
+      {!editing && !archiving && (parentArchived(error)
+        ? <Alert variant="error">{t('Chưa khôi phục được vì cấp trên đang lưu trữ. Hãy khôi phục cấp trên trước.')}</Alert>
+        : <CanonicalErrorAlert error={error} />)}
       {editing && (
-        <Card className="p-4">
-          <form className="grid gap-3 md:grid-cols-2" onSubmit={save}>
-            <h3 className="font-semibold md:col-span-2">{editing.id ? t('Sửa {thing}', { thing: config.one() }) : t('Tạo {thing}', { thing: config.one() })}</h3>
-            {config.fields.map((key) => (key === config.parent?.key ? (
-              <label key={key} className="grid gap-1 text-sm font-semibold">
-                {config.parent.label()}
-                <select className={SELECT_CLASS} value={editing.values[key] ?? ''} onChange={(event) => setValue(key, event.target.value)}>
-                  <option value="">{t('— Không thuộc —')}</option>
-                  {parents.filter((parent) => parent.status === 'active' || parent.id === editing.values[key]).map((parent) => <option key={parent.id} value={parent.id}>{parent.name}</option>)}
-                </select>
-              </label>
-            ) : (
-              <label key={key} className="grid gap-1 text-sm font-semibold">
-                {FIELDS[key].label()}
-                <Input type={FIELDS[key].type ?? 'text'} required={FIELDS[key].required} maxLength={FIELDS[key].maxLength} value={editing.values[key] ?? ''} onChange={(event) => setValue(key, event.target.value)} />
-              </label>
-            )))}
-            {editing.id && kind === 'cohorts' && (
-              <label className="grid gap-1 text-sm font-semibold">
-                {t('Trạng thái')}
-                <select className={SELECT_CLASS} value={editing.values.status} onChange={(event) => setValue('status', event.target.value)}>
-                  {['planned', 'active', 'completed'].map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}
-                </select>
-              </label>
-            )}
-            <div className="md:col-span-2"><CanonicalErrorAlert error={archiving ? null : error} /></div>
-            <div className="flex gap-2 md:col-span-2">
-              <Button type="submit" disabled={busy}>{busy ? t('Đang lưu…') : t('Lưu')}</Button>
-              <Button variant="secondary" disabled={busy} onClick={() => setEditing(null)}>{t('Hủy')}</Button>
-            </div>
-          </form>
-        </Card>
+        <RevealPanel key={editing.id ?? 'new'}>
+          <Card className="p-4">
+            <form className="grid gap-3 md:grid-cols-2" onSubmit={save}>
+              <h3 className="font-semibold md:col-span-2">{editing.id ? t('Sửa {thing}', { thing: config.one() }) : t('Tạo {thing}', { thing: config.one() })}</h3>
+              {config.fields.map((key) => (key === config.parent?.key ? (
+                <label key={key} className="field">
+                  <span>{config.parent.label()}</span>
+                  <select value={editing.values[key] ?? ''} onChange={(event) => setValue(key, event.target.value)}>
+                    <option value="">{t('— Không thuộc —')}</option>
+                    {parents.filter((parent) => parent.status === 'active' || parent.id === editing.values[key]).map((parent) => <option key={parent.id} value={parent.id}>{parent.name}</option>)}
+                  </select>
+                </label>
+              ) : (
+                <label key={key} className="field">
+                  <span>{FIELDS[key].label()}</span>
+                  <Input type={FIELDS[key].type ?? 'text'} required={FIELDS[key].required} maxLength={FIELDS[key].maxLength} value={editing.values[key] ?? ''} onChange={(event) => setValue(key, event.target.value)} />
+                  {FIELDS[key].hint && <small>{FIELDS[key].hint()}</small>}
+                </label>
+              )))}
+              {editing.id && kind === 'cohorts' && (
+                <label className="field">
+                  <span>{t('Trạng thái')}</span>
+                  <select value={editing.values.status} onChange={(event) => setValue('status', event.target.value)}>
+                    {['planned', 'active', 'completed'].map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}
+                  </select>
+                </label>
+              )}
+              <div className="md:col-span-2"><CanonicalErrorAlert error={archiving ? null : error} /></div>
+              <div className="flex gap-2 md:col-span-2">
+                <Button type="submit" disabled={busy}>{busy ? t('Đang lưu…') : t('Lưu')}</Button>
+                <Button variant="secondary" disabled={busy} onClick={() => setEditing(null)}>{t('Hủy')}</Button>
+              </div>
+            </form>
+          </Card>
+        </RevealPanel>
       )}
       <ListControls list={list} label={t('Tìm theo mã hoặc tên')} sorts={[['createdAt', t('Thời điểm tạo')], ['name', t('Tên')], ['code', t('Mã')]]} pagination={items.pagination} />
       {loading ? <p className="text-muted" role="status">{t('Đang tải…')}</p> : items.length === 0 ? <p className="text-muted">{list.q ? t('Không tìm thấy kết quả phù hợp') : t('Chưa có mục nào.')}</p> : items.map((item) => (
@@ -298,6 +324,7 @@ function StructureSection({ orgId, kind, members, membersPagination, memberQuery
               )}
               {item.status !== 'archived' && <Button variant="secondary" onClick={() => startEdit(item)}>{t('Sửa')}</Button>}
               {item.status !== 'archived' && <Button variant="secondary" onClick={() => setArchiving(item)}>{t('Lưu trữ')}</Button>}
+              {item.status === 'archived' && <Button variant="secondary" disabled={busy} onClick={() => restore(item)}>{t('Khôi phục')}</Button>}
             </div>
           </div>
           {kind === 'cohorts' && openRoster === item.id && (
@@ -314,7 +341,9 @@ function StructureSection({ orgId, kind, members, membersPagination, memberQuery
         error={error}
         onConfirm={archive}
         onClose={() => setArchiving(null)}
-      />
+      >
+        <StillInUse error={error} kind={kind} />
+      </ConfirmDialog>
     </div>
   );
 }

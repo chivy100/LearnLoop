@@ -34,7 +34,7 @@ export const REPORT_CATALOGUE = Object.freeze({
   [REPORT_CODES.COHORT_PULSE_DIFFICULTY]: Object.freeze({
     code: REPORT_CODES.COHORT_PULSE_DIFFICULTY,
     label: t('Mức độ khó khăn theo nhóm'),
-    description: t('Tỷ lệ phản hồi ghi nhận khó khăn cao (mức 4–5) trong kỳ đã chốt.'),
+    description: t('Tỷ lệ gặp khó khăn cao (mức 4–5), tính theo người, trong kỳ đã chốt.'),
     allowedRoles: Object.freeze(['instructor', 'org_admin']),
     employerEligible: false,
     employerAllowedFields: Object.freeze([]),
@@ -44,7 +44,7 @@ export const REPORT_CATALOGUE = Object.freeze({
   [REPORT_CODES.COHORT_FEEDBACK_TOPICS]: Object.freeze({
     code: REPORT_CODES.COHORT_FEEDBACK_TOPICS,
     label: t('Chủ đề phản hồi theo nhóm'),
-    description: t('Tỷ trọng chủ đề phản hồi tổng hợp đáp ứng ngưỡng riêng tư N ≥ 10.'),
+    description: t('Tỷ trọng các chủ đề phản hồi, chỉ hiện khi có từ 10 người đóng góp khác nhau.'),
     allowedRoles: Object.freeze(['instructor', 'org_admin']),
     employerEligible: false,
     employerAllowedFields: Object.freeze([]),
@@ -272,6 +272,17 @@ export function validatePeriodBucket(
   });
 }
 
+/** A period as people say it: month, quarter or week. */
+export function periodLabel(key) {
+  const month = /^(\d{4})-(\d{2})$/.exec(key ?? '');
+  if (month) return t('Tháng {month}/{year}', { month: Number(month[2]), year: month[1] });
+  const quarter = /^(\d{4})-Q([1-4])$/.exec(key ?? '');
+  if (quarter) return t('Quý {quarter}/{year}', { quarter: quarter[2], year: quarter[1] });
+  const week = /^(\d{4})-W(\d{2})$/.exec(key ?? '');
+  if (week) return t('Tuần {week}/{year}', { week: Number(week[2]), year: week[1] });
+  return String(key ?? '');
+}
+
 export function getRecentFinalizedPeriodBuckets({ now = new Date(), count = 6 } = {}) {
   const ref = now instanceof Date ? now : new Date(now);
   const options = [];
@@ -280,7 +291,7 @@ export function getRecentFinalizedPeriodBuckets({ now = new Date(), count = 6 } 
     const d = new Date(Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth() - i, 1));
     const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
     if (validatePeriodBucket(key, { now: ref, requireFinalized: true }).valid) {
-      options.push({ key, bucketType: 'month', label: t('{key} (Tháng)', { key }) });
+      options.push({ key, bucketType: 'month', label: periodLabel(key) });
     }
   }
 
@@ -291,7 +302,7 @@ export function getRecentFinalizedPeriodBuckets({ now = new Date(), count = 6 } 
     const qNum = (totalQ % 4) + 1;
     const key = `${qYear}-Q${qNum}`;
     if (validatePeriodBucket(key, { now: ref, requireFinalized: true }).valid) {
-      options.push({ key, bucketType: 'quarter', label: t('{key} (Quý)', { key }) });
+      options.push({ key, bucketType: 'quarter', label: periodLabel(key) });
     }
   }
 
@@ -299,7 +310,7 @@ export function getRecentFinalizedPeriodBuckets({ now = new Date(), count = 6 } 
   const { isoYear, week } = getIsoWeekParts(lastWeekDate);
   const weekKey = `${isoYear}-W${String(week).padStart(2, '0')}`;
   if (validatePeriodBucket(weekKey, { now: ref, requireFinalized: true }).valid) {
-    options.push({ key: weekKey, bucketType: 'week', label: t('{weekKey} (Tuần ISO)', { weekKey }) });
+    options.push({ key: weekKey, bucketType: 'week', label: periodLabel(weekKey) });
   }
 
   return Object.freeze(options);
@@ -391,30 +402,6 @@ export const PROPOSAL_STATES = Object.freeze([
 
 export const PROPOSAL_STATE_LABELS = PROPOSAL_STATUS_VI;
 
-export const PROPOSAL_TRANSITIONS = Object.freeze({
-  draft: Object.freeze(['under_review']),
-  under_review: Object.freeze(['approved', 'rejected', 'deferred']),
-  approved: Object.freeze(['in_progress', 'deferred']),
-  rejected: Object.freeze([]),
-  deferred: Object.freeze(['under_review', 'draft']),
-  in_progress: Object.freeze(['implemented', 'deferred']),
-  implemented: Object.freeze(['outcome_reviewed']),
-  outcome_reviewed: Object.freeze([]),
-});
-
-export function getAllowedNextProposalStates(currentStatus) {
-  return PROPOSAL_TRANSITIONS[currentStatus] || Object.freeze([]);
-}
-
-export function getProposalRequiredFieldsForStatus(nextStatus) {
-  const required = [];
-  if (nextStatus === 'approved' || nextStatus === 'in_progress') required.push('ownerUserId');
-  if (nextStatus === 'rejected' || nextStatus === 'deferred') required.push('decisionReason');
-  if (nextStatus === 'implemented' || nextStatus === 'outcome_reviewed') required.push('implementationNote');
-  if (nextStatus === 'outcome_reviewed') required.push('outcomeSummary');
-  return Object.freeze(required);
-}
-
 function isPositiveIntInput(value) {
   if (typeof value === 'number') return Number.isSafeInteger(value) && value > 0;
   if (typeof value === 'string') return POSITIVE_INT_PATTERN.test(value.trim());
@@ -446,8 +433,9 @@ export function validateProposalCreate({
   if (!p) errors.problemSummary = t('Vui lòng nhập tóm tắt vấn đề.');
   else if (p.length > 2000) errors.problemSummary = t('Tóm tắt vấn đề tối đa 2000 ký tự.');
 
-  if (!e) errors.evidenceSummary = t('Vui lòng nhập tóm tắt minh chứng.');
-  else if (e.length > 2000) errors.evidenceSummary = t('Tóm tắt minh chứng tối đa 2000 ký tự.');
+  // Saved figures are evidence by themselves.
+  if (!e && !trimmedOrNull(aggregateSnapshotId)) errors.evidenceSummary = t('Vui lòng nhập tóm tắt minh chứng.');
+  else if (e && e.length > 2000) errors.evidenceSummary = t('Tóm tắt minh chứng tối đa 2000 ký tự.');
 
   if (trimmedOrNull(cohortId) && !isPositiveIntInput(cohortId)) {
     errors.cohortId = t('Mã nhóm so sánh phải là số nguyên dương.');
@@ -457,61 +445,6 @@ export function validateProposalCreate({
   }
   if (trimmedOrNull(ownerUserId) && !isPositiveIntInput(ownerUserId)) {
     errors.ownerUserId = t('Mã người phụ trách phải là số nguyên dương.');
-  }
-
-  return Object.freeze({
-    valid: Object.keys(errors).length === 0,
-    errors: Object.freeze(errors),
-  });
-}
-
-export function validateProposalTransition({
-  currentStatus,
-  nextStatus,
-  ownerUserId,
-  decisionReason,
-  implementationNote,
-  outcomeSummary,
-  currentProposal = null,
-} = {}) {
-  const errors = {};
-
-  if (!PROPOSAL_STATES.includes(currentStatus)) {
-    errors.currentStatus = t('Không xác định được trạng thái hiện tại của đề xuất.');
-  }
-  if (!PROPOSAL_STATES.includes(nextStatus)) {
-    errors.status = t('Vui lòng chọn trạng thái tiếp theo hợp lệ.');
-  } else if (PROPOSAL_STATES.includes(currentStatus) && !getAllowedNextProposalStates(currentStatus).includes(nextStatus)) {
-    errors.status = t('Không thể chuyển từ "{value}" sang "{value2}".', { value: PROPOSAL_STATE_LABELS[currentStatus], value2: PROPOSAL_STATE_LABELS[nextStatus] });
-  }
-
-  const effectiveOwner = trimmedOrNull(ownerUserId) ?? trimmedOrNull(currentProposal?.ownerUserId);
-  const effectiveDecision = trimmedOrNull(decisionReason) ?? trimmedOrNull(currentProposal?.decisionReason);
-  const effectiveImpl = trimmedOrNull(implementationNote) ?? trimmedOrNull(currentProposal?.implementationNote);
-  const effectiveOutcome = trimmedOrNull(outcomeSummary) ?? trimmedOrNull(currentProposal?.outcomeSummary);
-
-  if (trimmedOrNull(ownerUserId) && !isPositiveIntInput(ownerUserId)) {
-    errors.ownerUserId = t('Mã người phụ trách phải là số nguyên dương.');
-  } else if ((nextStatus === 'approved' || nextStatus === 'in_progress') && !effectiveOwner) {
-    errors.ownerUserId = t('Vui lòng chọn người phụ trách để chuyển sang "{value}".', { value: PROPOSAL_STATE_LABELS[nextStatus] });
-  }
-
-  if ((nextStatus === 'rejected' || nextStatus === 'deferred') && !effectiveDecision) {
-    errors.decisionReason = t('Vui lòng nhập lý do quyết định để chuyển sang "{value}".', { value: PROPOSAL_STATE_LABELS[nextStatus] });
-  } else if (effectiveDecision && effectiveDecision.length > 500) {
-    errors.decisionReason = t('Lý do quyết định tối đa 500 ký tự.');
-  }
-
-  if ((nextStatus === 'implemented' || nextStatus === 'outcome_reviewed') && !effectiveImpl) {
-    errors.implementationNote = t('Vui lòng nhập ghi chú triển khai để chuyển sang "{value}".', { value: PROPOSAL_STATE_LABELS[nextStatus] });
-  } else if (effectiveImpl && effectiveImpl.length > 1500) {
-    errors.implementationNote = t('Ghi chú triển khai tối đa 1500 ký tự.');
-  }
-
-  if (nextStatus === 'outcome_reviewed' && !effectiveOutcome) {
-    errors.outcomeSummary = t('Vui lòng nhập tóm tắt kết quả để chuyển sang "{outcome_reviewed}".', { outcome_reviewed: PROPOSAL_STATE_LABELS.outcome_reviewed });
-  } else if (effectiveOutcome && effectiveOutcome.length > 1500) {
-    errors.outcomeSummary = t('Tóm tắt kết quả tối đa 1500 ký tự.');
   }
 
   return Object.freeze({
@@ -531,6 +464,14 @@ export const YSWD_STATES = Object.freeze([
 ]);
 
 export const YSWD_STATE_LABELS = YSWD_STATUS_VI;
+
+// The same rule the server applies: an item only moves forward.
+export const YSWD_TRANSITIONS = Object.freeze({
+  received: Object.freeze(['under_review', 'action_taken', 'not_implemented']),
+  under_review: Object.freeze(['action_taken', 'not_implemented']),
+  action_taken: Object.freeze([]),
+  not_implemented: Object.freeze(['under_review']),
+});
 
 export const YSWD_ACTION_REASON_REQUIRED_STATES = Object.freeze([
   'action_taken',

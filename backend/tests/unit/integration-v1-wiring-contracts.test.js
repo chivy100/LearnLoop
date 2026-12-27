@@ -68,7 +68,7 @@ test('account-lifecycle.service.js keeps generic audit_logs.reason_text null for
   assert.match(src, /outcome:\s*'success',\s*reasonText:\s*null\s*\}/);
 });
 
-test('migrator validates g5-foundation@2 unchanged and g6-domain@10 PO_APPROVED covering 010..024', async () => {
+test('migrator validates g5-foundation@2 unchanged and g6-domain@16 PO_APPROVED covering 010..030', async () => {
   const registry = await loadMigrationProfileRegistry(MIGRATIONS_DIR);
   const g5Plan = await loadMigrationPlan(MIGRATIONS_DIR, { manifestFile: 'manifest.json' });
   const g6Plan = await loadMigrationPlan(MIGRATIONS_DIR, { manifestFile: 'manifest.g6-domain.json' });
@@ -79,10 +79,10 @@ test('migrator validates g5-foundation@2 unchanged and g6-domain@10 PO_APPROVED 
 
   assert.equal(g5.approved, true);
   assert.equal(g5.profileSha256, '39bd766c19af5eb51f69ab8ced2eedfa7de950fcc99f0efc720919d8ee4d9862');
-  assert.equal(g6.profile.version, 10);
+  assert.equal(g6.profile.version, 16);
   assert.equal(g6.approved, true);
   assert.equal(g6.profile.status, 'PO_APPROVED');
-  assert.equal(g6.profile.approval?.decisionRef, 'Approved g6-domain@10 by the project owner (CSV URL uniqueness).');
+  assert.equal(g6.profile.approval?.decisionRef, 'Approved g6-domain@16 by the project owner (verified skill level and archived skills).');
   assert.equal(g6.profileSha256, computeMigrationProfileSha256(g6.profile));
   assert.deepEqual(g6.plan.migrations.map((m) => m.version), [
     '010_selected_v1_progress_and_proposals',
@@ -91,7 +91,7 @@ test('migrator validates g5-foundation@2 unchanged and g6-domain@10 PO_APPROVED 
     '013_learning_pulse_optional_fields',
     '014_community_post_type',
     '015_support_exceptional_approvals',
-    '016_support_identity_boundary', '017_support_sender_unlinkability', '018_email_outbox', '019_org_share_grants', '020_role_governance', '021_two_approvals_and_reviews', '022_analytics_query_ledger', '023_standard_record_columns', '024_job_postings_url_unique',
+    '016_support_identity_boundary', '017_support_sender_unlinkability', '018_email_outbox', '019_org_share_grants', '020_role_governance', '021_two_approvals_and_reviews', '022_analytics_query_ledger', '023_standard_record_columns', '024_job_postings_url_unique', '025_user_notifications', '026_account_closure_requests', '027_group_ownership_and_content_edits', '028_taxonomy_change_proposals', '029_support_followup_and_identity_requests', '030_verified_level_and_archive',
   ]);
 
   const sql015 = await fs.readFile(path.join(MIGRATIONS_DIR, '015_support_exceptional_approvals.sql'), 'utf8');

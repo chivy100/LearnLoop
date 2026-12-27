@@ -4,6 +4,7 @@ import { createServerRuntime } from '../../src/server.js';
 import { createPersonalGrowthService } from '../../src/modules/growth/personal-growth.service.js';
 import { createAuthzTransactionCoordinator } from '../../src/modules/trust-governance/authz-tx.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
+import { createFakeNotifier } from '../helpers/fake-notifier.js';
 
 const ORG_A = '00000000-0000-4000-8000-00000000000a';
 const ORG_B = '00000000-0000-4000-8000-00000000000b';
@@ -137,6 +138,7 @@ function createEvidenceHarness({
         assert.match(sql, /JOIN cohorts c ON c\.id = cm\.cohort_id/su);
         return assignmentActive ? [[{ id: 80 }], []] : [[], []];
       }
+      if (sql.startsWith('SELECT DISTINCT ia.user_id AS userId')) return [[{ userId: 9 }], []];
       if (sql.startsWith('INSERT INTO skill_evidence_reviews')) {
         if (reviewInsertError) throw reviewInsertError;
         return [{ insertId: 90 }, []];
@@ -148,6 +150,7 @@ function createEvidenceHarness({
       if (sql.startsWith('UPDATE user_skills SET verification_status')) {
         return [{ affectedRows: 1 }, []];
       }
+      if (sql.startsWith('SELECT id, archived_at FROM user_skills')) return [[{ id: 1, archived_at: null }], []];
       throw new Error(`Unexpected query: ${sql}`);
     },
   };
@@ -195,11 +198,13 @@ function createEvidenceHarness({
     },
   };
 
-  const service = createPersonalGrowthService({ dbGateway, coordinator, auditWriter });
+  const notifier = createFakeNotifier();
+  const service = createPersonalGrowthService({ dbGateway, coordinator, auditWriter, notifier });
   const authContext = { userId: actorId, userPublicId: `user-${actorId}`, tokenVersion: actorTokenVersion };
   return {
     service,
     authContext,
+    notifier,
     statements,
     auditEvents,
     coordinatorCalls,

@@ -36,6 +36,9 @@ const REQUIRED_HIERARCHY_METHODS = Object.freeze([
   'createCohort',
   'updateCohort',
   'archiveCohort',
+  'restoreUnit',
+  'restoreProgram',
+  'restoreCohort',
   'listCohortMembers',
   'addCohortMember',
   'revokeCohortMember',
@@ -149,11 +152,17 @@ export function registerEducationRoutes(router, {
   // Persist server-computed proposal-linked snapshot (no read limit)
   router.post('/:orgId/education/snapshots', ...authGuards, requireJsonContentType, validate({ body: educationRequests.snapshot }), controller.persistProposalSnapshot);
 
+  // Saved figures and the cohorts a person may report on: names and already-released numbers only.
+  router.get('/:orgId/education/snapshots', ...authGuards, controller.listSnapshots);
+  router.get('/:orgId/education/report-cohorts', ...authGuards, controller.listReportCohorts);
+
   // Improvement Proposals (no read limit)
   router.get('/:orgId/improvement-proposals', ...authGuards, controller.listProposals);
   router.get('/:orgId/improvement-proposals/:proposalId', ...authGuards, controller.getProposalById);
   router.post('/:orgId/improvement-proposals', ...authGuards, requireJsonContentType, validate({ body: educationRequests.proposalCreate }), once, controller.createProposal);
   router.post('/:orgId/improvement-proposals/:proposalId/reviews', ...authGuards, requireJsonContentType, validate({ body: educationRequests.proposalReview }), once, controller.reviewProposal);
+  router.post('/:orgId/improvement-proposals/:proposalId/progress', ...authGuards, requireJsonContentType, validate({ body: educationRequests.proposalProgress }), once, controller.addProposalProgress);
+  router.post('/:orgId/improvement-proposals/:proposalId/owner', ...authGuards, requireJsonContentType, validate({ body: educationRequests.proposalOwner }), controller.changeProposalOwner);
   router.patch('/:orgId/improvement-proposals/:proposalId', ...authGuards, requireJsonContentType, validate({ body: educationRequests.proposalTransition }), controller.transitionProposal);
 
   // You Said-We Did Board (no read limit)
@@ -168,18 +177,21 @@ export function registerEducationRoutes(router, {
     router.post('/:orgId/education/units', ...authGuards, requireJsonContentType, validate({ body: educationRequests.unit }), controller.createUnit);
     router.patch('/:orgId/education/units/:unitId', ...authGuards, requireJsonContentType, validate({ body: educationRequests.unit }), controller.updateUnit);
     router.post('/:orgId/education/units/:unitId/archive', ...authGuards, controller.archiveUnit);
+  router.post('/:orgId/education/units/:unitId/restore', ...authGuards, controller.restoreUnit);
 
     // Programs
     router.get('/:orgId/education/programs', ...authGuards, controller.listPrograms);
     router.post('/:orgId/education/programs', ...authGuards, requireJsonContentType, validate({ body: educationRequests.program }), controller.createProgram);
     router.patch('/:orgId/education/programs/:programId', ...authGuards, requireJsonContentType, validate({ body: educationRequests.program }), controller.updateProgram);
     router.post('/:orgId/education/programs/:programId/archive', ...authGuards, controller.archiveProgram);
+  router.post('/:orgId/education/programs/:programId/restore', ...authGuards, controller.restoreProgram);
 
     // Cohorts
     router.get('/:orgId/education/cohorts', ...authGuards, controller.listCohorts);
     router.post('/:orgId/education/cohorts', ...authGuards, requireJsonContentType, validate({ body: educationRequests.cohort }), controller.createCohort);
     router.patch('/:orgId/education/cohorts/:cohortId', ...authGuards, requireJsonContentType, validate({ body: educationRequests.cohort }), controller.updateCohort);
     router.post('/:orgId/education/cohorts/:cohortId/archive', ...authGuards, controller.archiveCohort);
+  router.post('/:orgId/education/cohorts/:cohortId/restore', ...authGuards, controller.restoreCohort);
 
     // Cohort Memberships
     router.get('/:orgId/education/cohorts/:cohortId/members', ...authGuards, controller.listCohortMembers);

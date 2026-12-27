@@ -15,7 +15,7 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 - **CSRF Guard:** Mọi mutation dùng cookie (`login`, `refresh`, `logout`, `logout-all`) kiểm tra chặt `Origin`/`Referer` theo `CORS_ALLOWED_ORIGINS` **và** header tĩnh chống simple-form **`X-CSRF-Protection: 1`** (`403 CSRF_HEADER_MISSING`).
 - **Thứ tự Middleware trên route:** `requestId` → security headers (`helmet`) → rate limit *(trước khi đọc body)* → `authenticate` *(JWT và trạng thái sống trong DB)* → `requireRole` *(chỉ route theo vai trò nền tảng)* → parse JSON → `validate` hoặc schema `zod` → handler → service *(quyền theo tổ chức/nhóm và quyền sở hữu, trong cùng transaction qua `authz-tx.js`)* → `errorHandler` / `notFound` tập trung.
 - **Kiểm dữ liệu vào:** `http/middleware/validate.js` (cộng đồng, giáo dục, pulse, case hỗ trợ, onboarding) kiểm hình dạng, kiểu và trường được nhận, trả `422 VALIDATION_ERROR` kèm `details`; độ dài, trạng thái và quy tắc nghiệp vụ do service kiểm. Các nhóm route khác dùng schema `zod` trong module. Vì `validate` chạy trước service, một request vừa sai dữ liệu vừa thiếu quyền tổ chức sẽ nhận `422` trước.
-- **Step-Up Password:** Các hành động nhạy cảm (đóng tài khoản, thay đổi trạng thái org/user, exceptional access / audience narrowing) yêu cầu xác nhận mật khẩu Argon2id ngay trong transaction.
+- **Step-Up Password:** Các hành động nhạy cảm (đóng tài khoản, thay đổi trạng thái org/user, exceptional access) yêu cầu xác nhận mật khẩu Argon2id ngay trong transaction.
 - **Password Policy V1:** tối thiểu `15` Unicode code points, không trim/truncate, kiểm tra NFC + blocklist mật khẩu yếu; hash Argon2id (`19 MiB`, `t=2`, `p=1`).
 - **Vai trò chuẩn (Canonical Roles):**
   - **Platform:** `platform_admin`, `platform_moderator` (đăng ký không tạo vai trò nào; dòng quyền `learner` cũ bị bỏ qua)
@@ -95,36 +95,46 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 | `POST` | `/api/v1/auth/logout-all` | Bearer + Cookie | Thu hồi toàn bộ phiên đăng nhập của user |
 | `POST` | `/api/v1/auth/password-reset/request` | Public | Yêu cầu đặt lại mật khẩu |
 | `POST` | `/api/v1/auth/password-reset/confirm` | Public | Xác nhận token + mật khẩu mới |
-| `GET` | `/api/v1/me/contexts` | Bearer | Danh sách workspace (Personal + approved org contexts); mỗi tổ chức kèm `newRoles` là các vai trò được gán trong 30 ngày qua mà người dùng chưa xem |
-| `POST` | `/api/v1/me/contexts/roles-seen` | Bearer | Đánh dấu đã xem vai trò mới, body `{ "seenUntil": "<ISO 8601>" }` |
+| `GET` | `/api/v1/me/contexts` | Bearer | Danh sách không gian: cá nhân và các tổ chức đang tham gia. Tổ chức đang tạm khóa vẫn có trong danh sách với `status: suspended`, nhưng mọi request vào tổ chức đó trả `403 ORG_SUSPENDED` |
+| `GET` | `/api/v1/me/notifications` | Bearer | Thông báo của mình, mới nhất trước; `limit` 1–50 (mặc định 20), `before` là `id` cuối trang trước, `unread=true` chỉ lấy mục chưa đọc |
+| `GET` | `/api/v1/me/notifications/summary` | Bearer | Số cho chuông: `unread`, `latestUnreadId`, `feedbackUpdates` (phản hồi mình gửi có bước mới chưa xem), `casesWaiting` (phản hồi đang chờ mình xử lý, theo tổ chức) |
+| `POST` | `/api/v1/me/notifications/read` | Bearer | Đánh dấu đã đọc; trả về số cho chuông |
 | `POST` | `/api/v1/users/me/delete-request` | Bearer + Step-Up | Chủ tài khoản tự đóng tài khoản (dữ liệu cá nhân được thay bằng định danh giả, dữ liệu cộng đồng được xử lý kèm theo) |
+| `GET` | `/api/v1/users/me/closure-preview` | Bearer | Xem trước hậu quả khi tự đóng tài khoản: nhóm phải chuyển giao (`transfer`), nhóm sẽ lưu trữ (`archive`), nhóm còn chủ khác (`keep`), tổ chức sẽ rời, số bài viết và bình luận được giữ lại |
+| `POST` | `/api/v1/users/me/password` | Bearer + Cookie CSRF | Đổi mật khẩu khi đang đăng nhập (`currentPassword`, `newPassword`). Sai mật khẩu hiện tại trả `401 STEP_UP_REQUIRED`; trùng mật khẩu cũ trả `422 PASSWORD_UNCHANGED`. Mọi phiên khác bị đăng xuất, thiết bị đang dùng nhận phiên mới, chủ tài khoản nhận email báo. V1 không hỗ trợ đổi email |
 
 ### 3.3. Platform Admin, Org Admin & Scoped Audit Viewer
 | Method | Path | Role | Mô tả |
 |---|---|---|---|
 | `GET` | `/api/v1/admin/orgs` | `platform_admin` | Danh sách organization (phân trang, tìm kiếm, lọc status) |
 | `POST` | `/api/v1/admin/orgs` | `platform_admin` | Tạo draft organization |
-| `PATCH` | `/api/v1/admin/orgs/:orgId/status` | `platform_admin` | Đổi trạng thái (`approved`, `suspended`, ...) |
+| `PATCH` | `/api/v1/admin/orgs/:orgId/status` | `platform_admin` + Step-Up | Duyệt, tạm khóa hoặc mở lại tổ chức (`approved`, `suspended`); mọi thành viên đang hoạt động nhận thông báo có tên tổ chức |
 | `POST` | `/api/v1/admin/orgs/:orgId/org-admins` | `platform_admin` | Gán Org Admin (không tự gán mình); người đang giữ vai trò khác trả `409 ROLE_REPLACEMENT_REQUIRED`, gửi lại với `replaceRoles: true` và `reason` |
 | `GET` | `/api/v1/admin/orgs/:orgId/org-admins` | `platform_admin` | Org Admin hiện tại của tổ chức |
-| `POST` | `/api/v1/admin/orgs/:orgId/org-admins/revoke` | `platform_admin` + Step-Up | Gỡ quyền Org Admin (`userId`, `reason`, `stepUpPassword`); người cuối cùng của tổ chức đã duyệt trả `409 LAST_ORG_ADMIN_PROTECTED` |
+| `POST` | `/api/v1/admin/orgs/:orgId/org-admins/revoke` | `platform_admin` + Step-Up | Gỡ quyền Org Admin (`userId`, `reason`, `stepUpPassword`); người cuối cùng của tổ chức đã duyệt trả `409 LAST_ORG_ADMIN_PROTECTED`; cần `communityOwnerSuccessors` khi người này là chủ duy nhất của nhóm nội bộ |
 | `GET` | `/api/v1/admin/users` | `platform_admin` | Danh sách users |
 | `PATCH` | `/api/v1/admin/users/:userId/platform-roles` | `platform_admin` | Chỉ **thu hồi** `platform_moderator` trực tiếp; `grant` luôn trả `409 APPROVAL_REQUIRED` |
 | `GET` | `/api/v1/admin/governance` | `platform_admin` | Số Admin/Moderator; số báo cáo chuyển cấp (tổng, nghiêm trọng, chưa nhận, quá hạn); đề nghị đang mở kèm các phê duyệt; sự cố chờ hậu kiểm |
-| `POST` | `/api/v1/admin/platform-role-requests` | `platform_admin` + Step-Up | Đề nghị `grant`, `revoke`, `suspend` hoặc `resign` (`userId`, `roleCode`, `action`, `reason`, `evidenceRef`, `stepUpPassword`); cấp Moderator khi dưới hai Admin trả `409 QUORUM_UNAVAILABLE` |
+| `POST` | `/api/v1/admin/platform-role-requests` | `platform_admin` + Step-Up | Đề nghị `grant`, `revoke` hoặc `resign` (`userId`, `roleCode`, `action`, `reason`, `stepUpPassword`, và `evidenceRef` nếu có số phiếu bên ngoài); cấp Moderator khi dưới hai Admin trả `409 QUORUM_UNAVAILABLE` |
 | `POST` | `/api/v1/admin/platform-role-requests/:id/decision` | `platform_admin` khác + Step-Up | `approve`, `reject`, `recuse`, hoặc `cancel` (chỉ người đề nghị). Cấp quyền cần **hai** phê duyệt; quyết định lần hai của cùng người trả `409 ALREADY_DECIDED` |
 | `POST` | `/api/v1/admin/security-incidents/:id/review` | `platform_admin` khác + Step-Up | Hậu kiểm sự cố khóa tài khoản Platform Admin (`note`) |
-| `PATCH` | `/api/v1/admin/users/:userId/status` | `platform_admin` + Step-Up | Suspend/activate/close tài khoản (bảo vệ Last Active Admin). Khóa tài khoản Platform Admin cần `incidentRef` (`409 SECURITY_INCIDENT_REQUIRED`); đóng phải thu hồi quyền trước (`409 PLATFORM_ROLE_MUST_BE_REVOKED`) |
-| `GET` | `/api/v1/admin/users/:userId/closure-successors` | `platform_admin` | Các nhóm mà tài khoản là chủ duy nhất và thành viên có thể tiếp quản (`q` tìm theo tên); dùng để chọn `communityOwnerSuccessors` trước khi đóng tài khoản |
+| `PATCH` | `/api/v1/admin/users/:userId/status` | `platform_admin` + Step-Up | Khóa hoặc mở lại tài khoản (`active`, `suspended`), một người thực hiện. Khóa tài khoản Platform Admin tự mở một sự cố và trả `incidentCode`; `externalRef` là số phiếu bên ngoài, không bắt buộc |
+| `GET` | `/api/v1/admin/users/:userId/closure-preview` | `platform_admin` | Xem trước hậu quả khi đóng tài khoản này, kèm đề nghị đang chờ nếu có |
+| `POST` | `/api/v1/admin/users/:userId/closure-requests` | `platform_admin` + Step-Up | Đề nghị đóng tài khoản (`reason`, `communityOwnerSuccessors`, `stepUpPassword`), có hiệu lực 7 ngày. `409`: `PLATFORM_ROLE_MUST_BE_REVOKED`, `LAST_ORG_ADMIN_PROTECTED` (kèm tên tổ chức), `GROUP_OWNER_SUCCESSOR_REQUIRED` (kèm tên nhóm), `CLOSURE_ALREADY_REQUESTED`, `QUORUM_UNAVAILABLE` (không có Platform Admin thứ hai) |
+| `POST` | `/api/v1/admin/account-closure-requests/:id/decision` | `platform_admin` khác + Step-Up | `approve`, `reject`, hoặc `cancel` (chỉ người đề nghị). Người đề nghị không tự xác nhận (`403 RECUSAL_REQUIRED`); mọi điều kiện được kiểm lại lúc xác nhận |
+| `GET` | `/api/v1/admin/users/:userId/closure-successors` | `platform_admin` | Các nhóm mà tài khoản là chủ duy nhất và thành viên có thể tiếp quản (`q` tìm theo tên); dùng để chọn `communityOwnerSuccessors` trước khi đóng tài khoản. `organizationId` giới hạn ở nhóm nội bộ của một tổ chức |
 | `GET` | `/api/v1/orgs/:orgId/members` | `org_admin` | Danh sách thành viên org |
 | `POST` | `/api/v1/orgs/:orgId/members` | `org_admin` (có giới hạn tần suất riêng) | Direct assignment thành viên vào org |
-| `PATCH` | `/api/v1/orgs/:orgId/members/:membershipId/roles` | `org_admin` | Cập nhật vai trò thành viên |
-| `DELETE` | `/api/v1/orgs/:orgId/members/:membershipId` | `org_admin` | Thu hồi membership; không dùng được với Org Admin (`403`) |
-| `POST` | `/api/v1/orgs/:orgId/members/me/leave` | Thành viên | Tự rời tổ chức (`reason`); Org Admin cuối cùng nhận `409` |
+| `PATCH` | `/api/v1/orgs/:orgId/members/:membershipId/roles` | `org_admin` | Cập nhật vai trò thành viên. Khi thành viên mất hết vai trò nội bộ thì cần `communityOwnerSuccessors` như khi gỡ |
+| `DELETE` | `/api/v1/orgs/:orgId/members/:membershipId` | `org_admin` | Thu hồi membership; không dùng được với Org Admin (`403`). Người này là chủ duy nhất của nhóm nội bộ còn thành viên đủ điều kiện thì phải gửi `communityOwnerSuccessors` (`groupPublicId`, `successorUserPublicId`), nếu thiếu trả `409 GROUP_OWNER_SUCCESSOR_REQUIRED`; nhóm không còn ai đủ điều kiện được lưu trữ |
+| `POST` | `/api/v1/orgs/:orgId/members/me/leave` | Thành viên | Tự rời tổ chức (`reason`); Org Admin cuối cùng nhận `409`; cần `communityOwnerSuccessors` như khi bị gỡ |
+| `GET` | `/api/v1/orgs/:orgId/members/:membershipId/group-successors`, `.../members/me/group-successors` | `org_admin` / Thành viên | Các nhóm nội bộ cần chủ mới nếu người đó rời tổ chức, và ai tiếp quản được (`q` tìm theo tên) |
+| `GET` | `/api/v1/orgs/:orgId/ownerless-groups` | `org_admin` | Nhóm nội bộ đang hoạt động mà không còn chủ hợp lệ |
+| `POST` | `/api/v1/orgs/:orgId/ownerless-groups/:groupId/owner` | `org_admin` | Giao một thành viên của nhóm làm chủ (`userPublicId`, `reason`); chỉ khi nhóm thật sự không còn chủ |
 | `POST` | `/api/v1/orgs/:orgId/members/:membershipId/shares` | `org_admin` | Chia sẻ một mục cho Employer (`shareCode`: `ORG_COMPARABLE_COHORT_PULSE` hoặc `ORG_PUBLISHED_OUTCOMES`, `reason`) |
 | `POST` | `/api/v1/orgs/:orgId/members/:membershipId/shares/revoke` | `org_admin` | Ngừng chia sẻ; yêu cầu kế tiếp của Employer nhận `403 REPORT_NOT_SHARED` |
-| `GET` | `/api/v1/orgs/:orgId/audit-logs` | `org_admin` | Audit Viewer phạm vi org (`ORG_ACTION_CODES`, 10 mã — gồm `SUPPORT_CASE_REASSIGNED`, không lộ metadata/reason/PII) |
-| `GET` | `/api/v1/platform-admin/audit-logs` | `platform_admin` | Audit Viewer phạm vi platform (`PLATFORM_ACTION_CODES`, 56 mã — không lộ metadata/reason/PII) |
+| `GET` | `/api/v1/orgs/:orgId/audit-logs` | `org_admin` | Nhật ký của tổ chức (`ORG_ACTION_CODES`, 41 mã: thành viên, chia sẻ, đào tạo, đề xuất, phản hồi, minh chứng, quyền xem nhật ký). Xem [Nhật ký kiểm toán](#nhật-ký-kiểm-toán) |
+| `GET` | `/api/v1/platform-admin/audit-logs` | `platform_admin` | Nhật ký của nền tảng (`PLATFORM_ACTION_CODES`, 56 mã), kèm tên tổ chức liên quan. Xem [Nhật ký kiểm toán](#nhật-ký-kiểm-toán) |
 
 > **Lưu ý hành vi Audit Viewer:** Hai endpoint có allowlist tách biệt hoàn toàn giữa Platform và Organization; backend là nguồn quyết định cuối cùng (dropdown UI đồng bộ 1:1 với allowlist tương ứng). `PLATFORM_ACTION_CODES` bao gồm các sự kiện quản trị org, bảo mật xác thực (`AUTH_*`), quản trị nền tảng (trên giao diện và bằng công cụ dòng lệnh), vòng đời tài khoản, truy cập đặc biệt hỗ trợ (chỉ metadata), quản trị nguồn/import Market và quản trị Taxonomy. Các sự kiện nghiệp vụ `COMMUNITY_*`, `EDU_*`, `GROWTH_*` và `SUPPORT_*` của người gửi/xử lý case vẫn bị từ chối mặc định (không hiển thị trên Audit Viewer).
 
@@ -137,16 +147,15 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 | `POST` | `/api/v1/market/reports/:reportId/interpret` | Public | `AI-UC-02` diễn giải report (**deterministic tiếng Việt** V1, `market-summary-v1`, không gọi Ollama; trả kèm `meta.ai`) |
 | `GET` | `/api/v1/market/taxonomy` | Public | Canonical roles, skills, aliases |
 | `GET` | `/api/v1/market/taxonomy/admin` | `platform_admin` | Danh mục đầy đủ để quản trị (`includeDeprecated`) |
-| `POST`/`PATCH` | `/api/v1/market/taxonomy/admin/roles` (`/:id`), `/admin/skills` (`/:id`) | `platform_admin` | Tạo, sửa vai trò và kỹ năng chuẩn |
-| `POST`/`DELETE` | `/api/v1/market/taxonomy/admin/aliases` (`/:id`), `/admin/requirements` | `platform_admin` | Alias và yêu cầu kỹ năng của vai trò (quan hệ nhiều-nhiều) |
-| `POST` | `/api/v1/market/taxonomy/admin/:kind/:id/deprecate` | `platform_admin` | Ngừng dùng một mục |
 | `GET`/`POST`/`PATCH`/`DELETE` | `/api/v1/me/market/watchlists` (`/:watchlistId`, `/items`) | Bearer | CRUD watchlists cá nhân |
 | `GET`/`POST`/`PATCH` | `/api/v1/admin/market/data-sources` (`/:sourceId`) | `platform_admin` | Quản trị nguồn dữ liệu & chuyển trạng thái |
 | `POST` | `/api/v1/admin/market/import-batches` | `platform_admin` | Tạo batch import (`Idempotency-Key` bắt buộc) |
 | `POST` | `/api/v1/admin/market/import-batches/:batchId/preview` | `platform_admin` | Upload/preview CSV (`<= 5 MB`, `<= 5,000` rows, payload fingerprint v1) |
 | `POST` | `/api/v1/admin/market/import-batches/:batchId/confirm` | `platform_admin` | Commit atomic postings + deadlock retry `1213` bounded |
 | `POST` | `/api/v1/admin/market/import-batches/:batchId/cancel` | `platform_admin` | Hủy batch chưa commit |
-| `GET`/`POST` | `/api/v1/admin/market/taxonomy/proposals` (`/:id/review`, `/ai-suggest`) | `platform_admin` | Đề xuất & duyệt taxonomy (`AI-UC-01`: tùy chọn `local_ollama` `gemma3:1b-it-qat` với Low-RAM guard `1.5 GiB` + fallback tất định HTTP `200`, trả kèm `meta.ai`) |
+| `GET`/`POST` | `/api/v1/admin/market/taxonomy/proposals` (`/:id/review`, `/:id/withdraw`, `/ai-suggest`) | `platform_admin` | Mọi thay đổi danh mục là một đề xuất; chỉ áp dụng khi **một quản trị viên khác** duyệt (`AI-UC-01` như cũ, trả kèm `meta.ai`) |
+
+> **Đổi danh mục:** không có đường sửa thẳng. `proposalKind` gồm `new_skill`, `new_role`, `alias_to_skill`, `edit_role`, `edit_skill`, `retire_role`, `retire_skill`, `restore_role`, `restore_skill`, `remove_alias`, `add_requirement`, `remove_requirement`. Trùng tên, mã hoặc tên gọi bị từ chối ngay khi gửi (`409 TAXONOMY_TERM_EXISTS`, `details[0]` cho biết đang trùng với mục nào); đã có đề xuất chờ cho cùng mục thì `409 TAXONOMY_PROPOSAL_PENDING`; tên không tạo được mã thì `422 TAXONOMY_CODE_REQUIRED`. So trùng giữ nguyên dấu tiếng Việt và chữ ngoài bảng a–z. Người gửi được rút đề xuất, không được tự duyệt (`403 RECUSAL_REQUIRED`); từ chối bắt buộc có lý do. `GET ...?view=pending|decided` trả danh sách đang chờ hoặc 100 quyết định gần nhất. Hai quản trị viên nền tảng là tối thiểu để thay đổi được danh mục; lệnh nhập danh mục tham chiếu (`import-reference-skills`) do người vận hành máy chủ chạy, không đi qua bước duyệt.
 
 > **Cách `ai-suggest` chọn gợi ý:** kỹ năng hoặc tên gọi đã có trong danh mục (và viết tắt quen thuộc như `JS`, `k8s`) được trả ngay từ danh mục, không gọi mô hình. Chức danh (có từ như Engineer, Developer, lập trình viên) được mô hình gán vào vai trò chuẩn gần nhất. Từ còn lại được coi là kỹ năng mới, không bao giờ bị ép thành vai trò. Mỗi gợi ý có `targetKind` (`ROLE` hoặc `SKILL`). Mọi gợi ý đều cần người duyệt.
 
@@ -158,13 +167,18 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 
 > Nhập CSV (V1): `title` và `external_ref` (URL tin gốc) là hai trường bắt buộc; cột không cần nhập chọn `__skip__`. Cấp bậc không hợp lệ hoặc trường vượt độ dài được gắn `invalid` ngay ở bước xem trước (`INVALID_CAREER_LEVEL`, `FIELD_TOO_LONG`). Cột `role` và `skills_raw` được đối chiếu với danh mục đã duyệt; nhiều kỹ năng cách nhau bằng dấu phẩy, chấm phẩy, gạch đứng hoặc xuống dòng. Tên không có trong danh mục không bị bỏ âm thầm: bước xem trước trả cảnh báo `ROLE_NOT_RECOGNIZED` hoặc `SKILLS_NOT_RECOGNIZED` kèm tên đó, tin vẫn nhập được nhưng không gắn tên ấy. Nếu danh mục đổi giữa hai bước, bước xác nhận trả `409 IMPORT_TAXONOMY_CHANGED` và không ghi gì.
 >
+> Tệp CSV sai cú pháp trả `422` với `details[0]` gồm số dòng (`rowNumber`) và loại lỗi (`CSV_COLUMN_COUNT`, `CSV_QUOTE_NOT_CLOSED`, `CSV_QUOTE_MISPLACED`, `CSV_SYNTAX`); giao diện tự hủy lô vừa tạo. Ô bắt đầu như công thức bảng tính được lưu nguyên văn và kèm cảnh báo `FORMULA_CELL` ở bước xem trước.
+>
 > Bước xác nhận bắt buộc gửi `{ "sourceKind": "real" | "synthetic" }`, là loại dữ liệu người nhập đã chọn. Nếu khác loại hiện tại của nguồn, máy chủ trả `409 IMPORT_SOURCE_KIND_MISMATCH` và không ghi gì. Bước này trả `committedRowCount` và `duplicateRowCount`; khi có kỹ năng được nhận ra, một báo cáo thị trường được tạo cho lượt nhập và phản hồi có thêm `reportCreated: true`. Bước này khóa dòng `data_sources` và kiểm tra trùng URL với `FOR UPDATE` để tránh ghi trùng khi chạy đồng thời. Một lượt nhập dùng chung một `Idempotency-Key` cho tạo, xem trước, xác nhận và hủy.
 
 ### 3.5. Personal Growth
 - **Profile:** `GET /api/v1/profiles/:publicUserRef`, `GET`/`PATCH /api/v1/growth/profile`
   - Tiêu đề và phần giới thiệu có phạm vi riêng (`headlineVisibility`, `bioVisibility`). Chỉ giá trị `public_in_community` hiển thị cho người khác. Hồ sơ công khai mở được bởi chính chủ và người đang chung nhóm học tập; người khác nhận `404`. `GET .../posts` trả `authorPublicId` cho người đã đăng nhập để mở hồ sơ tác giả.
 - **Skills & Evidence:** `GET`/`POST /api/v1/growth/skills`, `PATCH`/`DELETE /api/v1/growth/skills/:skillId`, `GET`/`POST /api/v1/growth/skills/:userSkillId/evidences`, `PATCH`/`DELETE .../evidences/:evidenceId`, `POST`/`DELETE .../evidences/:evidenceId/share` *(URL-only, private by default)*
-- **Evidence Review:** `GET /api/v1/orgs/:orgId/evidence-reviews`, `POST /api/v1/orgs/:orgId/evidence-reviews/:evidenceId/decision` *(instructor/mentor)*
+  - `PATCH .../skills/:skillId` takes exactly one of `proficiencyLevel` or `archived`. A verification belongs to the level that was reviewed: the list returns `verifiedLevel`, `verifiedOrganizationName`, `lastVerifiedAt` and `archivedAt`, and any other declared level is no longer shown as verified. Filter `archived=yes|no`.
+  - `PATCH .../evidences/:evidenceId` with `{ "archived": true|false }` puts evidence away or brings it back; review history is kept. Archiving a skill or evidence stops its organization sharing.
+  - A completion date in the future, a link to a local or internal host, a goal or milestone date moved into the past, and a blank journal entry are refused (`422`). A second goal for the same role or a repeated evidence link is saved and reported in `warnings`.
+- **Evidence Review:** `GET /api/v1/orgs/:orgId/evidence-reviews`, `POST /api/v1/orgs/:orgId/evidence-reviews/:evidenceId/decision` *(instructor/mentor)*. The decision accepts `reviewedLevel`; `409` if the learner changed the level in the meantime.
 - **Skill Check:** `GET /api/v1/growth/skill-checks/:skillId`, `POST /api/v1/growth/skill-checks/:checkId/attempts` *(self-assessment reference only)*
 - **Career Goals & Gap Analysis:** `GET`/`POST /api/v1/growth/career-goals`, `PATCH`/`DELETE /api/v1/growth/career-goals/:goalId`, `GET /api/v1/growth/gap-analysis`, `POST /api/v1/growth/gap-analysis/ai-explain`
   - `gap-analysis` trả `items` (đối chiếu yêu cầu chuẩn của vai trò) và `market { real, demo }`, mỗi phần là `{ sampleSize, skills[] { canonicalSkillId, name, postings, sharePct, inProfile, required } }`: tối đa 10 kỹ năng được nhắc nhiều nhất trong tin đang hiển thị của vai trò, từ tin thật và từ tin minh họa, không cộng gộp hai loại.
@@ -174,19 +188,23 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 ### 3.6. Learning Support, Pulses & Exceptional Access
 | Method | Path | Role | Mô tả |
 |---|---|---|---|
-| `GET`/`POST` | `/api/v1/growth/pulses` | Bearer | Pulse cá nhân: `confidenceLevel` (1–5), `difficultyLevel` (1–5), `progressNote`, `difficultTopic`, `needsHelp`; mọi trường đều tùy chọn nhưng cần ít nhất một câu trả lời |
-| `GET`/`POST` | `/api/v1/orgs/:orgId/pulses` | `learner` của tổ chức | Pulse của chính người học; cần ít nhất một câu trả lời; server tự gắn lớp đang hoạt động tham gia gần nhất; vai trò khác nhận 403 |
-| `POST` | `/api/v1/orgs/:orgId/feedback` | Org Member | Gửi feedback ẩn danh (`feedback_restricted_linkages` tách biệt); server tự gắn lớp đang hoạt động tham gia gần nhất cho báo cáo tổng hợp |
+| `GET`/`POST` | `/api/v1/growth/pulses` | Bearer | Pulse cá nhân: `confidenceLevel` (1–5), `difficultyLevel` (1–5), `progressNote`, `difficultTopic`, `needsHelp`; mọi trường đều tùy chọn nhưng cần ít nhất một câu trả lời. `POST` lưu mục chỉ người viết xem được; `GET` trả **mọi** check-in của chính người dùng, mỗi mục kèm `organizationName`, `cohortName` (`null` khi không tính vào khóa nào) |
+| `GET`/`POST` | `/api/v1/orgs/:orgId/pulses` | `learner` của tổ chức | Check-in tính vào một khóa của tổ chức; thân như trên cộng `cohortId`. Người học một khóa có thể bỏ trống; học từ hai khóa phải chọn, không thì `422` (`CLASS_REQUIRED`), chọn khóa không phải của mình cũng `422`. Vai trò khác nhận 403 |
+| `GET` | `/api/v1/me/learning-cohorts` | Bearer | Các khóa đang học của chính người dùng (`cohortId`, `cohortName`, `organizationPublicId`, `organizationName`) để chọn khi check-in hoặc gửi phản hồi |
+| `POST` | `/api/v1/orgs/:orgId/feedback` | Org Member | Gửi feedback ẩn danh (`feedback_restricted_linkages` tách biệt); `cohortId` chọn khóa được tính trong báo cáo tổng hợp, theo cùng quy tắc như check-in; người xử lý không thấy khóa này |
 | `GET` | `/api/v1/orgs/:orgId/recipients?purpose=support_handler&q=` | `org_admin` | Danh sách người xử lý Support Case hợp lệ trong đúng tổ chức (`instructor`/`mentor`/`org_admin`, tài khoản & email đã xác minh, membership đang hoạt động); chỉ `userId`, `publicUserRef`, `displayName`; tối đa 20 |
 | `GET` | `/api/v1/orgs/:orgId/recipients?purpose=proposal_owner&q=` | `instructor`/`org_admin` | Người có thể phụ trách đề xuất cải tiến: thành viên trong tổ chức đang hoạt động (không gồm người chỉ có vai trò `employer`), tài khoản đang hoạt động; chỉ `userId`, `displayName`; tối đa 20. Phê duyệt kiểm tra lại ở server |
-| `GET` | `/api/v1/orgs/:orgId/recipients?q=` | Thành viên đang hoạt động (`learner`/`instructor`/`mentor`/`org_admin`) | Tối đa 20 `instructor`/`mentor` đủ điều kiện trong đúng tổ chức: `userId`, `publicUserRef`, `displayName` (không email). Lọc theo tên bằng `q`; không phân trang; `standard authenticated rate limit` |
+| `GET` | `/api/v1/orgs/:orgId/recipients?q=` | Thành viên đang hoạt động (`learner`/`instructor`/`mentor`/`org_admin`) | Tối đa 20 `instructor`/`mentor` đủ điều kiện trong đúng tổ chức: `userId`, `publicUserRef`, `displayName` (không email). Lọc theo tên bằng `q`; không phân trang; `standard authenticated rate limit`. Thêm `cohortId=<id>` thì giảng viên, cố vấn của khóa đó đứng đầu và có `inCohort: true`; không cấp thêm quyền nào |
 | `GET` | `/api/v1/me/feedback-cases` | Sender | Theo dõi case của mình (kèm cờ `isAssigned` không lộ danh tính handler) |
-| `POST` | `/api/v1/me/feedback-cases/:caseRef/verify-rate` | Sender | Xác minh/đánh giá sau xử lý (`action: "verify"` ở `responded`); đóng case (`action: "close"` kèm `reason`) ở `assigned`/`in_progress`/`responded` hoặc **rút phản hồi sớm** ở `received`/`classified` **chỉ khi chưa có handler (`assigned_handler_user_id IS NULL`)** (khóa `FOR UPDATE`) |
-| `GET` | `/api/v1/orgs/:orgId/support-cases` (`/:caseRef`) | `org_admin`/`mentor`/`instructor` | Danh sách/chi tiết case (ẩn sender identity; `org_admin` thấy thêm `assignedHandlerPublicId`, `assignedHandlerDisplayName`). `withdrawn` là `true` khi người gửi rút lại trước lúc có người xử lý. Lịch sử ghi vai trò, tên và thời điểm của người xử lý; bước của người gửi chỉ có tháng |
-| `PATCH` | `/api/v1/orgs/:orgId/support-cases/:caseRef/assign` | Handler (`{}`) hoặc `org_admin` (`{ assigneePublicId, reason }`) | `{}`: tự nhận xử lý theo luồng cũ. `{ assigneePublicId, reason }`: **chỉ `org_admin`** phân công/phân công lại cho `instructor`/`mentor`/`org_admin` active+verified trong đúng tổ chức ở trạng thái `received`/`classified`/`assigned`/`in_progress` (từ chối gán trùng handler cũ; nếu người được gán chính là người gửi thì phản hồi vẫn như bình thường để không lộ danh tính, nhưng người đó nhận `403 RECUSAL_REQUIRED` khi xử lý; lưu lịch sử `case_status_history` + audit `SUPPORT_CASE_REASSIGNED`) |
-| `POST` | `/api/v1/orgs/:orgId/support-cases/:caseRef/{transition,responses}` | Handler | Chuyển trạng thái, phản hồi |
+| `POST` | `/api/v1/me/feedback-cases/seen` | Sender | Đánh dấu đã xem bước mới nhất của các phản hồi mình gửi, body `{ "caseRefs": ["<uuid>"] }` (1–100 mã; mã không phải của mình bị bỏ qua) |
+| `POST` | `/api/v1/me/feedback-cases/:caseRef/verify-rate` | Sender | Xác minh/đánh giá sau xử lý (`action: "verify"` ở `responded`); chưa giải quyết (`action: "reopen"` kèm `message`, chỉ ở `responded`, đưa hồ sơ về `in_progress`, vẫn ẩn danh); đóng case (`action: "close"` kèm `reason`) ở `assigned`/`in_progress`/`responded` hoặc **rút phản hồi sớm** ở `received`/`classified` **chỉ khi chưa có handler (`assigned_handler_user_id IS NULL`)** (khóa `FOR UPDATE`) |
+| `GET` | `/api/v1/orgs/:orgId/support-cases` (`/:caseRef`) | `org_admin`/`mentor`/`instructor` | Danh sách/chi tiết case (ẩn sender identity; `org_admin` thấy thêm `assignedHandlerPublicId`, `assignedHandlerDisplayName`). `withdrawn` là `true` khi người gửi rút lại trước lúc có người xử lý. Lịch sử ghi vai trò, tên và thời điểm của người xử lý; bước của người gửi chỉ có tháng. `reopened` là `true` khi người gửi vừa đề nghị trao đổi tiếp. Chi tiết còn có `internalNote` trong lịch sử và `identityRequest` mới nhất; cả hai không hiện cho người xử lý đồng thời là người gửi |
+| `PATCH` | `/api/v1/orgs/:orgId/support-cases/:caseRef/assign` | Handler (`{}`) hoặc `org_admin` (`{ assigneePublicId, reason }`) | `{}`: tự nhận xử lý theo luồng cũ. `{ assigneePublicId, reason }`: **chỉ `org_admin`** phân công/phân công lại cho `instructor`/`mentor`/`org_admin` active+verified trong đúng tổ chức ở trạng thái `received`/`classified`/`assigned`/`in_progress` (từ chối gán trùng handler cũ; nếu người được gán chính là người gửi thì phản hồi vẫn như bình thường để không lộ danh tính, nhưng người đó nhận `403 RECUSAL_REQUIRED` khi xử lý; lưu lịch sử `case_status_history` + audit `SUPPORT_CASE_REASSIGNED`). `reason` là ghi chú nội bộ, người gửi không thấy |
+| `POST` | `/api/v1/orgs/:orgId/support-cases/:caseRef/{transition,responses}` | Handler | `transition`: `nextStatus` là `assigned`, `in_progress`, `rejected` hoặc `closed`; khi từ chối hoặc đóng, `reason` là lời nhắn **người gửi đọc được** (bắt buộc), `internalNote` chỉ nhân sự đọc. `responses`: `body` gửi người gửi, `internalNote` tùy chọn; dùng được khi `in_progress` và cả khi `responded` (bổ sung câu trả lời) |
+| `POST` | `/api/v1/orgs/:orgId/support-cases/:caseRef/identity-requests` | Handler của hồ sơ, `org_admin` | Đề nghị quản trị viên nền tảng truy xuất người gửi, body `{ reason }` (20–500 ký tự). Không tiết lộ gì; mỗi hồ sơ một đề nghị đang chờ (`409`); người gửi không tự đề nghị được hồ sơ của mình (`403 RECUSAL_REQUIRED`) |
 | `POST` | `/api/v1/admin/support/cases/:caseRef/exceptional-access` | `platform_admin` + Step-Up | Mở danh tính ngoại lệ bằng **single-use hash-only `approvalRef`** |
-| `PATCH` | `/api/v1/admin/support/cases/:caseRef/audience` | `platform_admin` + Step-Up | Thu hẹp phạm vi audience (chỉ monotonic narrowing) |
+| `GET` | `/api/v1/admin/support/identity-requests` | `platform_admin` | Các đề nghị truy xuất: tổ chức, người đề nghị, mã hồ sơ, lý do, trạng thái (`pending`, `completed`, `declined`). Không có nội dung phản hồi. Trả `{ executorPublicId, items }`; `executorPublicId` là mã công khai của chính quản trị viên, dùng khi người phê duyệt cấp mã |
+| `POST` | `/api/v1/admin/support/identity-requests/:requestId/decline` | `platform_admin` | Từ chối đề nghị đang chờ, body `{ reason }` (20–500 ký tự) |
 
 ### 3.7. Education Hierarchy & Intelligence
 Mounted under `/api/v1/orgs`:
@@ -194,33 +212,44 @@ Mounted under `/api/v1/orgs`:
   - `GET`/`POST .../education/units`; `PATCH .../units/:unitId`; `POST .../units/:unitId/archive`
   - `GET`/`POST .../education/programs`; `PATCH .../programs/:programId`; `POST .../programs/:programId/archive`
   - `GET`/`POST .../education/cohorts`; `PATCH .../cohorts/:cohortId`; `POST .../cohorts/:cohortId/archive`
+  - Đơn vị còn chương trình, hoặc chương trình còn khóa chưa lưu trữ, thì không lưu trữ được (`409 HIERARCHY_IN_USE`, kèm tên các mục đang dùng). `POST .../units|programs|cohorts/:id/restore` khôi phục mục đã lưu trữ khi cấp trên còn hoạt động.
   - `GET`/`POST .../cohorts/:cohortId/members`; `POST .../members/:membershipId/revoke` *(thêm lại người đã bị gỡ thì khôi phục đúng bản ghi cũ và giữ lịch sử; người đang học trả `409 DUPLICATE_RESOURCE`)*
   - `GET`/`POST .../cohorts/:cohortId/instructors`; `POST .../instructors/:assignmentId/revoke`
   - Thêm người vào khóa: gửi `userId` hoặc `orgMembershipId` (mã thành viên trong tổ chức), không gửi cả hai. Danh sách người học và giảng viên trả kèm `displayName`.
 - **Analytics:**
   - `GET /api/v1/orgs/:orgId/education/reports` (`reportCode`, `periodBucket`, `correctionVersion`, `cohortId`/`cohortIds`)
+  - Trung bình tính theo người (`calculationMethod: per_person`): lấy trung bình của từng người trước, rồi trung bình cả nhóm. Ô bị ẩn không trả tên chủ đề. Tỷ trọng chủ đề tính trên các chủ đề đang hiện. Nhà tuyển dụng không nhận tên nội bộ của nhóm khóa.
   - `GET /api/v1/orgs/:orgId/education/topics`
-  - `POST /api/v1/orgs/:orgId/education/snapshots` *(persist `aggregate_snapshots` chỉ khi phục vụ Improvement Proposal)*
+  - `POST /api/v1/orgs/:orgId/education/snapshots` *(persist `aggregate_snapshots` chỉ khi phục vụ Improvement Proposal; giảng viên phải chọn một khóa mình dạy; số người góp dữ liệu chỉ đếm người đứng sau con số đang hiện)*
+  - `GET /api/v1/orgs/:orgId/education/snapshots`: số liệu đã lưu còn hiển thị được; `GET .../education/report-cohorts`: các khóa người này xem được báo cáo (quản trị viên tổ chức: tất cả; giảng viên: khóa mình dạy).
 - **Proposals & YSWD:**
   - `GET`/`POST /api/v1/orgs/:orgId/improvement-proposals`; `GET`/`PATCH .../:proposalId` (chuyển trạng thái qua `PATCH`, 8 trạng thái); `POST .../:proposalId/reviews` (`decision`: `approve`, `reject`, `recuse`; `reason`) cho đề xuất không rõ người viết
-  - `GET`/`POST /api/v1/orgs/:orgId/you-said-we-did`; `PATCH .../:itemId` (công bố qua `PATCH`)
+  - Quản trị viên tổ chức thấy mọi đề xuất; giảng viên thấy đề xuất của khóa mình dạy và chỉ viết đề xuất cho khóa đó; người phụ trách (kể cả người học, cố vấn) thấy đề xuất được giao. Chỉ người phụ trách chuyển sang `in_progress`, `implemented` và ghi tiến độ (`POST .../:proposalId/progress`, `noteText`). Người phụ trách không tự duyệt và không tự đánh giá kết quả. `POST .../:proposalId/owner` (`ownerUserId`): quản trị viên tổ chức đổi người phụ trách. Mỗi đề xuất trả kèm `actions` (việc người gọi được làm), `ownerName`, `snapshot` (số liệu gốc) và `history`.
+  - `GET`/`POST /api/v1/orgs/:orgId/you-said-we-did`; `PATCH .../:itemId` (công bố qua `PATCH`). Trạng thái chỉ đi tới (`received` → `under_review` → `action_taken` hoặc `not_implemented`; `not_implemented` được xem xét lại). Mục gắn đề xuất chỉ thành `action_taken` khi đề xuất đã triển khai. Giảng viên chỉ công bố cho khóa mình dạy. Người xem không phải nhân sự không nhận mã đề xuất.
+  - Hai danh sách trên trả kèm `cohortName` (tên nhóm so sánh, `null` khi áp dụng cho toàn tổ chức) để giao diện không phải hiện mã số nội bộ.
 
 ### 3.8. Learning Community & Moderation
 | Method | Path | Auth / Role | Mô tả |
 |---|---|---|---|
 | `GET` | `/api/v1/community/charter` | Public | Quy tắc Community Charter |
-| `GET` | `/api/v1/community/groups` | Public | Danh sách study groups công khai |
-| `GET`/`POST` | `/api/v1/community/groups/mine`, `/groups` | Bearer | Nhóm của tôi / tạo nhóm mới |
-| `GET`/`PATCH` | `/api/v1/community/groups/:groupId` | Optional / `group_owner` | Xem / sửa nhóm |
+| `GET` | `/api/v1/community/groups` | Public | Danh sách study groups công khai. Đã đăng nhập thì gồm cả nhóm nội bộ của tổ chức mình, kèm `viewerRoleCode`, `membershipStatus`, `organizationName` và, với người quản lý nhóm, `waitingJoinCount`, `waitingReportCount` |
+| `GET`/`POST` | `/api/v1/community/groups/mine`, `/groups` | Bearer | Nhóm của tôi / tạo nhóm mới (`managed=1`: nhóm mình làm chủ hoặc điều phối; gồm cả nhóm đã lưu trữ). Nhóm nội bộ trùng tên một nhóm đang hoạt động của tổ chức trả `409 GROUP_NAME_IN_USE`; gửi lại với `allowDuplicateName: true` để vẫn dùng tên đó. Quy tắc này áp dụng cả khi đổi tên và khôi phục |
+| `GET`/`PATCH` | `/api/v1/community/groups/:groupId` | Optional / `group_owner` | Xem / sửa nhóm. Khi có lời mời làm chủ đang chờ, chủ nhóm và người được mời nhận thêm `ownerOffer` |
 | `POST` | `/api/v1/community/groups/:groupId/{join,leave}` | Bearer | Tham gia / rời nhóm |
-| `POST` | `/api/v1/community/groups/:groupId/members/:userId/ownership` | `group_owner` | Chuyển quyền chủ nhóm cho một thành viên đang hoạt động; chủ cũ thành `group_moderator` |
-| `POST` | `/api/v1/community/groups/:groupId/archive` | `group_owner` | Lưu trữ nhóm (ẩn khỏi danh sách, giữ dữ liệu). Còn báo cáo chờ xử lý thì trả `409 STATE_CONFLICT` |
+| `POST` | `/api/v1/community/groups/:groupId/members/:userId/ownership` | `group_owner` | Mời một thành viên làm chủ nhóm (`201`, `status: pending`); chưa đổi chủ. Đang có lời mời khác trả `409 GROUP_OWNER_OFFER_PENDING` |
+| `POST` | `/api/v1/community/groups/:groupId/ownership-offer/decision` | Người được mời / `group_owner` | `decision`: `accept`, `decline` (người được mời), `cancel` (chủ nhóm). Đồng ý thì chủ cũ thành `group_moderator` trong cùng một giao dịch |
+| `POST` | `/api/v1/community/groups/:groupId/members/:userId/{remove,block}` | `group_owner`, `group_moderator` | Đưa ra khỏi nhóm (xin vào lại được) hoặc chặn (không vào lại được); bắt buộc `reason`. Điều phối viên chỉ áp dụng được với thành viên thường |
+| `POST` | `/api/v1/community/groups/:groupId/members/:userId/unblock` | `group_owner` | Bỏ chặn |
+| `GET` | `/api/v1/community/groups/:groupId/blocked-members` | `group_owner`, `group_moderator` | Người đang bị chặn và lý do |
+| `POST` | `/api/v1/community/groups/:groupId/archive` | `group_owner` | Lưu trữ: nhóm thành chỉ đọc với thành viên và không còn trong danh sách tìm kiếm. Còn báo cáo chờ xử lý thì trả `409 STATE_CONFLICT` |
+| `POST` | `/api/v1/community/groups/:groupId/restore` | `group_owner` | Khôi phục nhóm đã lưu trữ |
 | `GET` | `/api/v1/community/groups/:groupId/join-requests` | `group_owner` | Yêu cầu tham gia đang chờ của nhóm `restricted` (`limit`, `offset`) |
 | `GET`/`PATCH` | `/api/v1/community/groups/:groupId/members` (`/:userId/status`, `/:userId/role`) | `group_owner` | Duyệt thành viên / gán-thu hồi `group_moderator` |
 | `GET`/`POST` | `/api/v1/community/groups/:groupId/posts` (`/:postId/comments`) | Optional / Bearer | Bài viết & bình luận `depth=1/2` |
+| `PATCH`/`DELETE` | `/api/v1/community/groups/:groupId/posts/:postId`, `/api/v1/community/groups/:groupId/comments/:commentId` | Người viết | Sửa (trả `editedAt` khi đọc lại) hoặc xóa bài, bình luận của mình. Đang có báo cáo chờ xử lý thì trả `409 CONTENT_UNDER_REVIEW` |
 | `PUT`/`DELETE` | `/api/v1/community/groups/:groupId/items/:type/:id/reaction` | Bearer | Thêm/cập nhật/xóa reaction (`LIKE`, `HELPFUL`, `INSIGHTFUL`, `THANKS`). `GET .../posts` trả kèm `viewerReaction` theo từng user để UI đồng bộ `aria-pressed` và toggle-off `DELETE`. |
 | `POST` | `/api/v1/community/reports` | Member | Báo cáo bài viết/bình luận |
-| `GET`/`POST` | `/api/v1/community/groups/:groupId/moderation-queue` & `/api/v1/admin/moderation-queue` | `group_moderator` / `platform_moderator` | Hàng đợi kiểm duyệt (ẩn danh người báo cáo). `pagination.overdueTotal` là số báo cáo quá hạn trong cả hàng đợi (`0` ở `view=hidden`). `?view=hidden` liệt kê nội dung đang bị ẩn hoặc gỡ để khôi phục; nội dung do kiểm duyệt nền tảng ẩn chỉ cấp nền tảng khôi phục được |
+| `GET`/`POST` | `/api/v1/community/groups/:groupId/moderation-queue` & `/api/v1/admin/moderation-queue` | `group_moderator` / `platform_moderator` | Hàng đợi kiểm duyệt (ẩn danh người báo cáo). `pagination.overdueTotal` là số báo cáo quá hạn trong cả hàng đợi (`0` ở `view=hidden`). `?view=hidden` liệt kê nội dung đang bị ẩn hoặc gỡ để khôi phục; nội dung do kiểm duyệt nền tảng ẩn chỉ cấp nền tảng khôi phục được. `?view=history` liệt kê báo cáo đã xử lý với `decision`, `decisionReason`, `decidedAt`, `decidedByName`; nhóm chỉ biết là nền tảng quyết định (`decidedByPlatform`), không nhận tên. `?view=deleted` (chỉ cấp nhóm) là nội dung tác giả tự xóa |
 | `POST` | `/api/v1/community/groups/:groupId/reports/:reportId/action` & `/api/v1/admin/reports/:reportId/action` | `group_moderator` / `platform_moderator` | Xử lý một báo cáo vi phạm |
 | `POST` | `/api/v1/community/groups/:groupId/reports/:reportId/claim` & `/api/v1/admin/reports/:reportId/claim` | `group_moderator` / `platform_moderator` | Nhận xử lý một báo cáo đang chờ; `severity` (`normal`, `high`) tùy chọn. Báo cáo đang do người khác giữ trả `409 REPORT_ALREADY_CLAIMED`, trừ khi gửi `takeOver: true` |
 
@@ -230,6 +259,43 @@ Mounted under `/api/v1/orgs`:
 | `GET` | `/api/v1/onboarding/active` | Bearer | Trả trạng thái tour, checklist & contextual hints theo context (`?orgId=...`) |
 | `PATCH` | `/api/v1/onboarding/progress` | Bearer | Cập nhật `complete_step`, `skip_step`, `dismiss_major_tour`, `replay` |
 | `POST` | `/api/v1/onboarding/contextual-dismissals` | Bearer | Lưu tắt contextual hint theo user + context scope |
+
+### 3.10. Thông báo trong ứng dụng
+
+Mỗi mục có `id`, `event`, `params`, `organization` (`publicId`, `name`, hoặc `null`), `createdAt`, `read`. Giao diện dịch `event` sang câu chữ; máy chủ không gửi câu có sẵn. V1 không gửi email cho các sự kiện này.
+
+`POST /me/notifications/read` nhận **một** trong hai dạng: `{ "ids": ["12", "15"] }` (1–100 mục) hoặc `{ "upToId": "15" }` (mọi mục tới mục này). Mục của người khác bị bỏ qua, không báo lỗi. Thông báo được giữ 180 ngày.
+
+| Nhóm `event` | Người nhận |
+|---|---|
+| `ORG_MEMBER_ADDED`, `ORG_ROLES_CHANGED`, `ORG_MEMBER_REMOVED`, `ORG_SHARE_GRANTED`, `ORG_SHARE_REVOKED` | Thành viên bị tác động |
+| `COHORT_JOINED`, `COHORT_REMOVED`, `COHORT_STAFF_ASSIGNED`, `COHORT_STAFF_REMOVED` | Người học hoặc người phụ trách khóa |
+| `SUPPORT_CASE_ASSIGNED`, `SUPPORT_CASE_REASSIGNED`, `SUPPORT_CASE_CLOSED` | Người xử lý phản hồi |
+| `SUPPORT_IDENTITY_REQUEST_WAITING`, `SUPPORT_IDENTITY_REQUEST_CLOSED` | Quản trị viên nền tảng; người đã đề nghị |
+| `EVIDENCE_WAITING`, `EVIDENCE_REVIEWED` | Người duyệt; chủ minh chứng |
+| `JOURNAL_SHARED` | Người được cho xem nhật ký; bị rút lại khi chủ nhật ký ngừng chia sẻ hoặc xóa nhật ký |
+| `GROUP_JOIN_REQUESTED`, `GROUP_JOIN_APPROVED`, `GROUP_JOIN_REJECTED` | Chủ nhóm; người xin vào nhóm |
+| `GROUP_MODERATOR_GRANTED`, `GROUP_MODERATOR_REVOKED`, `GROUP_OWNER_RECEIVED`, `GROUP_ARCHIVED` | Người được giao hoặc thôi việc; chủ mới; thành viên nhóm |
+| `GROUP_OWNER_OFFERED`, `GROUP_OWNER_OFFER_DECIDED` | Người được mời làm chủ; chủ nhóm (hoặc người được mời khi lời mời bị rút) |
+| `GROUP_MEMBER_REMOVED`, `GROUP_MEMBER_BLOCKED`, `GROUP_MEMBER_UNBLOCKED`, `GROUP_RESTORED` | Người bị tác động, không kèm lý do; thành viên nhóm khi khôi phục |
+| `GROUP_COMMENT_RECEIVED`, `CONTENT_MODERATED` | Tác giả bài viết hoặc bình luận |
+| `GROUP_REPORT_WAITING`, `PLATFORM_REPORT_WAITING`, `REPORT_HANDLED` | Người kiểm duyệt; người đã báo cáo |
+| `PLATFORM_ROLE_DECISION_WAITING`, `PLATFORM_ROLE_REQUEST_DECIDED`, `PLATFORM_ROLE_GRANTED`, `PLATFORM_ROLE_REVOKED` | Quản trị viên nền tảng; người được cấp hoặc bị thu hồi quyền |
+
+Thông báo không chứa tên người thao tác, lý do do nhân sự nhập, hay bất cứ điều gì về người gửi phản hồi. Người gửi phản hồi thấy tin mới qua `feedbackUpdates`, được tính lúc đọc bằng định danh giả, không lưu liên kết giữa người gửi và hồ sơ.
+
+### Nhật ký kiểm toán
+
+Mỗi mục có `auditId`, `actionType`, `actorKind`, `actorName`, `targetType`, `targetName`, `outcome`, `createdAt`; nhật ký nền tảng có thêm `organizationName`. Không trả về metadata hay lý do đã nhập.
+
+| `actorKind` | Ý nghĩa |
+|---|---|
+| `person` | Người thao tác, kèm `actorName` |
+| `platform` | Do quản trị nền tảng làm; tổ chức không thấy tên người đó |
+| `withheld` | Việc của người học về minh chứng hoặc nhật ký riêng; không cho biết là ai |
+| `unknown` | Không xác định được người thao tác |
+
+Tham số: `dateFrom`, `dateTo`, `actionType`, `outcome`, `q`, `sortBy` (`createdAt`, `actionType`), `sortOrder`, `limit` (20 hoặc 100), `offset`. `q` tìm trong mã hành động, tên người thao tác và tên đối tượng (nhật ký nền tảng: cả tên tổ chức); tên bị ẩn thì cũng không tìm được. `qActions` và `qTargetTypes` là danh sách mã cách nhau bằng dấu phẩy, dùng kèm `q` khi giao diện tìm theo nhãn đã dịch.
 
 ---
 
@@ -250,7 +316,7 @@ Các danh sách nghiệp vụ dùng chung `q` (tối đa 100 ký tự), `sortBy`
 | Thành viên, giảng viên cohort | — | `createdAt`, `status` | — |
 | Nhóm công khai, nhóm của tôi | tên, chủ đề, mô tả | `createdAt`, `name`, `members` | `topic`; `visibility` (nhóm của tôi) |
 | Thành viên nhóm | tên hiển thị | `name`, `role` | `role` |
-| Bài viết trong nhóm | tiêu đề, nội dung, tác giả | `createdAt`, `title` | `postType` |
+| Bài viết trong nhóm | tiêu đề, nội dung, tác giả | `createdAt`, `title` | `postType`, `postId` |
 | Hàng đợi kiểm duyệt | nội dung bị báo cáo, tác giả | `createdAt`, `reason` | `targetType`, `reason` |
 | Hàng đợi hỗ trợ | mã, chủ đề, nội dung | `createdAt`, `topic`, `status` | `status` |
 | `GET /me/feedback-cases` | mã, chủ đề, nội dung | `submittedAt`, `topic`, `status` | `status` |
@@ -345,7 +411,7 @@ Body:
   "topic": "Nhịp độ bài tập",
   "body": "Em mong có thêm ví dụ.",
   "disclosureConfirmed": true,
-  "cohortId": null
+  "cohortId": "1"
 }
 ```
 
@@ -379,7 +445,8 @@ Trả về `200`:
       "topic": "Bất đồng bộ",
       "body": "DEMO: Góp ý ẩn danh về nhịp độ học của lớp.",
       "displayPeriodBucket": "2026-11",
-      "withdrawn": false
+      "withdrawn": false,
+      "reopened": false
     }
   ],
   "pagination": {
@@ -395,7 +462,7 @@ Trả về `200`:
 }
 ```
 
-### Phân loại hồ sơ
+### Nhận xử lý hồ sơ
 
 `POST /api/v1/orgs/:orgId/support-cases/:caseRef/transition`
 
@@ -403,7 +470,7 @@ Body:
 
 ```json
 {
-  "nextStatus": "classified"
+  "nextStatus": "assigned"
 }
 ```
 
@@ -413,7 +480,7 @@ Trả về `200`:
 {
   "data": {
     "caseRef": "b0d729c8-43d2-4fd8-8d72-67939a942dea",
-    "status": "classified"
+    "status": "assigned"
   },
   "meta": {
     "requestId": "<uuid>",
@@ -430,7 +497,8 @@ Body:
 
 ```json
 {
-  "body": "Tuần sau sẽ có thêm ví dụ."
+  "body": "Tuần sau sẽ có thêm ví dụ.",
+  "internalNote": "Báo cố vấn của khóa chuẩn bị ví dụ."
 }
 ```
 
@@ -550,6 +618,7 @@ Trả về `201`:
 
 | Method | Đường dẫn |
 |---|---|
+| POST | `/api/v1/admin/account-closure-requests/:id/decision` |
 | GET | `/api/v1/admin/governance` |
 | GET | `/api/v1/admin/market/data-sources` |
 | POST | `/api/v1/admin/market/data-sources` |
@@ -562,6 +631,7 @@ Trả về `201`:
 | GET | `/api/v1/admin/market/taxonomy/proposals` |
 | POST | `/api/v1/admin/market/taxonomy/proposals` |
 | POST | `/api/v1/admin/market/taxonomy/proposals/:id/review` |
+| POST | `/api/v1/admin/market/taxonomy/proposals/:id/withdraw` |
 | POST | `/api/v1/admin/market/taxonomy/proposals/ai-suggest` |
 | GET | `/api/v1/admin/moderation-queue` |
 | GET | `/api/v1/admin/orgs` |
@@ -575,9 +645,12 @@ Trả về `201`:
 | POST | `/api/v1/admin/reports/:reportId/action` |
 | POST | `/api/v1/admin/reports/:reportId/claim` |
 | POST | `/api/v1/admin/security-incidents/:id/review` |
-| PATCH | `/api/v1/admin/support/cases/:caseRef/audience` |
 | POST | `/api/v1/admin/support/cases/:caseRef/exceptional-access` |
+| GET | `/api/v1/admin/support/identity-requests` |
+| POST | `/api/v1/admin/support/identity-requests/:requestId/decline` |
 | GET | `/api/v1/admin/users` |
+| GET | `/api/v1/admin/users/:userId/closure-preview` |
+| POST | `/api/v1/admin/users/:userId/closure-requests` |
 | GET | `/api/v1/admin/users/:userId/closure-successors` |
 | PATCH | `/api/v1/admin/users/:userId/platform-roles` |
 | PATCH | `/api/v1/admin/users/:userId/status` |
@@ -596,22 +669,32 @@ Trả về `201`:
 | GET | `/api/v1/community/groups/:groupId` |
 | PATCH | `/api/v1/community/groups/:groupId` |
 | POST | `/api/v1/community/groups/:groupId/archive` |
+| GET | `/api/v1/community/groups/:groupId/blocked-members` |
+| DELETE | `/api/v1/community/groups/:groupId/comments/:commentId` |
+| PATCH | `/api/v1/community/groups/:groupId/comments/:commentId` |
 | DELETE | `/api/v1/community/groups/:groupId/items/:type/:id/reaction` |
 | PUT | `/api/v1/community/groups/:groupId/items/:type/:id/reaction` |
 | POST | `/api/v1/community/groups/:groupId/join` |
 | GET | `/api/v1/community/groups/:groupId/join-requests` |
 | POST | `/api/v1/community/groups/:groupId/leave` |
 | GET | `/api/v1/community/groups/:groupId/members` |
+| POST | `/api/v1/community/groups/:groupId/members/:userId/block` |
 | POST | `/api/v1/community/groups/:groupId/members/:userId/ownership` |
+| POST | `/api/v1/community/groups/:groupId/members/:userId/remove` |
 | PATCH | `/api/v1/community/groups/:groupId/members/:userId/role` |
 | PATCH | `/api/v1/community/groups/:groupId/members/:userId/status` |
+| POST | `/api/v1/community/groups/:groupId/members/:userId/unblock` |
 | GET | `/api/v1/community/groups/:groupId/moderation-queue` |
+| POST | `/api/v1/community/groups/:groupId/ownership-offer/decision` |
 | GET | `/api/v1/community/groups/:groupId/posts` |
 | POST | `/api/v1/community/groups/:groupId/posts` |
+| DELETE | `/api/v1/community/groups/:groupId/posts/:postId` |
+| PATCH | `/api/v1/community/groups/:groupId/posts/:postId` |
 | GET | `/api/v1/community/groups/:groupId/posts/:postId/comments` |
 | POST | `/api/v1/community/groups/:groupId/posts/:postId/comments` |
 | POST | `/api/v1/community/groups/:groupId/reports/:reportId/action` |
 | POST | `/api/v1/community/groups/:groupId/reports/:reportId/claim` |
+| POST | `/api/v1/community/groups/:groupId/restore` |
 | GET | `/api/v1/community/groups/mine` |
 | POST | `/api/v1/community/reports` |
 | GET | `/api/v1/growth/career-goals` |
@@ -659,19 +742,11 @@ Trả về `201`:
 | POST | `/api/v1/market/reports/:reportId/interpret` |
 | GET | `/api/v1/market/taxonomy` |
 | GET | `/api/v1/market/taxonomy/admin` |
-| POST | `/api/v1/market/taxonomy/admin/:kind/:id/deprecate` |
-| POST | `/api/v1/market/taxonomy/admin/aliases` |
-| DELETE | `/api/v1/market/taxonomy/admin/aliases/:id` |
-| DELETE | `/api/v1/market/taxonomy/admin/requirements` |
-| POST | `/api/v1/market/taxonomy/admin/requirements` |
-| POST | `/api/v1/market/taxonomy/admin/roles` |
-| PATCH | `/api/v1/market/taxonomy/admin/roles/:id` |
-| POST | `/api/v1/market/taxonomy/admin/skills` |
-| PATCH | `/api/v1/market/taxonomy/admin/skills/:id` |
 | GET | `/api/v1/me/contexts` |
-| POST | `/api/v1/me/contexts/roles-seen` |
 | GET | `/api/v1/me/feedback-cases` |
 | POST | `/api/v1/me/feedback-cases/:caseRef/verify-rate` |
+| POST | `/api/v1/me/feedback-cases/seen` |
+| GET | `/api/v1/me/learning-cohorts` |
 | GET | `/api/v1/me/market/watchlists` |
 | POST | `/api/v1/me/market/watchlists` |
 | DELETE | `/api/v1/me/market/watchlists/:watchlistId` |
@@ -679,6 +754,9 @@ Trả về `201`:
 | PATCH | `/api/v1/me/market/watchlists/:watchlistId` |
 | POST | `/api/v1/me/market/watchlists/:watchlistId/items` |
 | DELETE | `/api/v1/me/market/watchlists/:watchlistId/items/:itemId` |
+| GET | `/api/v1/me/notifications` |
+| POST | `/api/v1/me/notifications/read` |
+| GET | `/api/v1/me/notifications/summary` |
 | GET | `/api/v1/onboarding/active` |
 | POST | `/api/v1/onboarding/contextual-dismissals` |
 | PATCH | `/api/v1/onboarding/progress` |
@@ -693,17 +771,22 @@ Trả về `201`:
 | GET | `/api/v1/orgs/:orgId/education/cohorts/:cohortId/members` |
 | POST | `/api/v1/orgs/:orgId/education/cohorts/:cohortId/members` |
 | POST | `/api/v1/orgs/:orgId/education/cohorts/:cohortId/members/:membershipId/revoke` |
+| POST | `/api/v1/orgs/:orgId/education/cohorts/:cohortId/restore` |
 | GET | `/api/v1/orgs/:orgId/education/programs` |
 | POST | `/api/v1/orgs/:orgId/education/programs` |
 | PATCH | `/api/v1/orgs/:orgId/education/programs/:programId` |
 | POST | `/api/v1/orgs/:orgId/education/programs/:programId/archive` |
+| POST | `/api/v1/orgs/:orgId/education/programs/:programId/restore` |
+| GET | `/api/v1/orgs/:orgId/education/report-cohorts` |
 | GET | `/api/v1/orgs/:orgId/education/reports` |
+| GET | `/api/v1/orgs/:orgId/education/snapshots` |
 | POST | `/api/v1/orgs/:orgId/education/snapshots` |
 | GET | `/api/v1/orgs/:orgId/education/topics` |
 | GET | `/api/v1/orgs/:orgId/education/units` |
 | POST | `/api/v1/orgs/:orgId/education/units` |
 | PATCH | `/api/v1/orgs/:orgId/education/units/:unitId` |
 | POST | `/api/v1/orgs/:orgId/education/units/:unitId/archive` |
+| POST | `/api/v1/orgs/:orgId/education/units/:unitId/restore` |
 | GET | `/api/v1/orgs/:orgId/evidence-reviews` |
 | POST | `/api/v1/orgs/:orgId/evidence-reviews/:evidenceId/decision` |
 | POST | `/api/v1/orgs/:orgId/feedback` |
@@ -711,14 +794,20 @@ Trả về `201`:
 | POST | `/api/v1/orgs/:orgId/improvement-proposals` |
 | GET | `/api/v1/orgs/:orgId/improvement-proposals/:proposalId` |
 | PATCH | `/api/v1/orgs/:orgId/improvement-proposals/:proposalId` |
+| POST | `/api/v1/orgs/:orgId/improvement-proposals/:proposalId/owner` |
+| POST | `/api/v1/orgs/:orgId/improvement-proposals/:proposalId/progress` |
 | POST | `/api/v1/orgs/:orgId/improvement-proposals/:proposalId/reviews` |
 | GET | `/api/v1/orgs/:orgId/members` |
 | POST | `/api/v1/orgs/:orgId/members` |
 | DELETE | `/api/v1/orgs/:orgId/members/:membershipId` |
+| GET | `/api/v1/orgs/:orgId/members/:membershipId/group-successors` |
 | PATCH | `/api/v1/orgs/:orgId/members/:membershipId/roles` |
 | POST | `/api/v1/orgs/:orgId/members/:membershipId/shares` |
 | POST | `/api/v1/orgs/:orgId/members/:membershipId/shares/revoke` |
+| GET | `/api/v1/orgs/:orgId/members/me/group-successors` |
 | POST | `/api/v1/orgs/:orgId/members/me/leave` |
+| GET | `/api/v1/orgs/:orgId/ownerless-groups` |
+| POST | `/api/v1/orgs/:orgId/ownerless-groups/:groupId/owner` |
 | GET | `/api/v1/orgs/:orgId/pulses` |
 | POST | `/api/v1/orgs/:orgId/pulses` |
 | GET | `/api/v1/orgs/:orgId/recipients` |
@@ -727,6 +816,7 @@ Trả về `201`:
 | GET | `/api/v1/orgs/:orgId/support-cases` |
 | GET | `/api/v1/orgs/:orgId/support-cases/:caseRef` |
 | PATCH | `/api/v1/orgs/:orgId/support-cases/:caseRef/assign` |
+| POST | `/api/v1/orgs/:orgId/support-cases/:caseRef/identity-requests` |
 | POST | `/api/v1/orgs/:orgId/support-cases/:caseRef/responses` |
 | POST | `/api/v1/orgs/:orgId/support-cases/:caseRef/transition` |
 | GET | `/api/v1/orgs/:orgId/you-said-we-did` |
@@ -735,4 +825,6 @@ Trả về `201`:
 | GET | `/api/v1/platform-admin/audit-logs` |
 | GET | `/api/v1/profiles/:publicUserRef` |
 | GET | `/api/v1/readyz` |
+| GET | `/api/v1/users/me/closure-preview` |
 | POST | `/api/v1/users/me/delete-request` |
+| POST | `/api/v1/users/me/password` |

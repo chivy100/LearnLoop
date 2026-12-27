@@ -525,6 +525,8 @@
     text-decoration: underline;
   }
   @media (max-width: 420px) {
+    /* A long label wraps on a phone instead of widening the page. */
+    .ll-inline-action-link { white-space: normal; max-width: 100%; }
     .app-topbar {
       gap: 0.375rem 0.375rem;
       padding-inline: 0.625rem;
@@ -553,7 +555,18 @@
   .context-control select:focus-visible {
     @apply border-teal-700 ring-2 ring-teal-700/25;
   }
+  /* Keeps the revealed panel clear of the sticky top bar. */
+  .ll-reveal { scroll-margin-block: 6rem 1.5rem; }
   .field small { @apply text-xs font-normal leading-relaxed text-muted; }
+  /* The marker comes from the control's own `required`, so a label can never disagree with its field. */
+  .field:has(> :is(input, select, textarea):required) > span:first-child::after,
+  label:has(> input[type="checkbox"]:required) > span::after,
+  .ll-required::after {
+    content: " *";
+    content: " *" / "";
+    font-weight: 700;
+    color: rgb(var(--ll-danger));
+  }
   .muted-copy, .fine-print { @apply leading-relaxed text-muted; }
   .fine-print { @apply mt-4 text-xs; }
   .auth-links { @apply mt-5 flex flex-wrap justify-between gap-x-4 gap-y-2.5 text-sm; }
@@ -571,18 +584,20 @@
       border-color var(--motion-fast) var(--motion-ease-standard),
       transform var(--motion-fast) var(--motion-ease-standard);
   }
-  .button:hover:not(:disabled) { background: rgb(var(--ll-teal-100)); color: rgb(var(--ll-teal-900)); }
+  /* Each variant names its own background and text on hover: a shared rule for one of the two makes the other unreadable. */
+  .button:not(.button-primary, .button-secondary, .button-quiet, .button-danger):hover:not(:disabled) { background: rgb(var(--ll-teal-100)); color: rgb(var(--ll-teal-900)); }
   .button:active:not(:disabled) { transform: scale(0.985); }
   .button:disabled { @apply cursor-not-allowed opacity-55; }
   .button-primary { background: rgb(var(--ll-teal-700)); color: #ffffff; }
   :root[data-theme="dark"] .button-primary { color: #0b2426; }
   .button-primary:hover:not(:disabled) { background: rgb(var(--ll-teal-900)); color: #ffffff; }
   :root[data-theme="dark"] .button-primary:hover:not(:disabled) { color: #071819; }
-  .button-secondary { @apply border-border bg-surface text-ink hover:bg-subtle hover:text-ink; }
-  .button-quiet { @apply bg-transparent text-text-secondary hover:bg-subtle hover:text-ink; }
+  .button-secondary { @apply border-border bg-surface text-ink; }
+  .button-quiet { @apply bg-transparent text-text-secondary; }
+  .button-secondary:hover:not(:disabled), .button-quiet:hover:not(:disabled) { background: rgb(var(--ll-teal-100)); color: rgb(var(--ll-teal-900)); }
   .button-danger { background: rgb(var(--ll-danger)); color: #ffffff; }
   :root[data-theme="dark"] .button-danger { color: #2b0b0b; }
-  .button-danger:hover:not(:disabled) { opacity: 0.9; color: #ffffff; }
+  .button-danger:hover:not(:disabled) { background: rgb(var(--ll-danger)); color: #ffffff; box-shadow: 0 0 0 3px rgb(var(--ll-danger) / 0.35); }
   :root[data-theme="dark"] .button-danger:hover:not(:disabled) { color: #2b0b0b; }
   .button-wide { @apply w-full; }
   .button-row { @apply flex flex-wrap items-center gap-3; }
@@ -1458,6 +1473,69 @@
   .topbar-help-link:hover {
     background: rgb(var(--ll-subtle));
     color: rgb(var(--ll-teal-900));
+  }
+
+  /* Notifications: header bell, menu counts and the list */
+  .topbar-bell {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    border-radius: 0.625rem;
+    color: rgb(var(--ll-text-secondary));
+    transition: background-color var(--motion-fast) var(--motion-ease-standard),
+      color var(--motion-fast) var(--motion-ease-standard);
+  }
+  .topbar-bell:hover, .topbar-bell[aria-current="page"] {
+    background: rgb(var(--ll-subtle));
+    color: rgb(var(--ll-teal-900));
+  }
+  .topbar-bell-count, .sidebar-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.15rem;
+    height: 1.15rem;
+    padding-inline: 0.3rem;
+    border-radius: 999px;
+    background: rgb(var(--ll-danger));
+    color: rgb(var(--ll-surface));
+    font-size: 0.6875rem;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .topbar-bell-count { position: absolute; top: 0.2rem; right: 0.1rem; }
+  .topbar-bell-dot {
+    position: absolute;
+    top: 0.55rem;
+    right: 0.6rem;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 999px;
+    background: rgb(var(--ll-danger));
+  }
+  .sidebar-count { margin-left: auto; flex-shrink: 0; }
+  .app-sidebar.is-collapsed .sidebar-link { position: relative; }
+  .app-sidebar.is-collapsed .sidebar-link .sidebar-count { display: block; position: absolute; top: 0.4rem; right: 0.4rem; min-width: 0.5rem; width: 0.5rem; height: 0.5rem; padding: 0; font-size: 0; }
+  .app-sidebar.is-collapsed .sidebar-link .sidebar-count .sr-only { display: block; }
+  .notification-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.5rem 0.75rem;
+    padding-block: 0.875rem;
+    border-bottom: 1px solid rgb(var(--ll-border-hairline));
+  }
+  .notification-row:last-child { border-bottom: 0; }
+  .notification-mark { width: 0.5rem; height: 0.5rem; margin-top: 0.5rem; border-radius: 999px; flex-shrink: 0; }
+  .notification-row[data-unread] .notification-mark { background: rgb(var(--ll-teal-700)); }
+  .notification-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .notification-actions:empty { display: none; }
+  @media (max-width: 639px) {
+    .notification-actions { flex-basis: 100%; padding-left: 1.25rem; }
   }
 
   /* Provenance badge + popover */

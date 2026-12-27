@@ -18,6 +18,11 @@ export default class RenderErrorBoundary extends Component {
     return { hasError: true };
   }
 
+  // A page that failed must not hide the next one the person opens.
+  componentDidUpdate(previous) {
+    if (this.state.hasError && previous.resetKey !== this.props.resetKey) this.setState({ hasError: false });
+  }
+
   componentDidCatch(error, info) {
     console.error('[LearnLoop] UI render failure', {
       errorName: safeErrorName(error),

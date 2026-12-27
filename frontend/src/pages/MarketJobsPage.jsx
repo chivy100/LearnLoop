@@ -1,3 +1,4 @@
+import { formatSalary } from '../features/market/market-format.js';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -173,10 +174,10 @@ export default function MarketJobsPage() {
     { key: 'location', label: t('Địa điểm'), render: (item) => item.locationLabel || GEOGRAPHY_LABELS_VI[item.geography] || item.geography },
     {
       key: 'freshness',
-      label: t('Độ mới'),
+      label: t('Ngày đăng'),
       render: (item) => (
         <span className={`status-pill ${item.freshnessStatus === 'known' ? 'status-freshness-known' : 'status-freshness-unknown'}`}>
-          {item.freshnessStatus === 'known' ? t('Rõ thời gian') : t('Chưa rõ')}
+          {item.freshnessStatus === 'known' ? t('Có ngày đăng') : t('Không rõ ngày đăng')}
         </span>
       ),
     },
@@ -216,13 +217,13 @@ export default function MarketJobsPage() {
             {datasetType === 'real'
               ? t('Đang hiển thị chỉ dữ liệu thực tế từ nguồn đã xác minh.')
               : datasetType === 'synthetic'
-                ? t('Đang hiển thị chỉ dữ liệu mô phỏng (Demo).')
-                : t('Đang hiển thị cả dữ liệu thực tế và mô phỏng — mỗi bản ghi đều gắn nhãn nguồn riêng.')}
+                ? t('Đang hiển thị chỉ dữ liệu minh họa.')
+                : t('Đang hiển thị cả dữ liệu thực tế và minh họa — mỗi bản ghi đều gắn nhãn nguồn riêng.')}
           </p>
         </div>
         {skillId && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-subtle/60 px-3 py-2 text-sm">
-            <span>{t('Đang lọc theo kỹ năng:')}{' '}<strong>{skills.find((skill) => String(skill.id) === skillId)?.name ?? `#${skillId}`}</strong></span>
+            <span>{t('Đang lọc theo kỹ năng:')}{' '}<strong>{skills.find((skill) => String(skill.id) === skillId)?.name ?? t('Kỹ năng đã chọn')}</strong></span>
             <Button type="button" variant="quiet" onClick={clearSkillFilter}>{t('Bỏ lọc kỹ năng')}</Button>
           </div>
         )}
@@ -282,7 +283,7 @@ export default function MarketJobsPage() {
         <div className={`flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3 ${filtersOpen ? 'flex' : 'hidden sm:flex'}`}>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-muted">{t('Độ mới:')}</span>
-            {[['', t('Tất cả')], ['known', t('Rõ thời gian')], ['unknown', t('Chưa rõ')]].map(([val, label]) => (
+            {[['', t('Tất cả')], ['known', t('Có ngày đăng')], ['unknown', t('Không rõ ngày đăng')]].map(([val, label]) => (
               <button
                 key={val || 'all'}
                 type="button"
@@ -313,7 +314,7 @@ export default function MarketJobsPage() {
           icon={Briefcase}
           title={datasetType === 'real' ? t('Chưa có tin tuyển dụng thực tế khớp bộ lọc') : t('Không có tin tuyển dụng khớp bộ lọc')}
           description={datasetType === 'real'
-            ? t('Chưa có tin thực tế phù hợp. Bạn có thể chuyển sang chế độ "Demo" để xem dữ liệu mô phỏng hoặc mở rộng bộ lọc.')
+            ? t('Chưa có tin thực tế phù hợp. Bạn có thể chuyển sang "Minh họa" để xem dữ liệu minh họa hoặc mở rộng bộ lọc.')
             : t('Thử mở rộng từ khóa, khu vực hoặc đặt lại bộ lọc để xem thêm kết quả.')}
           action={
             <Button type="button" variant="secondary" onClick={() => { setQuery(''); setRoleId(''); setSkillId(''); setCareerLevel(''); setGeography(''); setItDomain(''); setDatasetType('real'); setFreshness(''); setSearchParams({}); }}>
@@ -348,9 +349,12 @@ export default function MarketJobsPage() {
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
                 <span className="inline-flex items-center gap-1"><MapPin size={13} aria-hidden="true" />{item.locationLabel || GEOGRAPHY_LABELS_VI[item.geography] || item.geography}</span>
                 <span className="inline-flex items-center gap-1"><Briefcase size={13} aria-hidden="true" />{LEVEL_LABELS[item.careerLevel] || t('Chưa ghi rõ')}</span>
+                <span>{t('Lương: {value}', { value: formatSalary(item) })}</span>
+                {item.sourcePublishedAt && <span>{t('Đăng: {value}', { value: formatDate(item.sourcePublishedAt) })}</span>}
+                {item.sourceUpdatedAt && <span>{t('Cập nhật: {value}', { value: formatDate(item.sourceUpdatedAt) })}</span>}
                 <span className="inline-flex items-center gap-1"><Clock size={13} aria-hidden="true" />{t('Thu thập: {value}', { value: formatDate(item.collectedAt) })}</span>
                 <span className={`status-pill ${item.freshnessStatus === 'known' ? 'status-freshness-known' : 'status-freshness-unknown'}`}>
-                  {item.freshnessStatus === 'known' ? t('Rõ độ mới') : t('Chưa rõ độ mới')}
+                  {item.freshnessStatus === 'known' ? t('Có ngày đăng') : t('Không rõ ngày đăng')}
                 </span>
               </div>
               {item.descriptionSummary && <p className="text-sm text-text-secondary line-clamp-2">{cleanSyntheticTitle(item.descriptionSummary)}</p>}
@@ -404,11 +408,14 @@ export default function MarketJobsPage() {
                   />
                   <span className="status-pill">{LEVEL_LABELS[selectedJob.careerLevel] || t('Chưa ghi rõ')}</span>
                   <span className={`status-pill ${selectedJob.freshnessStatus === 'known' ? 'status-freshness-known' : 'status-freshness-unknown'}`}>
-                    {selectedJob.freshnessStatus === 'known' ? t('Rõ độ mới') : t('Chưa rõ độ mới')}
+                    {selectedJob.freshnessStatus === 'known' ? t('Có ngày đăng') : t('Không rõ ngày đăng')}
                   </span>
                 </div>
                 <dl className="grid grid-cols-2 gap-3 rounded-xl bg-subtle p-4 text-xs">
                   <div><dt className="text-muted">{t('Địa điểm')}</dt><dd className="mt-1 font-semibold text-ink">{selectedJob.locationLabel || GEOGRAPHY_LABELS_VI[selectedJob.geography] || selectedJob.geography}</dd></div>
+                  <div><dt className="text-muted">{t('Lương')}</dt><dd className="mt-1 font-semibold text-ink tabular-nums">{formatSalary(selectedJob)}</dd></div>
+                  <div><dt className="text-muted">{t('Ngày đăng')}</dt><dd className="mt-1 font-semibold text-ink tabular-nums">{formatDate(selectedJob.sourcePublishedAt)}</dd></div>
+                  <div><dt className="text-muted">{t('Ngày cập nhật')}</dt><dd className="mt-1 font-semibold text-ink tabular-nums">{formatDate(selectedJob.sourceUpdatedAt)}</dd></div>
                   <div><dt className="text-muted">{t('Ngày thu thập')}</dt><dd className="mt-1 font-semibold text-ink tabular-nums">{formatDate(selectedJob.collectedAt)}</dd></div>
                   <div><dt className="text-muted">{t('Nguồn')}</dt><dd className="mt-1 font-semibold text-ink">{cleanSyntheticTitle(selectedJob.sourceName)}{selectedJob.sourceUrl && <a className="mt-1 block text-sm font-bold text-teal-700 underline" href={selectedJob.sourceUrl} target="_blank" rel="noopener noreferrer">{t('Xem tin gốc tại nguồn')}</a>}</dd></div>
                   <div><dt className="text-muted">{t('Vai trò chuẩn')}</dt><dd className="mt-1 font-semibold text-ink">{selectedJob.canonicalRole?.name || t('Chưa gán')}</dd></div>

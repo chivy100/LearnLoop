@@ -5,6 +5,7 @@ import { createAccountLifecycleService } from '../../src/modules/identity/accoun
 import { createAuthzTransactionCoordinator } from '../../src/modules/trust-governance/authz-tx.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
 import { createPlatformOrganizationService } from '../../src/modules/trust-governance/platform-organization.service.js';
+import { confirmClosure, withClosureRequest } from '../helpers/closure-request.js';
 
 const ADMIN_PUBLIC = '11111111-1111-4111-8111-111111111111';
 const TARGET_PUBLIC = '22222222-2222-4222-8222-222222222222';
@@ -110,7 +111,7 @@ function createLockedDbHarness({ initialOrgs, initialUsers, initialGrants, initi
         if (q.startsWith('SELECT id, public_id FROM organizations WHERE public_id = ? LIMIT 1')) {
           return [[...staging.organizations.filter((o) => o.public_id === params[0]).map(({ id, public_id }) => ({ id, public_id }))]];
         }
-        if (q.startsWith('SELECT id, public_id, status FROM organizations WHERE id IN (')) {
+        if (q.startsWith('SELECT id, public_id, status, name FROM organizations WHERE id IN (')) {
           const ids = params.map(String);
           const rows = staging.organizations.filter((o) => ids.includes(String(o.id))).sort((a, b) => Number(a.id) - Number(b.id));
           if (lockMode) for (const row of rows) await acquireLock(txCtx, 'organizations', row.id, lockMode);
@@ -271,6 +272,7 @@ function createLockedDbHarness({ initialOrgs, initialUsers, initialGrants, initi
           staging.participantCalls = [];
           const tx = makeExecutor(txCtx, staging, hooks);
           tx._staging = staging;
+          tx.execute = withClosureRequest(tx.execute, { targetUserId: 2 });
           try {
             const result = await callback(tx);
             Object.assign(db, {
@@ -347,13 +349,7 @@ test('Interleaving A: assignOrgAdmin commits after closure resolveResources -> c
   const lifecycle = createAccountLifecycleService({ coordinator: closureCoord.coordinator, verifyStepUp: async () => true });
   const orgService = createPlatformOrganizationService({ coordinator: assignCoord.coordinator, verifyStepUp: async () => true });
 
-  const closurePromise = lifecycle.changeStatus({
-    authContext: { userId: 1, tokenVersion: '1' },
-    targetUserPublicId: TARGET_PUBLIC,
-    status: 'disabled_pseudonymized',
-    reason: 'Close user',
-    stepUpPassword: 'pw',
-  });
+  const closurePromise = confirmClosure(lifecycle, { userId: 1, tokenVersion: '1' });
 
   await resolveReached.promise;
   const assignResult = await orgService.assignOrgAdmin({
@@ -447,13 +443,7 @@ test('Interleaving B: closure locks target user first -> assignOrgAdmin wakes up
   const lifecycle = createAccountLifecycleService({ coordinator: closureCoord.coordinator, verifyStepUp: async () => true });
   const orgService = createPlatformOrganizationService({ coordinator: assignCoord.coordinator, verifyStepUp: async () => true });
 
-  const closurePromise = lifecycle.changeStatus({
-    authContext: { userId: 1, tokenVersion: '1' },
-    targetUserPublicId: TARGET_PUBLIC,
-    status: 'disabled_pseudonymized',
-    reason: 'Close before assign',
-    stepUpPassword: 'pw',
-  });
+  const closurePromise = confirmClosure(lifecycle, { userId: 1, tokenVersion: '1' });
   await closureLockedTarget.promise;
 
   const assignPromise = orgService.assignOrgAdmin({
@@ -465,7 +455,7 @@ test('Interleaving B: closure locks target user first -> assignOrgAdmin wakes up
   });
 
   const closed = await closurePromise;
-  assert.equal(closed.data.status, 'disabled_pseudonymized');
+  assert.equal(closed.data.status, 'approved');
   await assert.rejects(
     assignPromise,
     (error) => error instanceof AppError && error.statusCode === 404 && error.code === 'RESOURCE_NOT_FOUND',

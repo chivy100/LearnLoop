@@ -29,6 +29,9 @@ async function withServer(run) {
   };
   const accountLifecycle = {
     changeStatus: async (input) => { calls.push(['changeStatus', input]); return { statusCode: 200, data: { userId: USER, status: input.status } }; },
+    requestClosure: async (input) => { calls.push(['requestClosure', input]); return { statusCode: 201, data: { requestId: ORG, status: 'pending' } }; },
+    decideClosure: async (input) => { calls.push(['decideClosure', input]); return { statusCode: 200, data: { requestId: ORG, status: 'approved' } }; },
+    previewClosure: async (input) => { calls.push(['previewClosure', input]); return { groups: [], organizations: [] }; },
   };
   app.use('/api/v1/admin', createPlatformAdminIpPreParserMiddleware({ platformAdminIpLimiter: ipLimiter }));
   app.use('/api/v1/admin', createPlatformAdminRouter({ platformModeratorService: moderator, platformOrganizationService: org, platformAdminReadService: reads, accountLifecycleService: accountLifecycle, authenticateMiddleware: auth, platformAdminIpLimiter: ipLimiter, platformAdminActorLimiter: actorLimiter, jsonBodyLimit: '32kb' }));
@@ -116,7 +119,7 @@ test('list routes reject unapproved query fields and invalid sort values', async
   });
 });
 
-test('Platform Admin pre-parser counts only the five approved mutation paths, not GET or unrelated admin POST', async () => {
+test('Platform Admin pre-parser counts only the approved mutation paths, not GET or unrelated admin POST', async () => {
   let count = 0;
   const app = express();
   app.use('/api/v1/admin', createPlatformAdminIpPreParserMiddleware({ platformAdminIpLimiter: (_req, _res, next) => { count += 1; next(); } }));
@@ -133,6 +136,10 @@ test('Platform Admin pre-parser counts only the five approved mutation paths, no
     await fetch(`${base}/ORGS`);
     await fetch(`${base}/other`, { method: 'POST' });
     assert.equal(count, 5);
+    await fetch(`${base}/users/22222222-2222-4222-8222-222222222222/closure-requests`, { method: 'POST' });
+    await fetch(`${base}/account-closure-requests/22222222-2222-4222-8222-222222222222/decision`, { method: 'POST' });
+    assert.equal(count, 7);
+    count = 5;
     await fetch(`${base}/ORGS?x=1`, { method: 'POST' });
     await fetch(`${base}/orgs/33333333-3333-4333-8333-333333333333/ORG-ADMINS`, { method: 'POST' });
     await fetch(`${base}/orgs/33333333-3333-4333-8333-333333333333/STATUS`, { method: 'PATCH' });
@@ -144,75 +151,44 @@ test('Platform Admin pre-parser counts only the five approved mutation paths, no
   }
 });
 
-test('account status route accepts communityOwnerSuccessors on disabled_pseudonymized and forwards them', async () => {
-  const groupId = '44444444-4444-4444-8444-444444444444';
-  const successorId = '55555555-5555-4555-8555-555555555555';
+const GROUP = '44444444-4444-4444-8444-444444444444';
+const SUCCESSOR = '55555555-5555-4555-8555-555555555555';
+const send = (url, method, payload) => fetch(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+
+test('closing is asked for on its own route and forwards the chosen group owners', async () => {
+  const successors = [{ groupPublicId: GROUP, successorUserPublicId: SUCCESSOR }];
   await withServer(async (base, calls) => {
-    const response = await fetch(`${base}/api/v1/admin/users/${USER}/status`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        status: 'disabled_pseudonymized',
-        reason: 'Closure with owner transfer',
-        stepUpPassword: 'safe-test-value',
-        communityOwnerSuccessors: [{ groupPublicId: groupId, successorUserPublicId: successorId }],
-      }),
-    });
-    assert.equal(response.status, 200);
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0][0], 'changeStatus');
-    assert.deepEqual(calls[0][1].communityOwnerSuccessors, [{ groupPublicId: groupId, successorUserPublicId: successorId }]);
+    const asked = await send(`${base}/api/v1/admin/users/${USER}/closure-requests`, 'POST', { reason: 'Owner transfer', stepUpPassword: 'safe-test-value', communityOwnerSuccessors: successors });
+    assert.equal(asked.status, 201);
+    const decided = await send(`${base}/api/v1/admin/account-closure-requests/${GROUP}/decision`, 'POST', { decision: 'approve', stepUpPassword: 'safe-test-value' });
+    assert.equal(decided.status, 200);
+    const preview = await fetch(`${base}/api/v1/admin/users/${USER}/closure-preview`);
+    assert.equal(preview.status, 200);
+    assert.deepEqual(calls.map(([name]) => name), ['requestClosure', 'decideClosure', 'previewClosure']);
+    assert.deepEqual(calls[0][1].communityOwnerSuccessors, successors);
+    assert.equal(calls[1][1].requestPublicId, GROUP);
   });
 });
 
-test('account status route rejects invalid communityOwnerSuccessors with 422 before service invocation', async () => {
-  const groupId = '44444444-4444-4444-8444-444444444444';
-  const successorId = '55555555-5555-4555-8555-555555555555';
-  const invalidBodies = [
-    {
-      status: 'suspended',
-      reason: 'Not closing',
-      stepUpPassword: 'safe-test-value',
-      communityOwnerSuccessors: [{ groupPublicId: groupId, successorUserPublicId: successorId }],
-    },
-    {
-      status: 'active',
-      reason: 'Reactivating',
-      stepUpPassword: 'safe-test-value',
-      communityOwnerSuccessors: [],
-    },
-    {
-      status: 'disabled_pseudonymized',
-      reason: 'Duplicate group',
-      stepUpPassword: 'safe-test-value',
-      communityOwnerSuccessors: [
-        { groupPublicId: groupId, successorUserPublicId: successorId },
-        { groupPublicId: groupId.toUpperCase(), successorUserPublicId: USER },
-      ],
-    },
-    {
-      status: 'disabled_pseudonymized',
-      reason: 'Bad uuid',
-      stepUpPassword: 'safe-test-value',
-      communityOwnerSuccessors: [{ groupPublicId: 'not-a-uuid', successorUserPublicId: successorId }],
-    },
-    {
-      status: 'disabled_pseudonymized',
-      reason: 'Unknown field',
-      stepUpPassword: 'safe-test-value',
-      communityOwnerSuccessors: [{ groupPublicId: groupId, successorUserPublicId: successorId, extra: 'nope' }],
-    },
-  ];
+test('one-step closing and malformed closure requests are refused before the service', async () => {
+  const base422 = { reason: 'Close', stepUpPassword: 'safe-test-value' };
   await withServer(async (base, calls) => {
-    for (const payload of invalidBodies) {
-      const response = await fetch(`${base}/api/v1/admin/users/${USER}/status`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      assert.equal(response.status, 422);
-      const body = await response.json();
-      assert.equal(body.error.code, 'VALIDATION_ERROR');
+    const status = `${base}/api/v1/admin/users/${USER}/status`;
+    const ask = `${base}/api/v1/admin/users/${USER}/closure-requests`;
+    const decide = `${base}/api/v1/admin/account-closure-requests/${GROUP}/decision`;
+    for (const [url, method, payload] of [
+      [status, 'PATCH', { ...base422, status: 'disabled_pseudonymized' }],
+      [status, 'PATCH', { ...base422, status: 'suspended', communityOwnerSuccessors: [] }],
+      [ask, 'POST', { ...base422, communityOwnerSuccessors: [{ groupPublicId: GROUP, successorUserPublicId: SUCCESSOR }, { groupPublicId: GROUP.toUpperCase(), successorUserPublicId: USER }] }],
+      [ask, 'POST', { ...base422, communityOwnerSuccessors: [{ groupPublicId: 'not-a-uuid', successorUserPublicId: SUCCESSOR }] }],
+      [ask, 'POST', { ...base422, communityOwnerSuccessors: [{ groupPublicId: GROUP, successorUserPublicId: SUCCESSOR, extra: 'nope' }] }],
+      [ask, 'POST', { stepUpPassword: 'safe-test-value' }],
+      [decide, 'POST', { decision: 'close', stepUpPassword: 'safe-test-value' }],
+      [decide, 'POST', { decision: 'approve' }],
+    ]) {
+      const response = await send(url, method, payload);
+      assert.equal(response.status, 422, JSON.stringify(payload));
+      assert.equal((await response.json()).error.code, 'VALIDATION_ERROR');
     }
     assert.equal(calls.length, 0);
   });

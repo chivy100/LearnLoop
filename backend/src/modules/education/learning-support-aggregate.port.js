@@ -1,3 +1,4 @@
+import { wordsKey } from '../../shared/text-key.js';
 import { EducationError, fail } from './education-errors.js';
 import { REPORT_CODES } from './report-catalogue.js';
 import { isBannedPrivacyKey } from './suppression-solver.js';
@@ -170,6 +171,21 @@ export function sanitizeAggregatePortOutput(output, { ErrorClass = EducationErro
   return output;
 }
 
+function addToPerson(byPerson, userId, value) {
+  const person = byPerson.get(String(userId)) ?? { sum: 0, count: 0 };
+  person.sum += value;
+  person.count += 1;
+  byPerson.set(String(userId), person);
+}
+
+/** Each person counts once: their own average first, then the average of those. */
+function meanOfPeople(byPerson) {
+  if (byPerson.size === 0) return null;
+  let sum = 0;
+  for (const person of byPerson.values()) sum += person.sum / person.count;
+  return sum / byPerson.size;
+}
+
 /**
  * Read-only Support -> Education aggregate port adapter aligned strictly with:
  * - db/migrations/005_edu_hierarchy_and_community_core.sql (cohorts)
@@ -217,17 +233,14 @@ export function createLearningSupportAggregatePort({
 
         const byTopic = new Map();
         const poolTotals = new Map();
+        const scopeNames = new Map();
         const similarityByCohort = {};
         for (const row of rows ?? []) {
           const cid = String(row.cohort_id);
           const simKey = row.similarity_pool_key ? String(row.similarity_pool_key) : `cohort:${cid}`;
           if (row.similarity_pool_key) similarityByCohort[cid] = String(row.similarity_pool_key);
           const topicLabel = String(row.topic);
-          const topicCode = topicLabel
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '_')
-            .replace(/^_+|_+$/g, '')
-            || 'topic';
+          const topicCode = wordsKey(topicLabel, '_') || 'topic';
           const key = `${simKey}::${topicCode}`;
           const existing = byTopic.get(key) ?? {
             id: key,
@@ -241,6 +254,8 @@ export function createLearningSupportAggregatePort({
           existing.responseCount += 1;
           byTopic.set(key, existing);
           poolTotals.set(simKey, (poolTotals.get(simKey) ?? 0) + 1);
+          if (!scopeNames.has(simKey)) scopeNames.set(simKey, new Set());
+          if (row.cohort_label) scopeNames.get(simKey).add(String(row.cohort_label));
         }
 
         const cells = Array.from(byTopic.values()).map((entry) => {
@@ -250,6 +265,7 @@ export function createLearningSupportAggregatePort({
             id: entry.id,
             label: entry.label,
             similarityKey: entry.similarityKey,
+            scopeNames: [...(scopeNames.get(entry.similarityKey) ?? [])].sort(),
             contributorIds: entry.contributorIds,
             value: sharePct,
             metrics: {
@@ -288,34 +304,29 @@ export function createLearningSupportAggregatePort({
           label: isEmployerOnly ? cid : String(row.cohort_label ?? cid),
           similarityKey: simKey,
           contributorIds: [],
-          confidenceSum: 0,
-          highDifficultyCount: 0,
-          scored: 0,
-          rated: 0,
-          raters: new Set(),
+          confidence: new Map(),
+          difficulty: new Map(),
           total: 0,
         };
         existing.contributorIds.push(String(row.user_id));
         if (isEmployerOnly) (existing.cohorts ??= new Set()).add(String(row.cohort_id));
         if (row.confidence_score !== null && row.confidence_score !== undefined) {
-          existing.confidenceSum += Number(row.confidence_score);
-          existing.scored += 1;
+          addToPerson(existing.confidence, row.user_id, Number(row.confidence_score));
         }
         if (row.difficulty_level !== null && row.difficulty_level !== undefined) {
-          existing.rated += 1;
-          existing.raters.add(String(row.user_id));
+          addToPerson(existing.difficulty, row.user_id, Number(row.difficulty_level) >= 4 ? 1 : 0);
         }
-        existing.highDifficultyCount += Number(row.difficulty_level ?? 0) >= 4 ? 1 : 0;
         existing.total += 1;
         byCohort.set(cid, existing);
       }
 
       const readable = Array.from(byCohort.values()).filter((entry) => !isEmployerOnly || entry.cohorts.size >= 2);
       const cells = readable.map((entry) => {
-        const meanConfidence = entry.scored > 0 ? Number((entry.confidenceSum / entry.scored).toFixed(2)) : null;
+        const confidence = meanOfPeople(entry.confidence);
+        const meanConfidence = confidence === null ? null : Number(confidence.toFixed(2));
         // The people counted for the privacy threshold must be the people behind every figure shown.
-        const everyoneRated = entry.raters.size === new Set(entry.contributorIds).size;
-        const difficultyRate = everyoneRated ? Number((entry.highDifficultyCount / entry.rated).toFixed(4)) : null;
+        const everyoneRated = entry.difficulty.size === new Set(entry.contributorIds).size;
+        const difficultyRate = everyoneRated ? Number(meanOfPeople(entry.difficulty).toFixed(4)) : null;
         const value = reportCode === REPORT_CODES.COHORT_PULSE_DIFFICULTY ? difficultyRate : meanConfidence;
         return {
           id: entry.id,

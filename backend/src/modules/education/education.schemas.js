@@ -10,6 +10,8 @@ const person = { userId: id, orgMembershipId: id };
 export const educationRequests = Object.freeze({
   snapshot: z.looseObject({ cohortId: id, programId: id }),
   proposalCreate: z.looseObject({ title: text, problemSummary: text, evidenceSummary: text, cohortId: id, ownerUserId: id, noteText: text }),
+  proposalProgress: z.looseObject({ noteText: text }),
+  proposalOwner: z.looseObject({ ownerUserId: id }),
   proposalReview: z.looseObject({ decision: text, reason: text }),
   proposalTransition: z.looseObject({ status: text, ownerUserId: id, decisionReason: text, implementationNote: text, outcomeSummary: text, noteText: text }),
   yswd: z.looseObject({ summaryHeadline: text, topicSummary: text, actionOrReason: text, status: text, cohortId: id }),

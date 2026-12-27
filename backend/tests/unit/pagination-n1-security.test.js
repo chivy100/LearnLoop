@@ -87,7 +87,7 @@ test('listSkillEvidence batches shares and latest reviews (<= 3 queries after ow
   const tx = {
     async execute(sql, params = []) {
       queries.push({ sql, params });
-      if (sql.startsWith('SELECT id FROM user_skills')) return [[{ id: 10 }], []];
+      if (sql.startsWith('SELECT id, archived_at FROM user_skills')) return [[{ id: 10 }], []];
       if (sql.includes('FROM skill_evidence') && sql.includes('LIMIT ?')) {
         const limit = params[params.length - 1];
         return [evidences.slice(0, limit), []];

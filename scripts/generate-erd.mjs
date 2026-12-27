@@ -27,7 +27,7 @@ const keys = await read(`SELECT TABLE_NAME t, CONSTRAINT_NAME n, COLUMN_NAME c, 
 await conn.end();
 
 const DOMAINS = [
-  ['Identity, organisation, audit', /^(users|credentials|user_security_tokens|auth_sessions|platform_role_grants|account_status_history|organizations|org_memberships|membership_roles|org_share_grants|audit_logs|email_outbox)$/],
+  ['Identity, organisation, audit', /^(users|credentials|user_security_tokens|auth_sessions|platform_role_grants|account_status_history|account_closure_requests|organizations|org_memberships|membership_roles|org_share_grants|audit_logs|email_outbox|user_notifications)$/],
   ['Market intelligence and AI', /^(ai_|data_sources|canonical_|skill_aliases|role_skill|taxonomy_|import_|job_|market_|watchlist)/],
   ['Personal growth', /^(learner_|career_|user_skills|skill_|membership_scoped|roadmap|learning_journals|consent_)/],
   ['Learning support and privacy', /^(learning_pulses|feedback_|support_|case_)/],

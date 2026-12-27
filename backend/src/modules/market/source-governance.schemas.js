@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isInternalHost } from '../../shared/public-url.js';
 
 export const MARKET_SOURCE_RUBRIC_CRITERIA = Object.freeze([
   'tos_legal',
@@ -27,14 +28,14 @@ const rubricItemSchema = z.object({
 function validateUrl(value) {
   try {
     const url = new URL(value);
-    return ['http:', 'https:'].includes(url.protocol) && url.username === '' && url.password === '';
+    return ['http:', 'https:'].includes(url.protocol) && url.username === '' && url.password === '' && !isInternalHost(url.hostname);
   } catch {
     return false;
   }
 }
 
 const httpUrlSchema = z.string().trim().min(1).max(2048).refine(validateUrl, {
-  message: 'Use an absolute HTTP or HTTPS URL without embedded credentials',
+  message: 'Use an absolute public HTTP or HTTPS URL without embedded credentials',
 });
 const notesSchema = z.string().trim().min(1).refine((value) => Buffer.byteLength(value, 'utf8') <= 65_535, {
   message: 'Notes exceed the MySQL TEXT byte limit',

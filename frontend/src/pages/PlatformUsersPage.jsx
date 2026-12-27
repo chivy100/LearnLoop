@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useState, useRef } from 'react';
-import { Navigate } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
 import {
   changePlatformUserStatus,
   listPlatformUsers,
@@ -7,6 +6,7 @@ import {
 } from '../api/platform-admin.js';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import Button from '../components/ui/button.jsx';
+import RevealPanel from '../components/ui/reveal-panel.jsx';
 import Input from '../components/ui/input.jsx';
 import { Card } from '../components/ui/card.jsx';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
@@ -14,15 +14,13 @@ import { PLATFORM_ROLE_LABELS_VI } from '../i18n/vi.js';
 import { intlLocale, t } from '../i18n/locale.js';
 import { ROLE_GRANT_LABELS } from '../components/ui/code-labels.js';
 import PageHeader from '../components/ui/page-header.jsx';
-import ClosureSuccessors from '../features/platform/ClosureSuccessors.jsx';
+import ClosureRequestPanel from '../features/platform/ClosureRequestPanel.jsx';
 import PlatformGovernance from '../features/platform/PlatformGovernance.jsx';
 
 const platformRoleList = (roles) => (roles.length ? roles.map((role) => PLATFORM_ROLE_LABELS_VI[role] || role).join(', ') : t('Không có'));
 const initialQuery = Object.freeze({ search: '', status: '', emailVerified: '', platformRole: '', sort: 'displayName', direction: 'asc', limit: 20, offset: 0 });
-const NEXT_USER_STATUSES = Object.freeze({
-  active: ['suspended', 'disabled_pseudonymized'],
-  suspended: ['active', 'disabled_pseudonymized'],
-});
+// Locking and reopening are one-person acts. Closing goes through a request.
+const NEXT_USER_STATUS = Object.freeze({ active: 'suspended', suspended: 'active' });
 
 const USER_STATUS_VI = Object.freeze({
   pending_verification: t('Chờ xác minh'),
@@ -32,7 +30,7 @@ const USER_STATUS_VI = Object.freeze({
 });
 
 export default function PlatformUsersPage() {
-  const { platformRoles, user: currentUser } = useAuth();
+  const { user: currentUser } = useAuth();
   const [draft, setDraft] = useState({ search: '', status: '', emailVerified: '', platformRole: '', sort: 'displayName', direction: 'asc' });
   const [query, setQuery] = useState(initialQuery);
   const [items, setItems] = useState([]);
@@ -41,20 +39,14 @@ export default function PlatformUsersPage() {
   const [error, setError] = useState(null);
 
   const [selectedUserId, setSelectedUserId] = useState(null);
-  const manageHeadingRef = useRef(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  // The management panel sits below the list; bring it into view when a user is picked.
-  useEffect(() => {
-    if (selectedUserId) manageHeadingRef.current?.focus();
-  }, [selectedUserId]);
-  const [nextStatus, setNextStatus] = useState('suspended');
   const [statusReason, setStatusReason] = useState('');
-  const [incidentRef, setIncidentRef] = useState('');
+  const [externalRef, setExternalRef] = useState('');
   const [statusPassword, setStatusPassword] = useState('');
-  const [closureConfirmed, setClosureConfirmed] = useState(false);
-  // null until every group this account alone owns has a new owner.
-  const [successors, setSuccessors] = useState(null);
+  // Tells the panels about requests on this page to read them again.
+  const [requestsVersion, setRequestsVersion] = useState(0);
+  const requestsChanged = () => setRequestsVersion((value) => value + 1);
 
   const [modReason, setModReason] = useState('');
   const [modPassword, setModPassword] = useState('');
@@ -82,34 +74,26 @@ export default function PlatformUsersPage() {
     return () => controller.abort();
   }, [reload]);
 
-  if (!platformRoles?.includes('platform_admin')) return <Navigate to="/app" replace />;
-
   const selectedUser = items.find((item) => item.userPublicId === selectedUserId) ?? null;
-  const allowedNextStatuses = selectedUser ? (NEXT_USER_STATUSES[selectedUser.status] ?? []) : [];
+  const nextStatus = NEXT_USER_STATUS[selectedUser?.status] ?? '';
   const isSelf = Boolean(selectedUser && currentUser?.publicId && currentUser.publicId === selectedUser.userPublicId);
   const hasModeratorRole = Boolean(selectedUser?.platformRoles?.includes('platform_moderator'));
   const isPlatformAdminTarget = Boolean(selectedUser?.platformRoles?.includes('platform_admin'));
-  // Locking a Platform Admin is for a security incident; closing one needs the role removed first.
-  const needsIncident = isPlatformAdminTarget && nextStatus === 'suspended';
+  // Locking a Platform Admin is for a security incident, which the server numbers and someone else reviews.
+  const opensIncident = isPlatformAdminTarget && nextStatus === 'suspended';
   const moderatorDisabledReason = !selectedUser
     ? ''
     : isSelf
       ? t('Quản trị viên nền tảng không thể tự cấp hoặc thu hồi vai trò Kiểm duyệt viên nền tảng trên tài khoản của chính mình.')
-      : !hasModeratorRole
-        ? t('Cấp quyền kiểm duyệt cần hai phê duyệt: gửi đề nghị ở mục "Quyền nền tảng".')
-        : selectedUser.status !== 'active'
-          ? t('Chỉ có thể cập nhật vai trò Kiểm duyệt viên nền tảng cho tài khoản đang hoạt động.')
-          : '';
+      : selectedUser.status !== 'active'
+        ? t('Chỉ có thể cập nhật vai trò Kiểm duyệt viên nền tảng cho tài khoản đang hoạt động.')
+        : '';
 
   function selectUser(target) {
     setSelectedUserId(target.userPublicId);
-    const transitions = NEXT_USER_STATUSES[target.status] ?? [];
-    setNextStatus(transitions[0] ?? 'suspended');
     setStatusReason('');
-    setIncidentRef('');
+    setExternalRef('');
     setStatusPassword('');
-    setClosureConfirmed(false);
-    setSuccessors(null);
     setModReason('');
     setModPassword('');
     setActionError(null);
@@ -118,8 +102,7 @@ export default function PlatformUsersPage() {
 
   async function handleStatusSubmit(event) {
     event.preventDefault();
-    if (actionBusy || !selectedUser || !allowedNextStatuses.includes(nextStatus) || !statusReason.trim() || !statusPassword) return;
-    if (nextStatus === 'disabled_pseudonymized' && (!closureConfirmed || (!isPlatformAdminTarget && !successors))) return;
+    if (actionBusy || !selectedUser || !nextStatus || !statusReason.trim() || !statusPassword) return;
     setActionBusy(true);
     setActionError(null);
     setActionNotice('');
@@ -128,15 +111,13 @@ export default function PlatformUsersPage() {
         status: nextStatus,
         reason: statusReason.trim(),
         stepUpPassword: statusPassword,
-        ...(needsIncident && { incidentRef: incidentRef.trim() }),
-        ...(nextStatus === 'disabled_pseudonymized' && successors?.length > 0 && { communityOwnerSuccessors: successors }),
+        ...(opensIncident && { externalRef: externalRef.trim() }),
       });
       setStatusReason('');
-      setClosureConfirmed(false);
-      setSuccessors(null);
-      setActionNotice(t('Đã cập nhật trạng thái tài khoản sang {status}.', { status: USER_STATUS_VI[updated.status] || updated.status }));
-      const transitions = NEXT_USER_STATUSES[updated.status] ?? [];
-      setNextStatus(transitions[0] ?? 'suspended');
+      setExternalRef('');
+      if (updated.incidentCode) setActionNotice(t('Đã khóa tài khoản. Mã sự cố: {code}. Một Quản trị viên nền tảng khác cần hậu kiểm ở mục "Quyền nền tảng".', { code: updated.incidentCode }));
+      else setActionNotice(updated.status === 'active' ? t('Đã mở lại tài khoản {name}.', { name: selectedUser.displayName }) : t('Đã tạm khóa tài khoản {name}.', { name: selectedUser.displayName }));
+      requestsChanged();
       await reload();
     } catch (requestError) {
       setActionError(requestError);
@@ -172,28 +153,35 @@ export default function PlatformUsersPage() {
   const submit = (event) => { event.preventDefault(); setQuery({ ...draft, limit: 20, offset: 0 }); };
   const move = (offset) => setQuery((current) => ({ ...current, offset }));
 
+  // What an action did is told where the person is looking: in the open panel, otherwise above the list.
+  const feedback = (
+    <>
+      <CanonicalErrorAlert error={actionError} />
+      {actionNotice && <p className="notice" role="status">{actionNotice}</p>}
+    </>
+  );
+
   return (
     <div className="grid gap-4">
-    <PageHeader eyebrow={t('Quản trị nền tảng')} title={t('Người dùng')} titleId="platform-users-title" description={t('Quản lý trạng thái tài khoản và quyền Kiểm duyệt viên nền tảng. Mọi thay đổi đều yêu cầu lý do, mật khẩu xác nhận và kiểm tra quyền phía máy chủ.')} />
+    <PageHeader eyebrow={t('Quản trị nền tảng')} title={t('Người dùng')} titleId="platform-users-title" description={t('Quản lý trạng thái tài khoản và quyền Kiểm duyệt viên nền tảng. Mọi thay đổi đều cần lý do và mật khẩu xác nhận.')} />
     <Card className="content-card" aria-labelledby="platform-users-title">
 
-      <CanonicalErrorAlert error={actionError} />
-      {actionNotice && <p className="notice my-3" role="status">{actionNotice}</p>}
+      {!selectedUser && feedback}
 
-      <form className={`ll-filter-form my-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 ${filtersOpen ? 'is-open' : ''}`} onSubmit={submit}>
-        <label className="field">{t('Tìm theo UUID, Email hoặc tên hiển thị')}<Input name="platform_users_f1" value={draft.search} onChange={(event) => setDraft({ ...draft, search: event.target.value })} /></label>
+      <form className={`ll-filter-form my-5 grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3 ${filtersOpen ? 'is-open' : ''}`} onSubmit={submit}>
+        <label className="field"><span>{t('Tìm theo tên, email hoặc mã người dùng')}</span><Input name="platform_users_f1" value={draft.search} onChange={(event) => setDraft({ ...draft, search: event.target.value })} /></label>
         <Button className="ll-filter-toggle" variant="secondary" type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((value) => !value)}>
           {filtersOpen ? t('Ẩn bộ lọc') : t('Bộ lọc và sắp xếp')}
         </Button>
-        <label className="field">{t('Trạng thái tài khoản')}<select name="platform_users_f2" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value })}><option value="">{t('Tất cả trạng thái')}</option><option value="pending_verification">{t('Chờ xác minh')}</option><option value="active">{t('Đang hoạt động')}</option><option value="suspended">{t('Đang tạm khóa')}</option><option value="disabled_pseudonymized">{t('Đã đóng')}</option></select></label>
-        <label className="field">{t('Xác minh Email')}<select name="platform_users_f3" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.emailVerified} onChange={(event) => setDraft({ ...draft, emailVerified: event.target.value })}><option value="">{t('Tất cả')}</option><option value="true">{t('Đã xác minh')}</option><option value="false">{t('Chưa xác minh')}</option></select></label>
-        <label className="field">{t('Vai trò nền tảng')}<select name="platform_users_f4" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.platformRole} onChange={(event) => setDraft({ ...draft, platformRole: event.target.value })}><option value="">{t('Tất cả vai trò')}</option>{Object.entries(PLATFORM_ROLE_LABELS_VI).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <label className="field">{t('Sắp xếp theo')}<select name="platform_users_f5" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.sort} onChange={(event) => setDraft({ ...draft, sort: event.target.value })}><option value="displayName">{t('Tên hiển thị')}</option><option value="createdAt">{t('Ngày tạo')}</option></select></label>
-        <label className="field">{t('Thứ tự')}<select name="platform_users_f6" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.direction} onChange={(event) => setDraft({ ...draft, direction: event.target.value })}><option value="asc">{t('Tăng dần')}</option><option value="desc">{t('Giảm dần')}</option></select></label>
+        <label className="field"><span>{t('Trạng thái tài khoản')}</span><select name="platform_users_f2" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value })}><option value="">{t('Tất cả trạng thái')}</option><option value="pending_verification">{t('Chờ xác minh')}</option><option value="active">{t('Đang hoạt động')}</option><option value="suspended">{t('Đang tạm khóa')}</option><option value="disabled_pseudonymized">{t('Đã đóng')}</option></select></label>
+        <label className="field"><span>{t('Xác minh Email')}</span><select name="platform_users_f3" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.emailVerified} onChange={(event) => setDraft({ ...draft, emailVerified: event.target.value })}><option value="">{t('Tất cả')}</option><option value="true">{t('Đã xác minh')}</option><option value="false">{t('Chưa xác minh')}</option></select></label>
+        <label className="field"><span>{t('Vai trò nền tảng')}</span><select name="platform_users_f4" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.platformRole} onChange={(event) => setDraft({ ...draft, platformRole: event.target.value })}><option value="">{t('Tất cả vai trò')}</option>{Object.entries(PLATFORM_ROLE_LABELS_VI).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label className="field"><span>{t('Sắp xếp theo')}</span><select name="platform_users_f5" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.sort} onChange={(event) => setDraft({ ...draft, sort: event.target.value })}><option value="displayName">{t('Tên hiển thị')}</option><option value="createdAt">{t('Ngày tạo')}</option></select></label>
+        <label className="field"><span>{t('Thứ tự')}</span><select name="platform_users_f6" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.direction} onChange={(event) => setDraft({ ...draft, direction: event.target.value })}><option value="asc">{t('Tăng dần')}</option><option value="desc">{t('Giảm dần')}</option></select></label>
         <div className="flex items-end"><Button type="submit" wide>{t('Áp dụng bộ lọc')}</Button></div>
       </form>
-      <CanonicalErrorAlert error={error} />
-      {loading ? <p role="status" aria-live="polite">{t('Đang tải danh sách người dùng…')}</p> : error ? <div className="mt-4"><Button variant="secondary" onClick={() => { const controller = new AbortController(); void reload(controller.signal); }}>{t('Thử lại')}</Button></div> : items.length === 0 ? <p className="muted-copy" role="status">{t('Không tìm thấy người dùng phù hợp.')}</p> : (
+      <CanonicalErrorAlert error={error} onRetry={() => { void reload(); }} />
+      {loading ? <p role="status" aria-live="polite">{t('Đang tải danh sách người dùng…')}</p> : error ? null : items.length === 0 ? <p className="muted-copy" role="status">{t('Không tìm thấy người dùng phù hợp.')}</p> : (
         <div className="rounded-xl border border-hairline">
           <table className="ll-stack-table w-full text-left text-sm">
             <caption className="sr-only">{t('Danh sách người dùng được phép hiển thị cho Quản trị viên nền tảng')}</caption>
@@ -232,51 +220,52 @@ export default function PlatformUsersPage() {
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted" aria-live="polite">{t('{total} người dùng', { total: pagination.total })}</p><div className="flex gap-2"><Button variant="secondary" disabled={loading || pagination.offset === 0} onClick={() => move(Math.max(0, pagination.offset - pagination.limit))}>{t('Trang trước')}</Button><Button variant="secondary" disabled={loading || pagination.offset + pagination.limit >= pagination.total} onClick={() => move(pagination.offset + pagination.limit)}>{t('Trang sau')}</Button></div></div>
 
       {selectedUser && (
+        <RevealPanel key={selectedUser.userPublicId}>
         <section className="mt-6 grid gap-5 rounded-xl border border-hairline bg-canvas/30 p-5" aria-labelledby="manage-user-title">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 id="manage-user-title" ref={manageHeadingRef} tabIndex={-1} className="text-xl font-semibold">{t('Quản lý {displayName}', { displayName: selectedUser.displayName })}</h2>
-              <p className="text-sm text-muted break-all">{t('{userPublicId} · Trạng thái:', { userPublicId: selectedUser.userPublicId })}{' '}<strong>{USER_STATUS_VI[selectedUser.status] || selectedUser.status.replaceAll('_', ' ')}</strong>{' '}{t('· Vai trò:')}{' '}<strong>{platformRoleList(selectedUser.platformRoles)}</strong></p>
+              <h2 id="manage-user-title" tabIndex={-1} className="text-xl font-semibold">{t('Quản lý {displayName}', { displayName: selectedUser.displayName })}</h2>
+              <p className="text-sm text-muted [overflow-wrap:anywhere]">{t('{userPublicId} · Trạng thái:', { userPublicId: selectedUser.userPublicId })}{' '}<strong>{USER_STATUS_VI[selectedUser.status] || selectedUser.status.replaceAll('_', ' ')}</strong>{' '}{t('· Vai trò:')}{' '}<strong>{platformRoleList(selectedUser.platformRoles)}</strong></p>
             </div>
             <Button variant="quiet" type="button" onClick={() => setSelectedUserId(null)}>{t('Đóng')}</Button>
           </div>
+          {feedback}
 
-          <div className="rounded-xl border border-hairline bg-surface p-4">
-            <h3 className="text-base font-semibold">{t('Trạng thái vòng đời tài khoản')}</h3>
-            {allowedNextStatuses.length === 0 ? (
-              <p className="mt-2 text-sm text-muted">{t('Không có chuyển đổi trạng thái khả dụng cho tài khoản đang ở trạng thái')}{' '}<strong>{USER_STATUS_VI[selectedUser.status] || selectedUser.status.replaceAll('_', ' ')}</strong>.</p>
-            ) : (
-              <form className="mt-3 grid gap-3 sm:grid-cols-3" onSubmit={handleStatusSubmit} aria-busy={actionBusy}>
-                <label className="field">{t('Trạng thái đích *')}<select name="platform_users_f7" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={nextStatus} onChange={(event) => { setNextStatus(event.target.value); setClosureConfirmed(false); }} disabled={actionBusy}>{allowedNextStatuses.map((option) => <option key={option} value={option}>{option === 'active' ? t('Đang hoạt động') : option === 'suspended' ? t('Đang tạm khóa') : t('Đóng và ẩn danh hóa tài khoản')}</option>)}</select></label>
-                <label className="field">{t('Lý do *')}<Input name="platform_users_f8" value={statusReason} maxLength={500} onChange={(event) => setStatusReason(event.target.value)} required disabled={actionBusy} /></label>
-                <label className="field">{t('Mật khẩu xác nhận *')}<Input name="platform_users_f9" type="password" autoComplete="current-password" value={statusPassword} onChange={(event) => setStatusPassword(event.target.value)} required disabled={actionBusy} /></label>
-                {needsIncident && (
-                  <label className="field sm:col-span-3">{t('Mã sự cố bảo mật *')}<Input name="platform_users_incident" value={incidentRef} maxLength={100} onChange={(event) => setIncidentRef(event.target.value)} required disabled={actionBusy} /><span className="text-sm text-muted">{t('Chỉ khóa tài khoản Quản trị viên nền tảng khi có sự cố bảo mật thật. Muốn lấy lại quyền thì dùng đề nghị ở mục "Quyền nền tảng". Người khác sẽ hậu kiểm.')}</span></label>
-                )}
-                {nextStatus === 'disabled_pseudonymized' && !isPlatformAdminTarget && (
-                  <ClosureSuccessors key={selectedUser.userPublicId} userPublicId={selectedUser.userPublicId} disabled={actionBusy} onChange={setSuccessors} />
-                )}
-                {nextStatus === 'disabled_pseudonymized' && (
-                  <label className="sm:col-span-3 flex items-start gap-3 text-sm text-ink">
-                    <input name="platform_users_f10" className="mt-1 size-4 accent-teal-700" type="checkbox" checked={closureConfirmed} onChange={(event) => setClosureConfirmed(event.target.checked)} disabled={actionBusy} />
-                    <span>{t('Tôi hiểu thao tác này sẽ đóng vĩnh viễn và ẩn danh hóa tài khoản này.')}</span>
-                  </label>
-                )}
-                <div className="sm:col-span-3">
-                  <Button type="submit" variant={nextStatus === 'disabled_pseudonymized' ? 'danger' : 'secondary'} disabled={actionBusy || !statusReason.trim() || !statusPassword || (needsIncident && incidentRef.trim().length < 3) || (nextStatus === 'disabled_pseudonymized' && (!closureConfirmed || (!isPlatformAdminTarget && !successors)))}>{actionBusy ? t('Đang lưu…') : nextStatus === 'disabled_pseudonymized' ? t('Đóng tài khoản') : t('Cập nhật trạng thái')}</Button>
-                </div>
-              </form>
-            )}
-          </div>
+          {nextStatus && !isSelf && (
+            <form className="grid gap-3 rounded-xl border border-hairline bg-surface p-4 sm:grid-cols-2" onSubmit={handleStatusSubmit} aria-busy={actionBusy}>
+              <div className="sm:col-span-2">
+                <h3 className="text-base font-semibold">{nextStatus === 'active' ? t('Mở lại tài khoản') : t('Tạm khóa tài khoản')}</h3>
+                <p className="mt-1 text-sm text-muted">{nextStatus === 'active' ? t('Người dùng đăng nhập lại được với mật khẩu cũ.') : t('Người dùng bị đăng xuất ngay và không đăng nhập được cho tới khi mở lại. Dữ liệu được giữ nguyên.')}</p>
+              </div>
+              <label className="field"><span>{t('Lý do')}</span><Input name="platform_users_f8" value={statusReason} maxLength={500} onChange={(event) => setStatusReason(event.target.value)} required disabled={actionBusy} /></label>
+              <label className="field"><span>{t('Mật khẩu của bạn')}</span><Input name="platform_users_f9" type="password" autoComplete="current-password" value={statusPassword} onChange={(event) => setStatusPassword(event.target.value)} required disabled={actionBusy} /></label>
+              {opensIncident && (
+                <label className="field sm:col-span-2"><span>{t('Số phiếu bên ngoài (nếu có)')}</span><Input name="platform_users_external_ref" value={externalRef} maxLength={100} onChange={(event) => setExternalRef(event.target.value)} disabled={actionBusy} /><span className="text-sm text-muted">{t('Chỉ khóa Quản trị viên nền tảng khi có sự cố bảo mật thật. Hệ thống tự tạo mã sự cố; ô này dành cho số phiếu ở công cụ khác của bạn. Người khác sẽ hậu kiểm. Muốn lấy lại quyền thì dùng đề nghị ở mục "Quyền nền tảng".')}</span></label>
+              )}
+              <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+                <Button type="submit" variant={nextStatus === 'active' ? 'primary' : 'danger'} disabled={actionBusy || !statusReason.trim() || !statusPassword}>{actionBusy ? t('Đang lưu…') : nextStatus === 'active' ? t('Mở lại tài khoản') : t('Tạm khóa tài khoản')}</Button>
+                {!actionBusy && (!statusReason.trim() || !statusPassword) && <span className="text-sm text-muted">{t('Nhập lý do và mật khẩu để bấm được.')}</span>}
+              </div>
+            </form>
+          )}
 
+          {isSelf ? (
+            <p className="text-sm text-muted">{t('Đây là tài khoản của bạn. Đổi mật khẩu hoặc đóng tài khoản ở trang "Tài khoản của bạn". Xin từ nhiệm ở mục "Quyền nền tảng" bên dưới.')}</p>
+          ) : nextStatus ? (
+            <ClosureRequestPanel user={selectedUser} version={requestsVersion} onChanged={requestsChanged} />
+          ) : (
+            <p className="text-sm text-muted">{selectedUser.status === 'pending_verification' ? t('Tài khoản chưa xác minh email nên chưa khóa hay đóng được.') : t('Tài khoản đã đóng nên không còn thao tác nào.')}</p>
+          )}
+
+          {hasModeratorRole && (
           <div className="rounded-xl border border-hairline bg-surface p-4">
             <h3 className="text-base font-semibold">{t('Thu hồi quyền Kiểm duyệt viên nền tảng')}</h3>
             {moderatorDisabledReason ? (
               <p className="mt-2 text-sm text-muted">{moderatorDisabledReason}</p>
             ) : (
               <form className="mt-3 grid gap-3 sm:grid-cols-3" onSubmit={handleModeratorSubmit} aria-busy={actionBusy}>
-                <label className="field">{t('Lý do *')}<Input name="platform_users_f11" value={modReason} maxLength={500} onChange={(event) => setModReason(event.target.value)} required disabled={actionBusy} /></label>
-                <label className="field">{t('Mật khẩu xác nhận *')}<Input name="platform_users_f12" type="password" autoComplete="current-password" value={modPassword} onChange={(event) => setModPassword(event.target.value)} required disabled={actionBusy} /></label>
+                <label className="field"><span>{t('Lý do')}</span><Input name="platform_users_f11" value={modReason} maxLength={500} onChange={(event) => setModReason(event.target.value)} required disabled={actionBusy} /></label>
+                <label className="field"><span>{t('Mật khẩu của bạn')}</span><Input name="platform_users_f12" type="password" autoComplete="current-password" value={modPassword} onChange={(event) => setModPassword(event.target.value)} required disabled={actionBusy} /></label>
                 <div className="flex items-end">
                   <Button type="submit" variant="danger" wide disabled={actionBusy || !modReason.trim() || !modPassword}>
                     {actionBusy ? t('Đang lưu…') : t('Thu hồi quyền kiểm duyệt')}
@@ -285,10 +274,12 @@ export default function PlatformUsersPage() {
               </form>
             )}
           </div>
+          )}
         </section>
+        </RevealPanel>
       )}
     </Card>
-    <PlatformGovernance selectedUser={selectedUser} isSelf={isSelf} onChanged={() => reload()} />
+    <PlatformGovernance selectedUser={selectedUser} isSelf={isSelf} version={requestsVersion} onChanged={() => { requestsChanged(); return reload(); }} />
     </div>
   );
 }

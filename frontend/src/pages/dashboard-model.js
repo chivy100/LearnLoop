@@ -104,3 +104,7 @@ export const employerOnly = (orgContexts) => {
   const roles = (orgContexts ?? []).flatMap((context) => context.roles ?? []).map((role) => String(role).toLowerCase());
   return roles.includes('employer') && !roles.some((role) => ['learner', 'instructor', 'mentor', 'org_admin'].includes(role));
 };
+
+/** The organizations that are open right now and where this person is an employer. */
+export const employerContexts = (orgContexts) => (orgContexts ?? []).filter((context) => String(context.organizationStatus || '').toLowerCase() === 'approved'
+  && (context.roles ?? []).some((role) => String(role).toLowerCase() === 'employer'));

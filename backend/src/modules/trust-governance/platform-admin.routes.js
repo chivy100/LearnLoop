@@ -48,6 +48,7 @@ export function createPlatformAdminRouter({
   router.get('/orgs', authenticateMiddleware, requirePlatformAdmin, controller.listOrganizations);
   router.get('/users', authenticateMiddleware, requirePlatformAdmin, controller.listUsers);
   router.get('/users/:userId/closure-successors', authenticateMiddleware, requirePlatformAdmin, controller.listClosureSuccessors);
+  router.get('/users/:userId/closure-preview', authenticateMiddleware, requirePlatformAdmin, controller.previewAccountClosure);
   router.get('/orgs/:orgId/org-admins', authenticateMiddleware, requirePlatformAdmin, controller.listOrgAdmins);
 
   router.post('/orgs', requireRateLimit, authenticateMiddleware, requirePlatformAdmin, platformAdminActorLimiter, requireJsonContentType, parseBody, jsonParseErrorMapper, controller.createDraftOrganization);
@@ -63,6 +64,8 @@ export function createPlatformAdminRouter({
   }
 
   router.patch('/users/:userId/platform-roles', requireRateLimit, authenticateMiddleware, requirePlatformAdmin, platformAdminActorLimiter, requireJsonContentType, parseBody, jsonParseErrorMapper, controller.updateModeratorRole);
+  router.post('/users/:userId/closure-requests', requireRateLimit, authenticateMiddleware, requirePlatformAdmin, platformAdminActorLimiter, requireJsonContentType, parseBody, jsonParseErrorMapper, controller.requestAccountClosure);
+  router.post('/account-closure-requests/:id/decision', requireRateLimit, authenticateMiddleware, requirePlatformAdmin, platformAdminActorLimiter, requireJsonContentType, parseBody, jsonParseErrorMapper, controller.decideAccountClosure);
   router.patch('/users/:userId/status', requireRateLimit, authenticateMiddleware, requirePlatformAdmin, platformAdminActorLimiter, requireJsonContentType, parseBody, jsonParseErrorMapper, controller.updateAccountStatus);
 
   return router;
@@ -78,7 +81,7 @@ export function createPlatformAdminIpPreParserMiddleware({ platformAdminIpLimite
       return next(error);
     }
     const method = (req.method || 'GET').toUpperCase();
-    const isApprovedMutation = (method === 'POST' && (/^\/orgs$/u.test(path) || /^\/orgs\/[^/]+\/org-admins(?:\/revoke)?$/u.test(path) || /^\/platform-role-requests(?:\/[^/]+\/decision)?$/u.test(path) || /^\/security-incidents\/[^/]+\/review$/u.test(path)))
+    const isApprovedMutation = (method === 'POST' && (/^\/orgs$/u.test(path) || /^\/orgs\/[^/]+\/org-admins(?:\/revoke)?$/u.test(path) || /^\/platform-role-requests(?:\/[^/]+\/decision)?$/u.test(path) || /^\/users\/[^/]+\/closure-requests$/u.test(path) || /^\/account-closure-requests\/[^/]+\/decision$/u.test(path) || /^\/security-incidents\/[^/]+\/review$/u.test(path)))
       || (method === 'PATCH' && (/^\/orgs\/[^/]+\/status$/u.test(path) || /^\/users\/[^/]+\/(?:platform-roles|status)$/u.test(path)));
     if (!isApprovedMutation) return next();
     return platformAdminIpLimiter(req, res, (error) => {

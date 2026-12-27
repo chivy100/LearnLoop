@@ -100,8 +100,8 @@ BEGIN
   END IF;
 
   IF v_status IS NOT NULL THEN
-    INSERT INTO audit_logs (request_id, actor_user_id, action_code, target_type, target_ref, outcome, metadata_json)
-    VALUES (p_request_id, p_actor_user_id, 'SUPPORT_EXCEPTIONAL_IDENTITY_ACCESS', 'support_case', p_case_ref,
+    INSERT INTO audit_logs (request_id, actor_user_id, organization_id, action_code, target_type, target_ref, outcome, metadata_json)
+    VALUES (p_request_id, p_actor_user_id, (SELECT organization_id FROM support_cases WHERE case_ref = p_case_ref), 'SUPPORT_EXCEPTIONAL_IDENTITY_ACCESS', 'support_case', p_case_ref,
             'denied', JSON_OBJECT('reasonCode', v_status));
     COMMIT;
     SELECT v_status AS status_code, NULL AS linkage_status, NULL AS public_id, NULL AS display_name,
@@ -124,8 +124,8 @@ BEGIN
       (approval_id, support_case_id, actor_user_id, reason_text, disclosed_at, sender_visible_at, follow_up_at)
     VALUES (v_id, v_case_id, p_actor_user_id, TRIM(p_reason), v_now,
             IF(v_notice = 'notify', v_now, NULL), v_follow_up);
-    INSERT INTO audit_logs (request_id, actor_user_id, action_code, target_type, target_ref, outcome, reason_text, metadata_json)
-    VALUES (p_request_id, p_actor_user_id, 'SUPPORT_EXCEPTIONAL_IDENTITY_ACCESS', 'support_case', p_case_ref,
+    INSERT INTO audit_logs (request_id, actor_user_id, organization_id, action_code, target_type, target_ref, outcome, reason_text, metadata_json)
+    VALUES (p_request_id, p_actor_user_id, (SELECT organization_id FROM support_cases WHERE case_ref = p_case_ref), 'SUPPORT_EXCEPTIONAL_IDENTITY_ACCESS', 'support_case', p_case_ref,
             'success', TRIM(p_reason),
             JSON_OBJECT('approvalId', v_id, 'linkageStatus', v_linkage, 'senderNotice', v_notice));
     COMMIT;
@@ -183,8 +183,8 @@ BEGIN
           p_notice_policy, IF(p_notice_policy = 'defer', TRIM(p_defer_reason), NULL),
           IF(p_notice_policy = 'defer', v_now + INTERVAL p_follow_up_days DAY, NULL), v_now, v_now);
   SET v_id = LAST_INSERT_ID();
-  INSERT INTO audit_logs (action_code, target_type, target_ref, outcome, metadata_json)
-  VALUES ('SUPPORT_APPROVAL_ISSUED', 'support_case', p_case_ref, 'success',
+  INSERT INTO audit_logs (organization_id, action_code, target_type, target_ref, outcome, metadata_json)
+  VALUES ((SELECT organization_id FROM support_cases WHERE case_ref = p_case_ref), 'SUPPORT_APPROVAL_ISSUED', 'support_case', p_case_ref, 'success',
           JSON_OBJECT('approvalId', v_id, 'approver', TRIM(p_approver_label), 'account', USER(), 'ttlMinutes', p_ttl_minutes));
   COMMIT;
   SELECT v_id AS approval_id, v_now + INTERVAL p_ttl_minutes MINUTE AS expires_at;
@@ -217,8 +217,8 @@ BEGIN
   SET v_changed = ROW_COUNT();
   IF v_changed = 1 THEN
     SELECT case_ref INTO v_case_ref FROM support_exceptional_approvals WHERE id = p_approval_id;
-    INSERT INTO audit_logs (action_code, target_type, target_ref, outcome, metadata_json)
-    VALUES ('SUPPORT_APPROVAL_REVOKED', 'support_case', v_case_ref, 'success',
+    INSERT INTO audit_logs (organization_id, action_code, target_type, target_ref, outcome, metadata_json)
+    VALUES ((SELECT organization_id FROM support_cases WHERE case_ref = v_case_ref), 'SUPPORT_APPROVAL_REVOKED', 'support_case', v_case_ref, 'success',
             JSON_OBJECT('approvalId', p_approval_id, 'approver', TRIM(p_approver_label), 'account', USER(), 'reasonCode', p_reason_code));
   END IF;
   COMMIT;
@@ -244,8 +244,8 @@ BEGIN
    WHERE approval_id = p_approval_id AND sender_visible_at IS NULL;
   SET v_changed = ROW_COUNT();
   IF v_changed = 1 THEN
-    INSERT INTO audit_logs (action_code, target_type, target_ref, outcome, metadata_json)
-    VALUES ('SUPPORT_DISCLOSURE_NOTICE_RELEASED', 'support_approval', CAST(p_approval_id AS CHAR), 'success',
+    INSERT INTO audit_logs (organization_id, action_code, target_type, target_ref, outcome, metadata_json)
+    VALUES ((SELECT c.organization_id FROM support_exceptional_approvals a JOIN support_cases c ON c.id = a.support_case_id WHERE a.id = p_approval_id), 'SUPPORT_DISCLOSURE_NOTICE_RELEASED', 'support_approval', CAST(p_approval_id AS CHAR), 'success',
             JSON_OBJECT('approver', TRIM(p_approver_label), 'account', USER()));
   END IF;
   COMMIT;

@@ -4,10 +4,11 @@ import { jsonParseErrorMapper, requireJsonContentType } from '../../http/error-h
 import { createExceptionalAccessController } from './support.controller.js';
 
 /**
- * Create Platform Admin exceptional identity access & audience narrowing router.
+ * Create the Platform Admin router for exceptional identity access.
  * Mounted under `/api/v1/admin` so routes resolve to:
  *   - POST  /api/v1/admin/support/cases/:caseRef/exceptional-access
- *   - PATCH /api/v1/admin/support/cases/:caseRef/audience
+ *   - GET   /api/v1/admin/support/identity-requests
+ *   - POST  /api/v1/admin/support/identity-requests/:requestId/decline
  */
 export function createExceptionalAccessRouter({
   exceptionalAccessService,
@@ -18,7 +19,8 @@ export function createExceptionalAccessRouter({
   if (
     !exceptionalAccessService
     || typeof exceptionalAccessService.accessIdentity !== 'function'
-    || typeof exceptionalAccessService.narrowAudience !== 'function'
+    || typeof exceptionalAccessService.listRequests !== 'function'
+    || typeof exceptionalAccessService.declineRequest !== 'function'
   ) {
     throw new Error('createExceptionalAccessRouter requires exceptionalAccessService');
   }
@@ -41,12 +43,8 @@ export function createExceptionalAccessRouter({
     controller.accessIdentity,
   );
 
-  router.patch(
-    '/support/cases/:caseRef/audience',
-    authenticateMiddleware,
-    ...bodyParser,
-    controller.narrowAudience,
-  );
+  router.get('/support/identity-requests', authenticateMiddleware, controller.listIdentityRequests);
+  router.post('/support/identity-requests/:requestId/decline', authenticateMiddleware, ...bodyParser, controller.declineIdentityRequest);
 
   return router;
 }

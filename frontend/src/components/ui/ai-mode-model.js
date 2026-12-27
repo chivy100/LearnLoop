@@ -9,7 +9,7 @@ const SAFE_REASON_LABELS = Object.freeze({
   CLIENT_CANCELLED: t('Yêu cầu AI đã được hủy.'),
   AI_DISABLED: t('Tính năng AI đang tắt theo cấu hình.'),
   LIVE_API_NOT_AUTHORIZED: t('Kết nối AI đám mây chưa được kích hoạt.'),
-  NO_DETERMINISTIC_FIXTURE: t('Không có quy tắc ánh xạ chắc chắn — cần duyệt thủ công.'),
+  NO_DETERMINISTIC_FIXTURE: t('Chưa có quy tắc chắc chắn cho từ này — cần người duyệt.'),
   CANONICAL_CATALOG_UNAVAILABLE: t('Danh mục chuẩn tạm thời không khả dụng.'),
   INPUT_CONTEXT_REJECTED: t('Ngữ cảnh đầu vào không hợp lệ.'),
   INPUT_REJECTED: t('Dữ liệu báo cáo không đủ để diễn giải.'),
@@ -67,7 +67,7 @@ export function describeAiMode(aiMeta) {
     mode: 'unknown',
     tone: 'neutral',
     label: t('Chưa xác định chế độ AI'),
-    detail: t('Không hiển thị nhãn AI trực tiếp khi máy chủ chưa trả metadata xác nhận.'),
+    detail: t('Chưa xác nhận được kết quả này có do AI tạo trực tiếp hay không.'),
     isLiveLocalLlm: false,
   });
 }

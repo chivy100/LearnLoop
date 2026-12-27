@@ -21,7 +21,7 @@ test('requires explicit charter acknowledgement and rejects mass assignment', ()
 
 test('validates visibility and organization scope without accepting unrelated org IDs', () => {
   assert.deepEqual(parseCreateGroup({ name: 'AI Study', topic: 'AI', visibility: 'public', charterAcknowledged: true }), {
-    name: 'AI Study', topic: 'AI', description: null, visibility: 'public', organizationId: null,
+    name: 'AI Study', topic: 'AI', description: null, visibility: 'public', organizationId: null, allowDuplicateName: false,
   });
   assert.throws(() => parseCreateGroup({ name: 'AI Study', topic: 'AI', visibility: 'org_restricted', charterAcknowledged: true }), (error) => error.statusCode === 422);
   assert.throws(() => parseCreateGroup({ name: 'AI Study', topic: 'AI', visibility: 'restricted', organizationId: 'org-public-id', charterAcknowledged: true }), (error) => error.statusCode === 422);
@@ -123,7 +123,7 @@ test('public group DTO omits internal identifiers and creator identity', async (
     auditWriter: { record: async () => {} },
   });
   const group = await service.getGroup({ authContext: AUTH, groupPublicId: 'group-11' });
-  assert.deepEqual(group, { publicId: 'group-11', name: 'Study', topic: null, description: null, visibility: 'public', createdAt: null, memberCount: 4, viewerRoleCode: null });
+  assert.deepEqual(group, { publicId: 'group-11', name: 'Study', topic: null, description: null, visibility: 'public', createdAt: null, status: 'active', organizationName: null, memberCount: 4, viewerRoleCode: null, membershipStatus: null });
   assert.equal(Object.hasOwn(group, 'id'), false);
   assert.equal(Object.hasOwn(group, 'organization_id'), false);
 });
@@ -259,7 +259,7 @@ test('listGroupMembers applies read-time deleted-user fallback in SELECT and ORD
   }
 });
 
-test('listGroupMembers enforces active group and active membership boundaries', async () => {
+test('listGroupMembers needs an active membership, and an archived group stays readable for its members', async () => {
   for (const membership of [null, { id: 3, study_group_id: 11, user_id: AUTH.userId, role_code: 'member', status: 'left' }]) {
     const { service } = createMembersServiceFixture({ membership });
     await assert.rejects(
@@ -268,10 +268,9 @@ test('listGroupMembers enforces active group and active membership boundaries', 
     );
   }
   const archived = createMembersServiceFixture({ groupStatus: 'archived' });
-  await assert.rejects(
-    archived.service.listGroupMembers({ authContext: AUTH, groupPublicId: 'group-11' }),
-    (error) => error.statusCode === 409 && error.code === 'STATE_CONFLICT',
-  );
+  assert.deepEqual((await archived.service.listGroupMembers({ authContext: AUTH, groupPublicId: 'group-11' })).items, []);
+  const archivedOutsider = createMembersServiceFixture({ groupStatus: 'archived', membership: null });
+  await assert.rejects(archivedOutsider.service.listGroupMembers({ authContext: AUTH, groupPublicId: 'group-11' }), (error) => error.statusCode === 404 || error.statusCode === 403);
 });
 
 test('GET /groups/:groupId/members forwards query pagination to listGroupMembers', async () => {

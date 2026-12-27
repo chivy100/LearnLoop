@@ -5,7 +5,7 @@ import Input from './ui/input.jsx';
 import { t } from '../i18n/locale.js';
 
 /** One lookup shared by every picker on a screen, so a list of forms does not repeat the request. */
-export function useRecipients(orgId, { enabled = true, purpose } = {}) {
+export function useRecipients(orgId, { enabled = true, purpose, cohortId } = {}) {
   const [term, setTerm] = useState('');
   const [state, setState] = useState({ items: [], loading: false, failed: false });
 
@@ -13,11 +13,11 @@ export function useRecipients(orgId, { enabled = true, purpose } = {}) {
     if (!orgId || !enabled) return undefined;
     const controller = new AbortController();
     setState((current) => ({ ...current, loading: true, failed: false }));
-    listRecipients(orgId, term, { signal: controller.signal, purpose })
+    listRecipients(orgId, term, { signal: controller.signal, purpose, cohortId })
       .then((items) => setState({ items, loading: false, failed: false }))
       .catch(() => { if (!controller.signal.aborted) setState({ items: [], loading: false, failed: true }); });
     return () => controller.abort();
-  }, [orgId, term, enabled, purpose]);
+  }, [orgId, term, enabled, purpose, cohortId]);
 
   // Names seen in earlier searches, so a saved choice keeps its name after the list changes.
   const names = useRef(new Map());
@@ -37,6 +37,9 @@ export default function RecipientPicker({
   // A choice that the latest search no longer returns must not be sent unseen.
   const listed = (id_) => recipients.items.some((item) => item[valueKey] === id_);
   const selected = listed(value) || (current && value === current) ? value : '';
+  const option = (item) => <option key={item[valueKey]} value={item[valueKey]}>{item.displayName}</option>;
+  const own = recipients.items.filter((item) => item.inCohort);
+  const others = recipients.items.filter((item) => !item.inCohort);
   useEffect(() => {
     if (value && !selected && !recipients.loading) onChange('');
   }, [value, selected, recipients.loading]);
@@ -58,11 +61,16 @@ export default function RecipientPicker({
         <Button type="button" variant="secondary" onClick={run}>{t('Tìm')}</Button>
       </div>
       <label className="field" htmlFor={id}>
-        <span>{label}{required ? ' *' : ''}</span>
+        <span>{label}</span>
         <select id={id} name="recipient" required={required} value={selected} onChange={(event) => onChange(event.target.value)}>
           <option value="">{recipients.loading ? t('Đang tải…') : placeholder}</option>
           {current && !listed(current) && <option value={current}>{recipients.nameOf(current) ?? t('Người phụ trách hiện tại (mã {id})', { id: current })}</option>}
-          {recipients.items.map((item) => <option key={item[valueKey]} value={item[valueKey]}>{item.displayName}</option>)}
+          {own.length === 0 ? others.map(option) : (
+            <>
+              <optgroup label={t('Giảng viên, cố vấn của khóa này')}>{own.map(option)}</optgroup>
+              {others.length > 0 && <optgroup label={t('Người khác trong tổ chức')}>{others.map(option)}</optgroup>}
+            </>
+          )}
         </select>
         {error && <small className="text-red-800">{error}</small>}
       </label>

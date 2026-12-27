@@ -100,6 +100,26 @@ export function createEducationController({
       return sendSuccess(res, { statusCode: 200, data, requestId: req.requestId, now });
     }),
 
+    addProposalProgress: wrapAsync(async (req, res) => {
+      const data = await proposalsService.addProgress({ authContext: req.auth, organizationId: req.params.orgId, proposalId: req.params.proposalId, payload: req.body ?? {}, requestId: req.requestId });
+      return sendSuccess(res, { statusCode: 201, data, requestId: req.requestId, now });
+    }),
+
+    changeProposalOwner: wrapAsync(async (req, res) => {
+      const data = await proposalsService.changeOwner({ authContext: req.auth, organizationId: req.params.orgId, proposalId: req.params.proposalId, payload: req.body ?? {}, requestId: req.requestId });
+      return sendSuccess(res, { statusCode: 200, data, requestId: req.requestId, now });
+    }),
+
+    listSnapshots: wrapAsync(async (req, res) => {
+      const data = await analyticsService.listSnapshots({ authContext: req.auth, organizationId: req.params.orgId });
+      return sendSuccess(res, { statusCode: 200, data, requestId: req.requestId, now });
+    }),
+
+    listReportCohorts: wrapAsync(async (req, res) => {
+      const data = await analyticsService.listReportCohorts({ authContext: req.auth, organizationId: req.params.orgId });
+      return sendSuccess(res, { statusCode: 200, data, requestId: req.requestId, now });
+    }),
+
     listYswd: wrapAsync(async (req, res) => {
       const data = await yswdService.list({
         authContext: req.auth,
@@ -250,6 +270,21 @@ export function createEducationController({
           cohortId: req.params.cohortId,
           requestId: req.requestId,
         });
+        return sendSuccess(res, { statusCode: 200, data, requestId: req.requestId, now });
+      }),
+
+      restoreUnit: wrapAsync(async (req, res) => {
+        const data = await hierarchyService.restoreUnit({ authContext: req.auth, organizationId: req.params.orgId, unitId: req.params.unitId, requestId: req.requestId });
+        return sendSuccess(res, { statusCode: 200, data, requestId: req.requestId, now });
+      }),
+
+      restoreProgram: wrapAsync(async (req, res) => {
+        const data = await hierarchyService.restoreProgram({ authContext: req.auth, organizationId: req.params.orgId, programId: req.params.programId, requestId: req.requestId });
+        return sendSuccess(res, { statusCode: 200, data, requestId: req.requestId, now });
+      }),
+
+      restoreCohort: wrapAsync(async (req, res) => {
+        const data = await hierarchyService.restoreCohort({ authContext: req.auth, organizationId: req.params.orgId, cohortId: req.params.cohortId, requestId: req.requestId });
         return sendSuccess(res, { statusCode: 200, data, requestId: req.requestId, now });
       }),
 

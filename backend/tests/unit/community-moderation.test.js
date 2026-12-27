@@ -59,8 +59,9 @@ test('active member report inserts target and group linkage in one authorized tr
   } });
   const result = await service.reportContent({ authContext: AUTH, payload: { groupId: 'group-a', postId: '41', reasonCategory: 'spam', details: 'Repeated spam' }, requestId: 'req-1' });
   assert.deepEqual(result, { statusCode: 201, data: { reportId: 91, status: 'open' } });
-  assert.match(statements[1].sql, /reporter_user_id, study_group_id, post_id, reason_code, reason_detail/u);
-  assert.equal(statements[1].params[0], AUTH.userId);
+  const insert = statements.find((entry) => entry.sql.startsWith('INSERT INTO content_reports'));
+  assert.match(insert.sql, /reporter_user_id, study_group_id, post_id, reason_code, reason_detail/u);
+  assert.equal(insert.params[0], AUTH.userId);
   assert.equal(auditEvents[0].actionCode, 'COMMUNITY_CONTENT_REPORTED');
 });
 
@@ -105,6 +106,15 @@ test('group moderation queue uses deleted-author fallback and exposes no sender 
   assert.doesNotMatch(query, /^\s*(INSERT|UPDATE|DELETE)\b/iu);
   assert.equal(Object.hasOwn(result.items[0], 'senderId'), false);
   assert.equal(Object.hasOwn(result.items[0], 'email'), false);
+});
+
+test('a group learns that the platform decided, never which platform moderator', async () => {
+  const row = (decisionScope) => ({ reportId: 91, decision: 'warn_author', decisionScope, assigneeName: 'Someone', decidedByName: 'Someone' });
+  const read = async (decisionScope) => (await fixture({ execute: async () => [[row(decisionScope)], []] }).service.groupModerationQueue({ authContext: AUTH, groupPublicId: 'group-a', search: { view: 'history' } })).items[0];
+  const byPlatform = await read('platform_moderator');
+  assert.deepEqual([byPlatform.decidedByPlatform, byPlatform.decidedByName, byPlatform.assigneeName], [true, null, null]);
+  const byGroup = await read('group_owner');
+  assert.deepEqual([byGroup.decidedByPlatform, byGroup.decidedByName, byGroup.assigneeName], [false, 'Someone', 'Someone']);
 });
 
 test('report action atomically changes content, report state, immutable action and audit event', async () => {

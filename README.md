@@ -37,12 +37,12 @@ Dự án phân biệt rõ hai loại dữ liệu:
 
 | Nhóm chức năng | Người dùng có thể làm gì? |
 |---|---|
-| **Tài khoản và tổ chức** | Đăng ký, đăng nhập, khôi phục mật khẩu, tự đóng tài khoản, sử dụng không gian cá nhân và tham gia nhiều tổ chức. Mỗi tổ chức có phạm vi dữ liệu và quyền truy cập riêng. |
+| **Tài khoản và tổ chức** | Đăng ký, đăng nhập, khôi phục và đổi mật khẩu, tự đóng tài khoản, sử dụng không gian cá nhân và tham gia nhiều tổ chức. Mỗi tổ chức có phạm vi dữ liệu và quyền truy cập riêng. |
 | **Thị trường việc làm công nghệ thông tin** | Tìm hiểu tin tuyển dụng, xem báo cáo thị trường, tra cứu nghề nghiệp và kỹ năng, lưu tin tuyển dụng cần theo dõi. Người có quyền quản trị có thể nhập tệp CSV (bảng dữ liệu dạng văn bản, tối đa 5 MB và 5.000 dòng; vai trò và kỹ năng trong tệp được đối chiếu với danh mục đã duyệt; người nhập phải tự chọn nguồn Thực tế hoặc Demo) và quản lý các nguồn dữ liệu. Muốn kích hoạt một nguồn mới, một quản trị đăng ký và chấm đủ 9 tiêu chí, rồi **một quản trị khác** bấm kích hoạt. |
 | **Phát triển cá nhân** | Tạo hồ sơ kỹ năng, đặt mục tiêu nghề nghiệp, xem khoảng cách giữa kỹ năng hiện có và kỹ năng cần có, xây dựng lộ trình học tập, làm bài đánh giá và gửi minh chứng năng lực. Người học chọn riêng phạm vi hiển thị cho tiêu đề và phần giới thiệu; thành viên chung nhóm học tập bấm vào tên để xem hồ sơ. Với minh chứng là đường dẫn bên ngoài, người học tự quản lý quyền truy cập đường dẫn đó. |
 | **Hỗ trợ học tập** | Theo dõi quá trình học, gửi câu hỏi hoặc yêu cầu hỗ trợ, tiếp nhận phản hồi từ giảng viên và cố vấn. Việc truy cập thông tin nhạy cảm cần có sự cho phép phù hợp và được ghi nhận. |
 | **Phân tích giáo dục** | Xem báo cáo tổng hợp về lớp học và chương trình đào tạo, quản lý cơ cấu đào tạo, gửi đề xuất cải tiến và theo dõi kết quả phản hồi của đơn vị. Báo cáo chỉ hiển thị khi nhóm có ít nhất 10 người học, nhằm hạn chế việc nhận diện từng cá nhân từ dữ liệu tổng hợp. |
-| **Cộng đồng học tập** | Tạo và tham gia nhóm học tập công khai, nhóm cần được chấp thuận hoặc nhóm nội bộ tổ chức; đăng bài, đặt câu hỏi, trả lời, bình luận theo hai cấp, bày tỏ cảm xúc, báo cáo nội dung, kiểm duyệt, chuyển quyền chủ nhóm và lưu trữ nhóm. |
+| **Cộng đồng học tập** | Tạo và tham gia nhóm học tập công khai, nhóm cần được chấp thuận hoặc nhóm nội bộ tổ chức; đăng bài, đặt câu hỏi, trả lời, bình luận theo hai cấp, bày tỏ cảm xúc, báo cáo nội dung, kiểm duyệt. Người viết sửa hoặc xóa được bài của mình; chủ nhóm mời người khác làm chủ, đưa ra khỏi nhóm hoặc chặn thành viên, lưu trữ và khôi phục nhóm. |
 | **Hướng dẫn sử dụng** | Nhận hướng dẫn khi bắt đầu sử dụng và xem lại hướng dẫn tại trang `/help`. |
 | **Hỗ trợ trí tuệ nhân tạo** | Có thể bật Ollama trên máy cá nhân để nhận gợi ý học tập. Nếu không bật hoặc dịch vụ này không sẵn sàng, các chức năng hỗ trợ phù hợp sẽ tiếp tục sử dụng cách xử lý theo quy tắc có sẵn. |
 
@@ -552,6 +552,8 @@ Lệnh thử nghiệm không ghi dữ liệu. Chỉ dùng lệnh có `--apply` s
 3. Đăng xuất, đăng nhập bằng quản trị thứ hai, ví dụ `platform-admin-2@example.test`. Mở lại nguồn đó và bấm kích hoạt.
 4. Chạy lại lệnh có `--apply`. Lần này tin tuyển dụng và báo cáo được lưu; xem ở trang **Việc làm IT** với chế độ dữ liệu **Thực tế**.
 
+Trong ứng dụng, mọi thay đổi danh mục kỹ năng và vai trò do một quản trị viên nền tảng đề xuất và **một người khác** phê duyệt, nên cần ít nhất hai quản trị viên. Lệnh nhập danh mục bên dưới dành cho người vận hành máy chủ và không qua bước duyệt.
+
 Nếu cơ sở dữ liệu chưa có danh mục kỹ năng, có thể cần nhập danh mục trước khi đồng bộ:
 
 ```bash
@@ -582,6 +584,8 @@ npm run build
 npm run db:test-setup
 npm run test:mysql
 ```
+
+`db:test-setup` chỉ tạo mới. Khi mã có thêm phiên bản cơ sở dữ liệu, hãy xóa cơ sở dữ liệu `learnloop_test` và tệp `.env.test` rồi chạy lại lệnh này.
 
 Muốn xem thử bản giao diện đã đóng gói trên máy cá nhân, chuyển vào thư mục `frontend/` và chạy:
 

@@ -1,308 +1,154 @@
-import ListControls from '../components/ui/list-controls.jsx';
-import { useListQuery } from '../components/ui/use-list-query.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { Lock, RefreshCw, ShieldAlert } from 'lucide-react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { educationApi } from '../api/education.js';
-import { MIN_DISTINCT_CONTRIBUTORS, PROPOSAL_STATE_LABELS, getEducationCapabilities, validateProposalCreate, validateYswdInput } from '../api/education-model.js';
+import { MIN_DISTINCT_CONTRIBUTORS, PROPOSAL_STATE_LABELS, getEducationCapabilities } from '../api/education-model.js';
 import { GLOSSARY_VI } from '../i18n/vi.js';
 import { getOrganizationRequestSignal } from '../api/context-scope.js';
+import ListControls from '../components/ui/list-controls.jsx';
+import { useListQuery } from '../components/ui/use-list-query.js';
 import PageHeader from '../components/ui/page-header.jsx';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
 import Alert from '../components/ui/alert.jsx';
-import Button from '../components/ui/button.jsx';
 import { t } from '../i18n/locale.js';
 import ProposalBoard from '../features/proposals/ProposalBoard.jsx';
-import YswdBoard from '../features/proposals/YswdBoard.jsx';
 import { formatWorkspaceName } from '../components/ui/display-hygiene.js';
 
-const EMPTY_PROPOSAL_FORM = Object.freeze({
-  title: '',
-  problemSummary: '',
-  evidenceSummary: '',
-  cohortId: '',
-  aggregateSnapshotId: '',
-  ownerUserId: '',
-  noteText: '',
-});
-
-const EMPTY_YSWD_FORM = Object.freeze({
-  summaryHeadline: '',
-  status: 'received',
-  actionOrReason: '',
-  cohortId: '',
-  improvementProposalId: '',
-});
+const cancelled = (error) => error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED';
 
 export default function ImprovementProposalsPage() {
   const { orgId } = useParams();
   const { orgContexts } = useAuth();
+  const [search] = useSearchParams();
+  const fromSnapshot = search.get('from');
 
-  const activeOrg = useMemo(
-    () => (orgContexts || []).find((ctx) => ctx.organizationPublicId === orgId) || null,
-    [orgContexts, orgId],
-  );
-  const capabilities = useMemo(
-    () => getEducationCapabilities(activeOrg?.roles || []),
-    [activeOrg],
-  );
+  const activeOrg = useMemo(() => (orgContexts || []).find((ctx) => ctx.organizationPublicId === orgId) || null, [orgContexts, orgId]);
+  const capabilities = useMemo(() => getEducationCapabilities(activeOrg?.roles || []), [activeOrg]);
+  const roles = capabilities.roles;
+  // Learners and mentors open this page for the proposals they were put in charge of.
+  const mayOpen = roles.some((role) => ['learner', 'mentor', 'instructor', 'org_admin'].includes(role));
+  const needsCohort = !roles.includes('org_admin');
 
-  const [proposalFilter, setProposalFilter] = useState('');
-  const [yswdFilter, setYswdFilter] = useState('');
+  const [filter, setFilter] = useState('');
   const [proposals, setProposals] = useState([]);
-  const [yswdItems, setYswdItems] = useState([]);
-  const proposalList = useListQuery('createdAt', 'desc');
-  const yswdList = useListQuery('publishedAt', 'desc');
-  const [proposalForm, setProposalForm] = useState(EMPTY_PROPOSAL_FORM);
-  const [yswdForm, setYswdForm] = useState(EMPTY_YSWD_FORM);
-  const [proposalErrors, setProposalErrors] = useState({});
-  const [yswdErrors, setYswdErrors] = useState({});
-  const [editingYswdId, setEditingYswdId] = useState(null);
-  const [createProposalOpen, setCreateProposalOpen] = useState(false);
-  const [createYswdOpen, setCreateYswdOpen] = useState(false);
+  const list = useListQuery('createdAt', 'desc');
+  const [cohorts, setCohorts] = useState([]);
+  const [snapshots, setSnapshots] = useState([]);
+  const [createOpen, setCreateOpen] = useState(Boolean(fromSnapshot));
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const encodedOrgId = encodeURIComponent(orgId || '');
-
-  const refreshAll = useCallback(async () => {
-    if (!orgId || (!capabilities.canViewProposals && !capabilities.canViewYswd)) return;
+  const load = useCallback(async () => {
+    if (!orgId || !mayOpen) return;
     setLoading(true);
-    setError(null);
     const signal = getOrganizationRequestSignal();
     try {
-      const [nextProposals, nextYswd] = await Promise.all([
-        capabilities.canViewProposals
-          ? educationApi.listProposals(orgId, { status: proposalFilter || undefined, ...proposalList.params }, { signal })
-          : Promise.resolve([]),
-        capabilities.canViewYswd
-          ? educationApi.listYswd(orgId, { status: yswdFilter || undefined, ...yswdList.params }, { signal })
-          : Promise.resolve([]),
-      ]);
-      setProposals(Array.isArray(nextProposals) ? nextProposals : []);
-      setYswdItems(Array.isArray(nextYswd) ? nextYswd : []);
+      const next = await educationApi.listProposals(orgId, { status: filter || undefined, ...list.params }, { signal });
+      setProposals(Array.isArray(next) ? next : []);
     } catch (requestError) {
-      if (requestError?.name !== 'CanceledError' && requestError?.code !== 'ERR_CANCELED') {
-        setError(requestError);
-      }
+      if (!cancelled(requestError)) setError(requestError);
     } finally {
       setLoading(false);
     }
-  }, [orgId, capabilities.canViewProposals, capabilities.canViewYswd, proposalFilter, yswdFilter, proposalList.params, yswdList.params]);
+  }, [orgId, mayOpen, filter, list.params]);
+
+  useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
-    void refreshAll();
-  }, [refreshAll]);
+    if (!orgId || !capabilities.canMutateProposals) return;
+    const signal = getOrganizationRequestSignal();
+    Promise.all([educationApi.listReportCohorts(orgId, { signal }), educationApi.listSnapshots(orgId, { signal })])
+      .then(([nextCohorts, nextSnapshots]) => { setCohorts(nextCohorts ?? []); setSnapshots(nextSnapshots ?? []); })
+      .catch((requestError) => { if (!cancelled(requestError)) setError(requestError); });
+  }, [orgId, capabilities.canMutateProposals]);
 
-  async function handleCreateProposal(event) {
-    event.preventDefault();
-    const check = validateProposalCreate(proposalForm);
-    if (!check.valid) {
-      setProposalErrors(check.errors);
-      return;
-    }
-    setProposalErrors({});
+  async function run(call, message) {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const payload = {
-        title: proposalForm.title.trim(),
-        problemSummary: proposalForm.problemSummary.trim(),
-        evidenceSummary: proposalForm.evidenceSummary.trim(),
-      };
-      if (proposalForm.cohortId.trim()) payload.cohortId = Number(proposalForm.cohortId.trim());
-      if (proposalForm.aggregateSnapshotId.trim()) {
-        payload.aggregateSnapshotId = Number(proposalForm.aggregateSnapshotId.trim());
-      }
-      if (proposalForm.ownerUserId.trim()) payload.ownerUserId = Number(proposalForm.ownerUserId.trim());
-      if (proposalForm.noteText.trim()) payload.noteText = proposalForm.noteText.trim();
-
-      const created = await educationApi.createProposal(orgId, payload, {
-        signal: getOrganizationRequestSignal(),
-      });
-      setProposalForm(EMPTY_PROPOSAL_FORM);
-      setNotice(t('Đã tạo đề xuất nháp #{id}.', { id: created.id }));
-      setCreateProposalOpen(false);
-      await refreshAll();
+      const result = await call();
+      setNotice(message(result));
+      await load();
+      return true;
     } catch (requestError) {
       setError(requestError);
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleTransitionProposal(proposalId, payload) {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const updated = await educationApi.transitionProposal(orgId, proposalId, payload, {
-        signal: getOrganizationRequestSignal(),
-      });
-      setNotice(t('Đề xuất #{id} đã chuyển sang trạng thái {value}.', { id: updated.id, value: PROPOSAL_STATE_LABELS[updated.status] || t('Không xác định') }));
-      await refreshAll();
-    } catch (requestError) {
-      setError(requestError);
-    } finally {
-      setBusy(false);
-    }
+  async function handleCreate(payload) {
+    const done = await run(() => educationApi.createProposal(orgId, payload), () => t('Đã tạo đề xuất nháp “{title}”.', { title: payload.title }));
+    if (done) setCreateOpen(false);
   }
 
-  async function handleReviewProposal(proposalId, payload) {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      await educationApi.reviewProposal(orgId, proposalId, payload);
-      setNotice(t('Đã ghi nhận quyết định.'));
-      await refreshAll();
-    } catch (requestError) {
-      setError(requestError);
-    } finally {
-      setBusy(false);
-    }
+  function handleAction(proposal, action, { text, ownerUserId }) {
+    const { title, id } = proposal;
+    if (action === 'progress') return run(() => educationApi.addProposalProgress(orgId, id, { noteText: text }), () => t('Đã ghi tiến độ cho “{title}”.', { title }));
+    if (action === 'change_owner') return run(() => educationApi.changeProposalOwner(orgId, id, { ownerUserId: Number(ownerUserId) }), () => t('Đã đổi người phụ trách của “{title}”.', { title }));
+    const payload = {
+      submit: { status: 'under_review' },
+      resubmit: { status: 'under_review' },
+      approve: { status: 'approved', ownerUserId: Number(ownerUserId) },
+      reject: { status: 'rejected', decisionReason: text },
+      defer: { status: 'deferred', decisionReason: text },
+      start: { status: 'in_progress' },
+      complete: { status: 'implemented', implementationNote: text },
+      review_outcome: { status: 'outcome_reviewed', outcomeSummary: text },
+    }[action];
+    return run(() => educationApi.transitionProposal(orgId, id, payload), () => t('Đề xuất “{title}” đã chuyển sang trạng thái {value}.', { title, value: PROPOSAL_STATE_LABELS[payload.status] }));
   }
 
-  async function handleCreateYswd(event) {
-    event.preventDefault();
-    const check = validateYswdInput(yswdForm);
-    if (!check.valid) {
-      setYswdErrors(check.errors);
-      return;
-    }
-    setYswdErrors({});
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const payload = {
-        summaryHeadline: yswdForm.summaryHeadline.trim(),
-        status: yswdForm.status,
-      };
-      if (yswdForm.actionOrReason.trim()) payload.actionOrReason = yswdForm.actionOrReason.trim();
-      if (yswdForm.cohortId.trim()) payload.cohortId = Number(yswdForm.cohortId.trim());
-      if (yswdForm.improvementProposalId.trim()) {
-        payload.improvementProposalId = Number(yswdForm.improvementProposalId.trim());
-      }
-
-      const created = await educationApi.createYswd(orgId, payload, {
-        signal: getOrganizationRequestSignal(),
-      });
-      setYswdForm(EMPTY_YSWD_FORM);
-      setNotice(t('Đã đăng mục {yswd} #{id}.', { yswd: GLOSSARY_VI.yswd, id: created.id }));
-      setCreateYswdOpen(false);
-      await refreshAll();
-    } catch (requestError) {
-      setError(requestError);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleUpdateYswd(itemId, payload) {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const updated = await educationApi.updateYswd(orgId, itemId, payload, {
-        signal: getOrganizationRequestSignal(),
-      });
-      setEditingYswdId(null);
-      setNotice(t('Đã cập nhật mục {yswd} #{id}.', { yswd: GLOSSARY_VI.yswd, id: updated.id }));
-      await refreshAll();
-    } catch (requestError) {
-      setError(requestError);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const handleReview = (proposalId, payload) => run(() => educationApi.reviewProposal(orgId, proposalId, payload), () => t('Đã ghi nhận quyết định.'));
+  const base = `/orgs/${encodeURIComponent(orgId || '')}/education`;
 
   return (
     <div className="space-y-6 ll-enter">
       <PageHeader
         eyebrow={t('Trí tuệ giáo dục')}
-        title={t('Đề xuất cải tiến & {yswd}', { yswd: GLOSSARY_VI.yswd })}
-        description={t('{value}Quy trình đề xuất 8 trạng thái dựa trên các bản tổng hợp đủ ngưỡng riêng tư (từ {MIN_DISTINCT_CONTRIBUTORS} người đóng góp khác nhau) và bảng cập nhật {yswd} phi định danh.', { value: activeOrg ? `${formatWorkspaceName(activeOrg.name)} — ` : '', MIN_DISTINCT_CONTRIBUTORS, yswd: GLOSSARY_VI.yswd })}
+        title={t('Đề xuất cải tiến')}
+        description={`${activeOrg ? `${formatWorkspaceName(activeOrg.name)} — ` : ''}${capabilities.canMutateProposals
+          ? t('Đi từ số liệu đến việc làm: gửi duyệt, giao người phụ trách, làm, đánh giá rồi công bố. Số liệu chỉ lưu được khi có từ {MIN_DISTINCT_CONTRIBUTORS} người góp dữ liệu.', { MIN_DISTINCT_CONTRIBUTORS })
+          : t('Những đề xuất bạn được giao phụ trách.')}`}
         titleId="edu-proposals-title"
         helpTo="/help"
         actions={(
           <div className="flex flex-wrap items-center gap-2">
-            {capabilities.canViewAnalytics && (
-              <Link className="ll-inline-action-link" to={`/orgs/${encodedOrgId}/education/analytics`}>
-                {t('Phân tích tổng hợp')}
-              </Link>
-            )}
-            <Button variant="quiet" onClick={refreshAll} disabled={loading || busy}>
-              <RefreshCw size={16} aria-hidden="true" />
-              {loading ? t('Đang làm mới…') : t('Làm mới')}
-            </Button>
+            {capabilities.canMutateProposals && <Link className="ll-inline-action-link" to={`${base}/analytics`}>{t('Phân tích giáo dục')}</Link>}
+            <Link className="ll-inline-action-link" to={`${base}/you-said-we-did`}>{GLOSSARY_VI.yswd}</Link>
           </div>
         )}
       />
 
       <div className="grid gap-3">
-          {capabilities.isEmployerReadOnly && (
-            <Alert variant="info" role="status" className="flex items-start gap-2">
-              <Lock size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <span>
-                <strong>{t('Quyền chỉ đọc (Nhà tuyển dụng):')}</strong>{' '}{t('Bạn xem được bảng {yswd} mà tổ chức đã công bố. Đề xuất cải tiến là tài liệu làm việc nội bộ.', { yswd: GLOSSARY_VI.yswd })}
-              </span>
-            </Alert>
-          )}
-          {capabilities.canViewProposals && (
-            <Alert variant="warning" role="status" className="flex items-start gap-2">
-              <ShieldAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <span>
-                <strong>{t('Bảo vệ bản tổng hợp bị ẩn:')}</strong>{' '}{t('Đề xuất chỉ có thể liên kết tới bản tổng hợp đạt ngưỡng tối thiểu {MIN_DISTINCT_CONTRIBUTORS} người đóng góp khác nhau.', { MIN_DISTINCT_CONTRIBUTORS })}
-              </span>
-            </Alert>
-          )}
-          {notice && <Alert variant="success" role="status">{notice}</Alert>}
-          <CanonicalErrorAlert error={error} onRetry={() => { void refreshAll(); }} />
-          {loading && <p role="status" data-loading className="center-state">{t('Đang tải…')}</p>}
+        {notice && <Alert variant="success" role="status">{notice}</Alert>}
+        <CanonicalErrorAlert error={error} onRetry={() => { setError(null); void load(); }} />
+        {loading && <p role="status" data-loading className="center-state">{t('Đang tải…')}</p>}
       </div>
 
-      {capabilities.canViewProposals && <ListControls list={proposalList} label={t('Tìm trong đề xuất')} sorts={[['createdAt', t('Thời điểm tạo')], ['updatedAt', t('Lần cập nhật')], ['title', t('Tiêu đề')], ['status', t('Trạng thái')]]} pagination={proposals.pagination} />}
-      {capabilities.canViewProposals && (
+      {mayOpen && <ListControls list={list} label={t('Tìm trong đề xuất')} sorts={[['createdAt', t('Thời điểm tạo')], ['updatedAt', t('Lần cập nhật')], ['title', t('Tiêu đề')], ['status', t('Trạng thái')]]} pagination={proposals.pagination} />}
+      {mayOpen && (
         <ProposalBoard
           organizationId={orgId}
           busy={busy}
           capabilities={capabilities}
-          createProposalOpen={createProposalOpen}
-          handleCreateProposal={handleCreateProposal}
-          handleTransitionProposal={handleTransitionProposal}
-          handleReviewProposal={handleReviewProposal}
-          proposalErrors={proposalErrors}
-          proposalFilter={proposalFilter}
-          proposalForm={proposalForm}
+          needsCohort={needsCohort}
+          cohorts={cohorts}
+          snapshots={snapshots}
+          initialSnapshot={snapshots.find((item) => item.id === fromSnapshot) ?? null}
+          createOpen={createOpen}
+          setCreateOpen={setCreateOpen}
+          onCreate={handleCreate}
+          onAction={handleAction}
+          onReview={handleReview}
           proposals={proposals}
-          setCreateProposalOpen={setCreateProposalOpen}
-          setProposalFilter={(value) => { setProposalFilter(value); proposalList.change({}); }}
-          setProposalForm={setProposalForm}
-        />
-      )}
-
-      {capabilities.canViewYswd && <ListControls list={yswdList} label={t('Tìm trong bảng phản hồi và hành động')} sorts={[['publishedAt', t('Thời điểm công bố')], ['updatedAt', t('Lần cập nhật')], ['title', t('Tiêu đề')]]} pagination={yswdItems.pagination} />}
-      {capabilities.canViewYswd && (
-        <YswdBoard
-          busy={busy}
-          capabilities={capabilities}
-          createYswdOpen={createYswdOpen}
-          editingYswdId={editingYswdId}
-          handleCreateYswd={handleCreateYswd}
-          handleUpdateYswd={handleUpdateYswd}
-          setCreateYswdOpen={setCreateYswdOpen}
-          setEditingYswdId={setEditingYswdId}
-          setYswdFilter={(value) => { setYswdFilter(value); yswdList.change({}); }}
-          setYswdForm={setYswdForm}
-          yswdErrors={yswdErrors}
-          yswdFilter={yswdFilter}
-          yswdForm={yswdForm}
-          yswdItems={yswdItems}
+          filter={filter}
+          setFilter={(value) => { setFilter(value); list.change({}); }}
+          boardPath={`${base}/you-said-we-did`}
         />
       )}
     </div>

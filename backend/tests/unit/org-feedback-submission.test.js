@@ -90,6 +90,7 @@ function createFeedbackHarness({ actorRoles = ['learner'], targetRoles = ['instr
     if (normalized.startsWith("SELECT role_code FROM membership_roles WHERE org_membership_id = ? AND status = 'active' ORDER BY role_code ASC FOR SHARE")) {
       return [[...state.roles.filter((row) => String(row.org_membership_id) === String(params[0]) && row.status === 'active')]];
     }
+    if (normalized.startsWith('SELECT CAST(c.id AS CHAR) AS cohortId')) return [state.cohorts ?? []];
     if (normalized.startsWith('INSERT INTO feedback_submissions')) {
       const row = { id: state.nextFeedbackId++, params };
       state.feedback.push(row);
@@ -160,7 +161,9 @@ test('[UNIT] Org feedback accepts only an explicit individual-recipient scope an
     targetRecipientPublicId: TARGET_ID,
     topic: 'Support request',
     body: payload.body,
+    cohortId: null,
   });
+  assert.equal(parseOrgFeedbackSubmission({ ...payload, cohortId: '12' }).cohortId, '12');
   assert.equal(parseOrgFeedbackSubmission({ ...payload, cohortId: null }).targetRecipientPublicId, TARGET_ID);
   for (const invalidPayload of [
     { ...payload, disclosureConfirmed: false },
@@ -193,12 +196,14 @@ test('[UNIT/MOCK] Org learner submission atomically persists zero-sender feedbac
   const insert = state.sql.find((entry) => entry.sql.startsWith('INSERT INTO feedback_submissions'));
   assert.match(insert.sql, /target_recipient_user_id/iu);
   assert.match(insert.sql, /organization_id, cohort_id, study_group_id/iu);
-  assert.match(insert.sql, /FROM cohort_memberships[\s\S]*cm\.status = 'active'[\s\S]*LIMIT 1\), NULL, \?/iu);
+  // The class is chosen before the insert: none here, and never picked by the insert itself.
+  assert.doesNotMatch(insert.sql, /cohort_memberships/iu);
+  assert.equal(insert.params[2], null);
   assert.equal(state.sql.some((entry) => /COUNT\s*\(/iu.test(entry.sql)), false, 'individual case delivery must not depend on aggregate cohort thresholds');
   assert.doesNotMatch(insert.sql, /sender_user_id/iu);
-  assert.equal(insert.params[5], 'anonymous_mode');
-  assert.equal(insert.params[7], payload.body);
-  assert.equal(insert.params[8], '2026-12');
+  assert.equal(insert.params[4], 'anonymous_mode');
+  assert.equal(insert.params[6], payload.body);
+  assert.equal(insert.params[7], '2026-12');
   assert.equal(state.linkages[0][1], 1);
   assert.equal(state.senderRefs[0][1].length, 32);
   // Neither the history row nor the audit row names the sender next to the case.

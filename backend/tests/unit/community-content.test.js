@@ -194,5 +194,5 @@ test('thread comments bind the post ids before the signed-in viewer, in statemen
     return [[], []];
   } });
   await service.listThreads({ authContext: AUTH, groupPublicId: GROUP.public_id });
-  assert.deepEqual(bound, [[101, 102, AUTH.userId]]);
+  assert.deepEqual(bound, [[101, 102, AUTH.userId, AUTH.userId]]);
 });

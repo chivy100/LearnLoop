@@ -9,6 +9,7 @@ import {
   recordEducationAudit,
 } from './education-authz.js';
 import { educationRepository } from './education.repository.js';
+import { createNotificationWriter } from '../notifications/notification.writer.js';
 
 const ORG_ADMIN_ONLY_ROLES = Object.freeze(['org_admin']);
 const ASCII_TOKEN_PATTERN = /^[\x21-\x7E]+$/;
@@ -475,10 +476,41 @@ export function createEducationHierarchyService({
   runInTransaction = null,
   auditWriter = null,
   repository = educationRepository,
+  notifier = createNotificationWriter(),
   AppError = EducationError,
 } = {}) {
   const withTx = createTransactionRunner({ dbGateway, runInTransaction });
   const withMutationTx = (fn) => withTx(fn, { retrySafe: false });
+
+  /** Something above cannot be archived while something below still uses it: it has to be archived or moved first. */
+  async function refuseWhileInUse(_tx, children) {
+    if (children.length === 0) return;
+    fail(
+      409,
+      'HIERARCHY_IN_USE',
+      'Archive or move what is below before archiving this',
+      children.slice(0, 20).map((child) => ({ field: 'children', issue: 'IN_USE', message: child.name })),
+      AppError,
+    );
+  }
+
+  /** Brings an archived unit, program or cohort back, provided what is above it is still active. */
+  async function restore({ authContext, organizationId, rawId, requestId, field, find, apply, parent, actionCode, targetType, toDto }) {
+    const id = normalizePositiveId(rawId, field, AppError);
+    return withMutationTx(async (tx) => {
+      const auth = await authorizeOrgMemberInTx({ tx, authContext, organizationId, allowedRoles: ORG_ADMIN_ONLY_ROLES, isMutation: true, repository, AppError });
+      const current = await repository[find](tx, { id, organizationId: auth.organizationId });
+      if (!current) fail(404, 'RESOURCE_NOT_FOUND', 'The item was not found', undefined, AppError);
+      if (current.status !== 'archived') fail(409, 'INVALID_STATE_TRANSITION', 'Only an archived item can be restored', undefined, AppError);
+      if (parent) await parent(tx, auth.organizationId, current);
+      const status = await apply(tx, { id, organizationId: auth.organizationId, current });
+      await assertFailClosedAudit({
+        auditWriter, tx, requestId, actorUserId: auth.actorUserId, organizationId: auth.organizationId,
+        actionCode, targetType, targetRef: id, metadata: { previousStatus: 'archived', newStatus: status }, AppError,
+      });
+      return toDto({ ...current, status });
+    });
+  }
 
   return Object.freeze({
     // --- Education Units ---
@@ -686,6 +718,8 @@ export function createEducationHierarchyService({
           fail(409, 'INVALID_STATE_TRANSITION', 'Education unit is already archived', undefined, AppError);
         }
 
+        await refuseWhileInUse(tx, await repository.listOpenProgramsOfUnit(tx, { organizationId: auth.organizationId, unitId: id }));
+
         await repository.archiveUnit(tx, { id, organizationId: auth.organizationId });
 
         await assertFailClosedAudit({
@@ -708,6 +742,38 @@ export function createEducationHierarchyService({
           name: current.name,
           status: 'archived',
         });
+      });
+    },
+
+    async restoreUnit({ authContext, organizationId, unitId, requestId = null }) {
+      return restore({
+        authContext, organizationId, rawId: unitId, requestId, field: 'unitId', find: 'findUnitForUpdate', toDto: toUnitDto,
+        actionCode: 'EDU_UNIT_RESTORED', targetType: 'education_unit',
+        apply: async (tx, scope) => { await repository.restoreUnit(tx, scope); return 'active'; },
+      });
+    },
+
+    async restoreProgram({ authContext, organizationId, programId, requestId = null }) {
+      return restore({
+        authContext, organizationId, rawId: programId, requestId, field: 'programId', find: 'findProgramForUpdate', toDto: toProgramDto,
+        actionCode: 'EDU_PROGRAM_RESTORED', targetType: 'program',
+        parent: (tx, orgId, row) => assertActiveUnitInOrg({ tx, organizationId: orgId, educationUnitId: row.education_unit_id ?? null, repository, AppError }),
+        apply: async (tx, scope) => { await repository.restoreProgram(tx, scope); return 'active'; },
+      });
+    },
+
+    async restoreCohort({ authContext, organizationId, cohortId, requestId = null }) {
+      return restore({
+        authContext, organizationId, rawId: cohortId, requestId, field: 'cohortId', find: 'findCohortForUpdate', toDto: toCohortDto,
+        actionCode: 'EDU_COHORT_RESTORED', targetType: 'cohort',
+        parent: (tx, orgId, row) => assertActiveProgramInOrg({ tx, organizationId: orgId, programId: row.program_id ?? null, repository, AppError }),
+        // A cohort whose dates are over comes back as finished.
+        apply: async (tx, { current, ...scope }) => {
+          const end = normalizeDbDateValue(current.end_date);
+          const status = end && end < new Date().toISOString().slice(0, 10) ? 'completed' : 'active';
+          await repository.restoreCohort(tx, { ...scope, status });
+          return status;
+        },
       });
     },
 
@@ -943,6 +1009,8 @@ export function createEducationHierarchyService({
         if (current.status === 'archived') {
           fail(409, 'INVALID_STATE_TRANSITION', 'Program is already archived', undefined, AppError);
         }
+
+        await refuseWhileInUse(tx, await repository.listOpenCohortsOfProgram(tx, { organizationId: auth.organizationId, programId: id }));
 
         await repository.archiveProgram(tx, { id, organizationId: auth.organizationId });
 
@@ -1421,6 +1489,14 @@ export function createEducationHierarchyService({
           AppError,
         });
 
+        await notifier.notify(tx, {
+          event: 'COHORT_JOINED',
+          to: eligible.userId,
+          actorUserId: auth.actorUserId,
+          organizationId: auth.organizationId,
+          params: { cohortName: cohort.name },
+        });
+
         return Object.freeze({
           id: membershipId,
           cohortId: normalizedCohortId,
@@ -1487,6 +1563,14 @@ export function createEducationHierarchyService({
             newStatus: 'revoked',
           },
           AppError,
+        });
+
+        await notifier.notify(tx, {
+          event: 'COHORT_REMOVED',
+          to: current.user_id,
+          actorUserId: auth.actorUserId,
+          organizationId: auth.organizationId,
+          params: { cohortName: cohort.name },
         });
 
         return Object.freeze({
@@ -1634,6 +1718,14 @@ export function createEducationHierarchyService({
           AppError,
         });
 
+        await notifier.notify(tx, {
+          event: 'COHORT_STAFF_ASSIGNED',
+          to: eligible.userId,
+          actorUserId: auth.actorUserId,
+          organizationId: auth.organizationId,
+          params: { cohortName: cohort.name },
+        });
+
         return Object.freeze({
           id: assignmentId,
           cohortId: normalizedCohortId,
@@ -1704,6 +1796,14 @@ export function createEducationHierarchyService({
             newStatus: 'revoked',
           },
           AppError,
+        });
+
+        await notifier.notify(tx, {
+          event: 'COHORT_STAFF_REMOVED',
+          to: current.user_id,
+          actorUserId: auth.actorUserId,
+          organizationId: auth.organizationId,
+          params: { cohortName: cohort.name },
         });
 
         return Object.freeze({

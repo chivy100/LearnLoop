@@ -41,7 +41,7 @@ export default function ResetPasswordPage() {
       return;
     }
     if (!tokenRef.current) {
-      setError(t('Liên kết đặt lại mật khẩu thiếu mã xác thực. Vui lòng yêu cầu liên kết mới.'));
+      setError(t('Liên kết đặt lại mật khẩu không đầy đủ. Vui lòng yêu cầu liên kết mới.'));
       return;
     }
     setFieldErrors({});

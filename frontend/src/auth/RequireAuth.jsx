@@ -2,6 +2,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthProvider.jsx';
 import Button from '../components/ui/button.jsx';
 import { Card } from '../components/ui/card.jsx';
+import { recoveryText } from '../components/SessionRecoveryNotice.jsx';
 import { t } from '../i18n/locale.js';
 
 export function LoadingState({ label = t('Đang kiểm tra phiên đăng nhập…') }) {
@@ -9,13 +10,14 @@ export function LoadingState({ label = t('Đang kiểm tra phiên đăng nhập�
 }
 
 export function SessionRecoveryState() {
-  const { message, retrySessionRecovery } = useAuth();
+  const { retrySessionRecovery, tooManyRequests } = useAuth();
+  const { title, body } = recoveryText(tooManyRequests);
   return (
     <main className="center-state" aria-labelledby="recovery-title">
       <Card className="state-card">
-        <h1 id="recovery-title">{t('Cần kiểm tra lại phiên đăng nhập')}</h1>
-        <p>{message || t('Chưa thể kiểm tra phiên đăng nhập.')}</p>
-        <Button type="button" onClick={retrySessionRecovery}>{t('Thử lại')}</Button>
+        <h1 id="recovery-title">{title}</h1>
+        <p>{body}</p>
+        <Button type="button" className="mt-4" onClick={retrySessionRecovery}>{t('Thử lại ngay')}</Button>
       </Card>
     </main>
   );

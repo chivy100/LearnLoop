@@ -48,7 +48,7 @@ test('[UNIT/MOCK] Handler queue DTO is allowlisted and only queries the requeste
   }] });
   const service = createSupportCaseService({ coordinator });
   const result = await service.list({ authContext: { userId: 9, tokenVersion: '1' }, organizationPublicId: ORG });
-  assert.deepEqual(result.data, [{ caseRef: REF, status: 'received', topic: 'Help', body: 'Please explain this topic.', displayPeriodBucket: '2026-12', withdrawn: false }]);
+  assert.deepEqual(result.data, [{ caseRef: REF, status: 'received', topic: 'Help', body: 'Please explain this topic.', displayPeriodBucket: '2026-12', withdrawn: false, reopened: false }]);
   const json = JSON.stringify(result.data);
   for (const forbidden of ['sender_id', 'senderEmail', 'sender@example.test', '2026-12-20 12:00:03.123']) assert.equal(json.includes(forbidden), false);
   assert.deepEqual(coordinator.statements.at(-1).params, [20, 0, 9, 9, 26]);
@@ -76,8 +76,8 @@ test('[UNIT/MOCK] Case transition writes status and history together and rejects
   const service = createSupportCaseService({ coordinator });
   await assert.rejects(service.transition({ authContext: { userId: 9, tokenVersion: '1' }, organizationPublicId: ORG, caseRef: REF, nextStatus: 'in_progress' }), (error) => error.statusCode === 409 && error.code === 'INVALID_STATE_TRANSITION');
   assert.equal(statements.length, 0);
-  const result = await service.transition({ authContext: { userId: 9, tokenVersion: '1' }, organizationPublicId: ORG, caseRef: REF, nextStatus: 'classified' });
-  assert.deepEqual(result.data, { caseRef: REF, status: 'classified' });
+  const result = await service.transition({ authContext: { userId: 9, tokenVersion: '1' }, organizationPublicId: ORG, caseRef: REF, nextStatus: 'assigned' });
+  assert.deepEqual(result.data, { caseRef: REF, status: 'assigned' });
   assert.equal(statements.length, 2);
   assert.match(statements[0].sql, /^UPDATE support_cases/u);
   assert.match(statements[1].sql, /^INSERT INTO case_status_history/u);

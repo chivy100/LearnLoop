@@ -38,14 +38,14 @@ function fixture({ membershipStatus = 'active', membershipRole = 'learner', orga
       if (sql.includes('FROM membership_roles')) return [[{ role_code: membershipRole }], []];
       if (sql.includes('INSERT INTO learning_pulses')) {
         if (failInsert) throw new Error('simulated insert failure');
-        row.confidence_score = params[4];
-        row.difficulty_level = params[5];
-        row.progress_note = params[6];
-        row.difficult_topic = params[7];
-        row.needs_help = params[8];
+        row.confidence_score = params[3];
+        row.difficulty_level = params[4];
+        row.progress_note = params[5];
+        row.difficult_topic = params[6];
+        row.needs_help = params[7];
         return [{ insertId: 91, affectedRows: 1 }, []];
       }
-      if (sql.includes('FROM learning_pulses WHERE id = ?')) return [[row], []];
+      if (sql.includes('WHERE p.id = ?')) return [[row], []];
       if (sql.includes('FROM learning_pulses')) return [[row], []];
       throw new Error(`Unexpected SQL in fake: ${sql}`);
     },
@@ -93,7 +93,7 @@ test('repository round-trip preserves each field and false remains distinct from
   assert.equal(result.data.difficultTopic, 'Fractions');
   assert.equal(result.data.needsHelp, false);
   const insert = calls.find(({ sql }) => sql.includes('INSERT INTO learning_pulses'));
-  assert.deepEqual(insert.params, [7, null, 7, null, 3, 4, 'Made steady progress.', 'Fractions', false]);
+  assert.deepEqual(insert.params, [7, null, null, 3, 4, 'Made steady progress.', 'Fractions', false]);
   assert.match(insert.sql, /difficulty_level, notes/);
   assert.equal(isCommitted(), true);
 });
@@ -102,12 +102,13 @@ test('personal pulses persist with organization_id NULL and list only that owner
   const { service, calls } = fixture();
   await service.create({ authContext: AUTH, input: { needsHelp: false } });
   const insert = calls.find(({ sql }) => sql.includes('INSERT INTO learning_pulses'));
-  assert.deepEqual(insert.params, [7, null, 7, null, null, null, null, null, false]);
+  assert.deepEqual(insert.params, [7, null, null, null, null, null, null, false]);
   const listed = await service.list({ authContext: AUTH });
   assert.equal(listed.statusCode, 200);
-  const list = calls.find(({ sql }) => /FROM learning_pulses\s+WHERE user_id/u.test(sql));
-  assert.deepEqual(list.params, [7, null]);
-  assert.match(list.sql, /organization_id <=> \?/);
+  const list = calls.find(({ sql }) => /FROM learning_pulses p[\s\S]*WHERE p\.user_id = \?/u.test(sql));
+  // Everything the author wrote, whether or not it counted towards a class.
+  assert.deepEqual(list.params, [7]);
+  assert.doesNotMatch(list.sql, /p\.organization_id (=|<=>) \?/u);
 });
 
 test('Org Pulse rechecks approved organization, active learner membership and role order', async () => {

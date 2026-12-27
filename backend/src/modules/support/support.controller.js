@@ -74,14 +74,34 @@ export function createSupportCasesController({ handlerService, senderService, no
       return send(res, req, await senderService.list({ authContext: req.auth, requestId: req.requestId, query: req.query }));
     },
 
+    async markSenderCasesSeen(req, res) {
+      return send(res, req, await senderService.markSeen({ authContext: req.auth, caseRefs: req.body.caseRefs }));
+    },
+
     async verifyOrCloseSenderCase(req, res) {
-      const { action, rating, reason } = req.body || {};
+      const { action, rating, reason, message } = req.body || {};
       return send(res, req, await senderService.verifyOrClose({
         authContext: req.auth,
         caseRef: req.params.caseRef,
         action,
         rating,
         reason,
+        message,
+        requestId: req.requestId,
+      }));
+    },
+
+    async listLearningCohorts(req, res) {
+      res.set('Cache-Control', 'no-store');
+      return send(res, req, await senderService.listCohorts({ authContext: req.auth }));
+    },
+
+    async requestCaseIdentity(req, res) {
+      return send(res, req, await handlerService.requestIdentity({
+        authContext: req.auth,
+        organizationPublicId: req.params.orgId,
+        caseRef: req.params.caseRef,
+        reason: req.body?.reason,
         requestId: req.requestId,
       }));
     },
@@ -140,6 +160,7 @@ export function createSupportCasesController({ handlerService, senderService, no
         caseRef: req.params.caseRef,
         nextStatus: req.body?.nextStatus,
         reason: req.body?.reason,
+        internalNote: req.body?.internalNote,
         requestId: req.requestId,
       }));
     },
@@ -150,6 +171,7 @@ export function createSupportCasesController({ handlerService, senderService, no
         organizationPublicId: req.params.orgId,
         caseRef: req.params.caseRef,
         body: req.body?.body,
+        internalNote: req.body?.internalNote,
         requestId: req.requestId,
       }));
     },
@@ -184,19 +206,20 @@ export function createExceptionalAccessController({ exceptionalAccessService, no
       });
     },
 
-    async narrowAudience(req, res) {
-      const result = await exceptionalAccessService.narrowAudience({
+    async listIdentityRequests(req, res) {
+      const result = await exceptionalAccessService.listRequests({ authContext: req.auth });
+      res.set('Cache-Control', 'no-store');
+      return sendSuccess(res, { data: result.data, requestId: req.requestId, now });
+    },
+
+    async declineIdentityRequest(req, res) {
+      const result = await exceptionalAccessService.declineRequest({
         authContext: req.auth,
-        caseRef: req.params?.caseRef,
+        identityRequestId: req.params?.requestId,
         body: req.body,
         requestId: req.requestId,
       });
-      return sendSuccess(res, {
-        statusCode: result.statusCode,
-        data: result.data,
-        requestId: req.requestId,
-        now,
-      });
+      return sendSuccess(res, { data: result.data, requestId: req.requestId, now });
     },
   });
 }

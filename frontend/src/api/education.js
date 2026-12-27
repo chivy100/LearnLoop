@@ -45,6 +45,21 @@ export const educationApi = Object.freeze({
       .post(organizationResourcePath(organizationPublicId, 'education/snapshots'), payload, { signal })
       .then(dataOf),
 
+  listSnapshots: (organizationPublicId, { signal } = {}) =>
+    apiClient.get(organizationResourcePath(organizationPublicId, 'education/snapshots'), { signal }).then(dataOf),
+
+  listReportCohorts: (organizationPublicId, { signal } = {}) =>
+    apiClient.get(organizationResourcePath(organizationPublicId, 'education/report-cohorts'), { signal }).then(dataOf),
+
+  addProposalProgress: (organizationPublicId, proposalId, payload) =>
+    apiClient.post(organizationResourcePath(organizationPublicId, `improvement-proposals/${encodeURIComponent(proposalId)}/progress`), payload).then(dataOf),
+
+  changeProposalOwner: (organizationPublicId, proposalId, payload) =>
+    apiClient.post(organizationResourcePath(organizationPublicId, `improvement-proposals/${encodeURIComponent(proposalId)}/owner`), payload).then(dataOf),
+
+  restoreStructure: (organizationPublicId, kind, id) =>
+    apiClient.post(organizationResourcePath(organizationPublicId, `education/${kind}/${encodeURIComponent(id)}/restore`), {}).then(dataOf),
+
   // Improvement Proposals
   listProposals: (organizationPublicId, params = {}, { signal } = {}) =>
     apiClient

@@ -20,9 +20,9 @@ export function caseStatusLabel(item) {
 
 /** One line of the case history: step, who took it, when, and why. */
 export function caseHistoryLine(entry) {
-  const step = entry.fromStatus && entry.fromStatus === entry.toStatus
-    ? t('Phân công lại')
-    : CASE_STATUS_LABELS[entry.toStatus] || entry.toStatus;
+  let step = CASE_STATUS_LABELS[entry.toStatus] || entry.toStatus;
+  if (entry.fromStatus && entry.fromStatus === entry.toStatus) step = entry.toStatus === 'responded' ? t('Bổ sung câu trả lời') : t('Phân công lại');
+  else if (entry.fromStatus === 'responded' && entry.toStatus === 'in_progress') step = t('Chưa giải quyết, trao đổi tiếp');
   const role = entry.actorRole === 'learner' ? t('Người gửi') : ORG_ROLE_LABELS_VI[entry.actorRole] ?? null;
   const actor = entry.actorName && role ? `${entry.actorName} (${role})` : role;
   const when = entry.changedAt

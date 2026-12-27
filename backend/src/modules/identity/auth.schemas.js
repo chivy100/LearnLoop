@@ -125,14 +125,16 @@ export function createPasswordResetConfirmBodySchema(accountContext = {}) {
 
 export const passwordResetConfirmBodySchema = createPasswordResetConfirmBodySchema();
 
-/**
- * Reusable internal DTO schema for password change flows if/when a dedicated endpoint is approved for V1/V2+.
- * Not currently bound to a standalone approved V1 HTTP endpoint.
- */
+/** Shape only, so that a wrong current password is reported before anything about the new one. */
+export const passwordChangeStructuralSchema = z.strictObject({
+  currentPassword: createLoginPasswordSchema('currentPassword'),
+  newPassword: z.string(),
+});
+
 export function createPasswordChangeBodySchema(accountContext = {}) {
   return z
     .strictObject({
-      currentPassword: loginPasswordSchema,
+      currentPassword: createLoginPasswordSchema('currentPassword'),
       newPassword: z.string(),
     })
     .superRefine((data, ctx) => {

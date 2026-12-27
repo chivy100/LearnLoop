@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
 import { feedbackApi } from '../api/feedback.js';
+import { learningPulseApi } from '../api/learning-pulses.js';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
 import Button, { buttonStyles } from '../components/ui/button.jsx';
 import { Card } from '../components/ui/card.jsx';
@@ -22,11 +23,30 @@ export default function FeedbackSubmitPage() {
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
   const lock = useRef(false);
-  const recipients = useRecipients(orgId);
+  const [cohorts, setCohorts] = useState([]);
+  const [cohortId, setCohortId] = useState(draft?.cohortId ?? '');
+  const recipients = useRecipients(orgId, { cohortId });
+
+  // One class needs no choice but is still named; with several the learner says which one.
+  useEffect(() => {
+    const controller = new AbortController();
+    learningPulseApi.cohorts({ signal: controller.signal })
+      .then((found) => {
+        const here = found.filter((cohort) => cohort.organizationPublicId === orgId);
+        setCohorts(here);
+        setCohortId((current) => (here.length === 1 ? here[0].cohortId : (here.some((cohort) => cohort.cohortId === current) ? current : '')));
+      })
+      .catch((requestError) => { if (!controller.signal.aborted) setError(requestError); });
+    return () => controller.abort();
+  }, [orgId]);
 
   async function submit(event) {
     event.preventDefault();
     if (lock.current) return;
+    if (cohorts.length > 1 && !cohortId) {
+      setError(t('Vui lòng chọn khóa học liên quan.'));
+      return;
+    }
     if (!form.targetRecipientId.trim() || !form.topic.trim() || !form.body.trim() || !form.disclosureConfirmed) {
       setError(t('Vui lòng điền đầy đủ các trường bắt buộc và xác nhận thông báo quyền riêng tư.'));
       return;
@@ -41,7 +61,7 @@ export default function FeedbackSubmitPage() {
         topic: form.topic.trim(),
         body: form.body,
         disclosureConfirmed: true,
-        cohortId: null,
+        cohortId: cohortId || null,
       }));
     } catch (requestError) {
       setError(requestError);
@@ -82,6 +102,19 @@ export default function FeedbackSubmitPage() {
           </div>
         ) : (
           <form className="grid gap-4" onSubmit={submit} aria-busy={busy}>
+            {draft?.fromCheckIn && (
+              <p className="notice" role="status">{t('Check-in đã được lưu. Chưa có gì được gửi: hãy chọn người nhận, sửa nội dung nếu muốn rồi bấm gửi.')}</p>
+            )}
+            {cohorts.length === 1 && <p className="text-sm text-ink">{t('Khóa học: {name}', { name: cohorts[0].cohortName })}</p>}
+            {cohorts.length > 1 && (
+              <label className="field" htmlFor="feedback-cohort">
+                <span>{t('Phản hồi này về khóa nào?')}</span>
+                <select id="feedback-cohort" name="cohortId" required value={cohortId} onChange={(event) => setCohortId(event.target.value)}>
+                  <option value="">{t('Chọn khóa học')}</option>
+                  {cohorts.map((cohort) => <option key={cohort.cohortId} value={cohort.cohortId}>{cohort.cohortName}</option>)}
+                </select>
+              </label>
+            )}
             <RecipientPicker
               id="feedback-recipient-id"
               recipients={recipients}

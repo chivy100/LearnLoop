@@ -48,9 +48,9 @@
     {
       "schemaVersion": 1,
       "id": "g6-domain",
-      "version": 10,
+      "version": 16,
       "sourceManifest": "manifest.g6-domain.json",
-      "sourceManifestSha256": "18f1b3e4774113cc9ca6a16f4a9b9a5c4f56fa685a741273afde85b7092d3dae",
+      "sourceManifestSha256": "004cb87426cdd79d662dff5791f63c4e849b20ded97d6a962a152b6ff5550fee",
       "status": "PO_APPROVED",
       "migrationIds": [
         "010_selected_v1_progress_and_proposals",
@@ -67,7 +67,13 @@
         "021_two_approvals_and_reviews",
         "022_analytics_query_ledger",
         "023_standard_record_columns",
-        "024_job_postings_url_unique"
+        "024_job_postings_url_unique",
+        "025_user_notifications",
+        "026_account_closure_requests",
+        "027_group_ownership_and_content_edits",
+        "028_taxonomy_change_proposals",
+        "029_support_followup_and_identity_requests",
+        "030_verified_level_and_archive"
       ],
       "migrationChecksums": {
         "010_selected_v1_progress_and_proposals": "283cff760e35c555b3eae457881d19388b0e78328748d73e48a177f7ca5236da",
@@ -84,9 +90,15 @@
         "021_two_approvals_and_reviews": "b74960cce99088a747d4326f878fd5486fcb5e290e7376c42b9931fb12c20f37",
         "022_analytics_query_ledger": "c7bd70a3200478cf4211e1ab243e3d38399ff7073b1eb9371872dee73b96c3a6",
         "023_standard_record_columns": "5e95d43b0914e5a2fdaab5f49c46f54042e0aa8d40af5a3269ed2330efeed525",
-        "024_job_postings_url_unique": "4ee33af8c1263f923958d43f8c6cdc98f5ca30a9439c4f53b5ecdcc467b06027"
+        "024_job_postings_url_unique": "4ee33af8c1263f923958d43f8c6cdc98f5ca30a9439c4f53b5ecdcc467b06027",
+        "025_user_notifications": "263e25072be138c99e22e9bb257e3664ee889616cea2f69e01dad51da242c363",
+        "026_account_closure_requests": "e2607c93a4b726a7b1f3c4b7fd08759fb1f9ff6777e7c4467066dc40bae3ed36",
+        "027_group_ownership_and_content_edits": "6d22ccd703681a8884a2fcb0adbedb391d41573fc9dee0515c0e5219549e9d3a",
+        "028_taxonomy_change_proposals": "a571c4a9cd11f4d7761f8d281e80659b22b7ca0fa361eec1bfa468e4fc52ed87",
+        "029_support_followup_and_identity_requests": "87f7716784144339be6c88af26b8fbbe82cf4c2052101beeb15c4901bbec1c0f",
+        "030_verified_level_and_archive": "5c8c9273be05cac1a53f47a5fde730b1f15f50548cf59332333d12c038f8f76c"
       },
-      "scopeRationale": "Everything added after the base tables: migrations 010 through 024.",
+      "scopeRationale": "Everything added after the base tables: migrations 010 through 029.",
       "scopeConstraint": "Forward-only. Back up a database that holds data before applying.",
       "requiredReferenceData": "None. Demo data is loaded separately.",
       "excluded": {
@@ -96,12 +108,12 @@
         "batch-007-scheduled-p3-snapshots": "Not part of this profile.",
         "batch-007-p5-ledger": "Not part of this profile."
       },
-      "profileSha256": "470ed8434561534c321c2007fbcf63ae2ba4c0fba8e38f6cea45f195dee1e230",
+      "profileSha256": "6e8f5ce5f74e65ff2bf4a69c3c8571658911fa20a6643dfd4e10ef2f96273cb9",
       "approval": {
         "authority": "PO",
-        "decisionRef": "Approved g6-domain@10 by the project owner (CSV URL uniqueness).",
-        "approvedAt": "2026-12-27T01:25:00+07:00",
-        "profileSha256": "470ed8434561534c321c2007fbcf63ae2ba4c0fba8e38f6cea45f195dee1e230"
+        "decisionRef": "Approved g6-domain@16 by the project owner (verified skill level and archived skills).",
+        "approvedAt": "2026-12-28T18:00:00+07:00",
+        "profileSha256": "6e8f5ce5f74e65ff2bf4a69c3c8571658911fa20a6643dfd4e10ef2f96273cb9"
       },
       "baseProfile": {
         "id": "g5-foundation",

@@ -84,6 +84,16 @@ export function isValidCalendarDateString(value) {
   );
 }
 
+/** True when a calendar date is already over everywhere the product is used. */
+export function isPastCalendarDate(value, now = new Date()) {
+  return value < now.toISOString().slice(0, 10);
+}
+
+/** True when a calendar date has not started anywhere yet (the furthest time zone is UTC+14). */
+export function isFutureCalendarDate(value, now = new Date()) {
+  return value > new Date(now.getTime() + 14 * 3_600_000).toISOString().slice(0, 10);
+}
+
 /**
  * Normalize a pure calendar DATE value ('YYYY-MM-DD'), rejecting ISO timestamps and rollover dates.
  */

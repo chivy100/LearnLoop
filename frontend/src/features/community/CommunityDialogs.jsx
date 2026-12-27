@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import CanonicalErrorAlert from '../../components/CanonicalErrorAlert.jsx';
 import Dialog from '../../components/ui/dialog.jsx';
 import { t } from '../../i18n/locale.js';
 import Button from '../../components/ui/button.jsx';
@@ -5,8 +7,8 @@ import { communityApi } from '../../api/community.js';
 import Input from '../../components/ui/input.jsx';
 import { useAuth } from '../../auth/AuthProvider.jsx';
 import { cleanSyntheticTitle, formatWorkspaceName } from '../../components/ui/display-hygiene.js';
-import { CHARTER } from './community-shared.js';
-import { REPORT_REASON_LABELS } from './community-shared.js';
+import { hasInternalOrgRole } from '../roles-policy.js';
+import { CHARTER, REPORT_REASON_LABELS, isSameNameRefusal, visibilityLabel } from './community-shared.js';
 
 export default function CommunityDialogs({
   busy,
@@ -14,7 +16,9 @@ export default function CommunityDialogs({
   composerOpen,
   confirmModeratorChange,
   createGroupOpen,
+  error,
   form,
+  group,
   groupId,
   reportDetails,
   reportReason,
@@ -33,7 +37,9 @@ export default function CommunityDialogs({
   submit,
 }) {
   const { orgContexts = [], activeOrganizationPublicId } = useAuth();
-  const organizations = orgContexts.filter((context) => String(context.organizationStatus || '').toLowerCase() === 'approved');
+  // An employer is an outside partner and cannot open an internal group, so that organization is not offered.
+  const organizations = orgContexts.filter((context) => String(context.organizationStatus || '').toLowerCase() === 'approved' && hasInternalOrgRole(context.roles));
+  const [sameName, setSameName] = useState(false);
   // The picked organization, else the current workspace, else the first one.
   const selectedOrganizationId = [form.organizationId, activeOrganizationPublicId, organizations[0]?.organizationPublicId]
     .find((id) => organizations.some((context) => context.organizationPublicId === id)) ?? '';
@@ -63,29 +69,37 @@ export default function CommunityDialogs({
         <form
           className="grid gap-4"
           onSubmit={(event) => submit(event, async () => {
-            await communityApi.createGroup({
-              name: form.name,
-              topic: form.topic,
-              description: form.description || null,
-              visibility: form.visibility,
-              ...(form.visibility === 'org_restricted' ? { organizationId: selectedOrganizationId } : {}),
-              charterAcknowledged: form.charterAcknowledged,
-            });
+            try {
+              await communityApi.createGroup({
+                name: form.name,
+                topic: form.topic,
+                description: form.description || null,
+                visibility: form.visibility,
+                ...(form.visibility === 'org_restricted' ? { organizationId: selectedOrganizationId } : {}),
+                ...(sameName ? { allowDuplicateName: true } : {}),
+                charterAcknowledged: form.charterAcknowledged,
+              });
+            } catch (createError) {
+              setSameName(isSameNameRefusal(createError));
+              throw createError;
+            }
+            setSameName(false);
             setCreateGroupOpen(false);
             setNotice(t('Đã tạo nhóm học tập mới.'));
             setForm((v) => ({ ...v, name: '', topic: '', description: '', organizationId: '', charterAcknowledged: false }));
           })}
         >
+          <CanonicalErrorAlert error={error} />
           <label className="field" htmlFor="community-group-name">
             <span>{t('Tên nhóm')}</span>
-            <Input id="community-group-name" name="groupName" required maxLength={160} value={form.name} onChange={set('name')} />
+            <Input id="community-group-name" name="groupName" required maxLength={160} value={form.name} onChange={(event) => { setSameName(false); set('name')(event); }} />
           </label>
           <label className="field" htmlFor="community-group-topic">
             <span>{t('Chủ đề')}</span>
             <Input id="community-group-topic" name="groupTopic" required maxLength={160} value={form.topic} onChange={set('topic')} />
           </label>
           <label className="field" htmlFor="community-group-description">
-            <span>{t('Mô tả')}</span>
+            <span>{t('Mô tả (tùy chọn)')}</span>
             <textarea id="community-group-description" name="groupDescription" maxLength={1000} value={form.description} onChange={set('description')} rows="3" />
           </label>
           <label className="field" htmlFor="community-group-visibility">
@@ -113,7 +127,7 @@ export default function CommunityDialogs({
           <div className="button-row justify-end">
             <Button type="button" variant="secondary" onClick={() => setCreateGroupOpen(false)}>{t('Hủy')}</Button>
             <Button type="submit" disabled={busy || !form.charterAcknowledged}>
-              {busy ? t('Đang tạo…') : t('Tạo nhóm học tập')}
+              {busy ? t('Đang tạo…') : sameName ? t('Vẫn tạo nhóm trùng tên') : t('Tạo nhóm học tập')}
             </Button>
           </div>
         </form>
@@ -123,7 +137,7 @@ export default function CommunityDialogs({
       <Dialog
         open={composerOpen}
         title={t('Chia sẻ kiến thức')}
-        description={t('Đăng bài thảo luận hoặc đặt câu hỏi chuyên môn trong nhóm.')}
+        description={group ? t('Đăng trong nhóm {name} ({visibility}).', { name: cleanSyntheticTitle(group.name), visibility: visibilityLabel(group) }) : undefined}
         onClose={() => setComposerOpen(false)}
       >
         <form
@@ -140,6 +154,7 @@ export default function CommunityDialogs({
             setNotice(t('Đã đăng bài thảo luận.'));
           })}
         >
+          <CanonicalErrorAlert error={error} />
           <label className="field" htmlFor="community-post-type">
             <span>{t('Loại bài viết')}</span>
             <select id="community-post-type" name="postType" value={form.postType} onChange={set('postType')}>
@@ -187,6 +202,7 @@ export default function CommunityDialogs({
             setNotice(t('Đã gửi báo cáo để điều phối viên xem xét.'));
           })}
         >
+          <CanonicalErrorAlert error={error} />
           <label className="field" htmlFor="community-report-reason">
             <span>{t('Nhóm lý do')}</span>
             <select id="community-report-reason" name="reportReason" required value={reportReason} onChange={(e) => setReportReason(e.target.value)}>
@@ -208,7 +224,7 @@ export default function CommunityDialogs({
       {/* Dialog: Moderator change confirmation */}
       <Dialog
         open={Boolean(roleDialog)}
-        title={roleDialog?.nextRole === 'group_moderator' ? t('Chỉ định Điều phối viên nhóm') : t('Thu hồi quyền Điều phối viên nhóm')}
+        title={roleDialog?.nextRole === 'group_moderator' ? t('Chỉ định điều phối viên') : t('Thu hồi quyền Điều phối viên nhóm')}
         description={roleDialog
           ? t('Xác nhận {value} quyền Điều phối viên nhóm đối với {value2}.', { value: roleDialog.nextRole === 'group_moderator' ? t('chỉ định') : t('thu hồi'), value2: cleanSyntheticTitle(roleDialog.member.displayName) })
           : ''}

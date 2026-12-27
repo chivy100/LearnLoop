@@ -1,7 +1,7 @@
 import { withPagination } from '../../shared/list-query.js';
 import { EducationError, fail } from './education-errors.js';
+import { createNotificationWriter } from '../notifications/notification.writer.js';
 import {
-  assertInstructorCohortAssignmentsInTx,
   authorizeOrgMemberInTx,
   createTransactionRunner,
   normalizeOptionalPositiveId,
@@ -40,8 +40,96 @@ export const PROPOSAL_TRANSITIONS = Object.freeze({
   outcome_reviewed: Object.freeze([]),
 });
 
-const READ_ALLOWED_ROLES = Object.freeze(['instructor', 'org_admin']);
+// The person a proposal is given to may be a learner or mentor; they see and act on that proposal only.
+const READ_ALLOWED_ROLES = Object.freeze(['learner', 'mentor', 'instructor', 'org_admin']);
 const MUTATE_ALLOWED_ROLES = Object.freeze(['instructor', 'org_admin']);
+const OWNER_STEPS = new Set(['in_progress', 'implemented']);
+const OWNER_CHANGE_STATES = new Set(['draft', 'under_review', 'approved', 'deferred', 'in_progress']);
+const PROGRESS_STATES = new Set(['in_progress']);
+
+const isStaff = (auth) => auth.isOrgAdmin || auth.isInstructor;
+const ownedBy = (row, auth) => row.owner_user_id != null && String(row.owner_user_id) === String(auth.actorUserId);
+
+/** The cohorts an instructor works with; null when the person is not limited to any (organization admin). */
+async function staffCohortScope(tx, auth, repository) {
+  if (auth.isOrgAdmin) return null;
+  if (!auth.isInstructor) return new Set();
+  const rows = await repository.findActiveInstructorCohortIdsForShare(tx, { organizationId: auth.organizationId, actorUserId: auth.actorUserId });
+  return new Set(rows.map((row) => String(row.cohort_id)));
+}
+
+const inScope = (scope, cohortId) => scope === null || (cohortId != null && scope.has(String(cohortId)));
+
+function assertStaffFor(scope, row, AppError) {
+  if (!inScope(scope, row.cohort_id)) {
+    fail(403, 'FORBIDDEN', 'Only an organization admin, or an instructor of this cohort, may do this', undefined, AppError);
+  }
+}
+
+/** What this person may do with this proposal now. The screen shows these and nothing else. */
+function actionsFor(row, auth, scope) {
+  const staff = inScope(scope, row.cohort_id);
+  const owner = ownedBy(row, auth);
+  const author = row.created_by_user_id != null && String(row.created_by_user_id) === String(auth.actorUserId);
+  const actions = [];
+  if (staff && row.status === 'draft') actions.push('submit');
+  if (staff && row.status === 'under_review') {
+    if (!author && !owner) actions.push('approve');
+    if (row.created_by_user_id == null) actions.push('review');
+    actions.push('reject', 'defer');
+  }
+  if (owner && row.status === 'approved') actions.push('start');
+  if (owner && row.status === 'in_progress') actions.push('progress', 'complete');
+  if (staff && (row.status === 'approved' || row.status === 'in_progress')) actions.push('defer');
+  if (staff && row.status === 'implemented' && !owner) actions.push('review_outcome');
+  if (staff && row.status === 'deferred') actions.push('resubmit');
+  if (auth.isOrgAdmin && OWNER_CHANGE_STATES.has(row.status)) actions.push('change_owner');
+  return actions;
+}
+
+function parseSnapshotPayload(value) {
+  if (value == null) return null;
+  return typeof value === 'string' ? JSON.parse(value) : value;
+}
+
+function toSnapshotDto(row) {
+  return Object.freeze({
+    id: String(row.id),
+    reportCode: row.report_catalogue_code,
+    periodBucket: row.period_bucket_key,
+    savedAt: row.computed_at ?? null,
+    contributors: Number(row.distinct_contributors_count),
+    metrics: parseSnapshotPayload(row.metrics_payload_json),
+  });
+}
+
+/** Adds to a proposal what its card shows: owner name, saved figures, history, and this person's actions. */
+async function describeProposals(tx, { rows, auth, scope, repository }) {
+  const ids = rows.map((row) => String(row.id));
+  const snapshotIds = rows.map((row) => row.aggregate_snapshot_id).filter((value) => value != null).map(String);
+  const ownerIds = rows.map((row) => row.owner_user_id).filter((value) => value != null).map(String);
+  const [snapshots, updates, names] = await Promise.all([
+    snapshotIds.length ? repository.findSnapshotsByIds(tx, { organizationId: auth.organizationId, ids: snapshotIds }) : [],
+    ids.length ? repository.listProposalUpdates(tx, { proposalIds: ids }) : [],
+    ownerIds.length ? repository.findUserNames(tx, { userIds: ownerIds }) : [],
+  ]);
+  const snapshotById = new Map(snapshots.map((row) => [String(row.id), toSnapshotDto(row)]));
+  const nameById = new Map(names.map((row) => [String(row.id), row.display_name]));
+  return rows.map((row) => Object.freeze({
+    ...toProposalDto(row),
+    ownerName: row.owner_user_id == null ? null : (nameById.get(String(row.owner_user_id)) ?? null),
+    isOwner: ownedBy(row, auth),
+    actions: Object.freeze(actionsFor(row, auth, scope)),
+    snapshot: snapshotById.get(String(row.aggregate_snapshot_id)) ?? null,
+    history: Object.freeze(updates.filter((update) => String(update.improvement_proposal_id) === String(row.id)).map((update) => Object.freeze({
+      previousStatus: update.previous_status ?? null,
+      status: update.new_status,
+      note: update.note_text,
+      authorName: update.display_name ?? null,
+      at: update.created_at ?? null,
+    }))),
+  }));
+}
 
 function assertValidStatus(status, ErrorClass) {
   if (typeof status !== 'string' || !PROPOSAL_STATE_SET.has(status)) {
@@ -61,6 +149,7 @@ function toProposalDto(row) {
     id: String(row.id),
     organizationId: String(row.organization_id),
     cohortId: row.cohort_id === null || row.cohort_id === undefined ? null : String(row.cohort_id),
+    cohortName: row.cohort_name ?? null,
     aggregateSnapshotId: row.aggregate_snapshot_id === null || row.aggregate_snapshot_id === undefined
       ? null
       : String(row.aggregate_snapshot_id),
@@ -221,11 +310,85 @@ export function createImprovementProposalsService({
   runInTransaction = null,
   auditWriter = null,
   repository = educationRepository,
+  notifier = createNotificationWriter(),
   AppError = EducationError,
 } = {}) {
   const withTx = createTransactionRunner({ dbGateway, runInTransaction });
 
+  async function tell(tx, auth, event, to, proposalId, params = {}) {
+    await notifier.notify(tx, { event, to, actorUserId: auth.actorUserId, organizationId: auth.organizationId, subjectRef: proposalId, params });
+  }
+
+  async function staffOf(tx, auth, cohortId) {
+    const rows = await repository.findProposalStaffUserIds(tx, { organizationId: auth.organizationId, cohortId });
+    return rows.map((row) => String(row.user_id));
+  }
+
+  async function notifyTransition(tx, auth, { proposal, status, ownerUserId, title }) {
+    const author = proposal.created_by_user_id == null ? null : String(proposal.created_by_user_id);
+    const owner = ownerUserId == null ? null : String(ownerUserId);
+    if (status === 'under_review') {
+      const approvers = (await staffOf(tx, auth, proposal.cohort_id)).filter((id) => id !== author && id !== owner);
+      await tell(tx, auth, 'PROPOSAL_WAITING', approvers, proposal.id, { title });
+      return;
+    }
+    if (status === 'approved' || status === 'rejected' || status === 'deferred') {
+      await tell(tx, auth, 'PROPOSAL_DECIDED', [author, status === 'approved' ? null : owner], proposal.id, { title, status });
+    } else if (status === 'implemented') {
+      await tell(tx, auth, 'PROPOSAL_DONE', (await staffOf(tx, auth, proposal.cohort_id)).filter((id) => id !== owner), proposal.id, { title });
+    } else {
+      await tell(tx, auth, 'PROPOSAL_UPDATED', [author, owner], proposal.id, { title });
+    }
+  }
+
+  async function audit(tx, auth, requestId, actionCode, proposalId, metadata) {
+    await recordEducationAudit({
+      auditWriter, tx, requestId, actorUserId: auth.actorUserId, organizationId: auth.organizationId,
+      actionCode, targetType: 'improvement_proposal', targetRef: proposalId, outcome: 'success', metadata,
+    });
+  }
+
   return Object.freeze({
+    /** The owner notes what has been done so far; the status stays. */
+    async addProgress({ authContext, organizationId, proposalId, payload = {}, requestId = null }) {
+      const id = normalizePositiveId(proposalId, 'proposalId', AppError);
+      assertNoBannedKeys(payload, { ErrorClass: AppError, context: 'improvement proposal progress payload' });
+      const noteText = normalizeTextField(payload.noteText, { fieldName: 'noteText', maxLength: 1500, required: true, ErrorClass: AppError });
+      return withTx(async (tx) => {
+        const auth = await authorizeOrgMemberInTx({ tx, authContext, organizationId, allowedRoles: READ_ALLOWED_ROLES, isMutation: true, repository, AppError });
+        const current = await repository.findProposalForUpdate(tx, { id, organizationId: auth.organizationId });
+        if (!current) fail(404, 'RESOURCE_NOT_FOUND', 'Improvement proposal not found', undefined, AppError);
+        if (!ownedBy(current, auth)) fail(403, 'PROPOSAL_OWNER_ONLY', 'Only the person in charge records progress', undefined, AppError);
+        if (!PROGRESS_STATES.has(current.status)) fail(409, 'INVALID_STATE_TRANSITION', 'Progress is recorded while the proposal is being carried out', undefined, AppError);
+        await repository.insertProposalUpdate(tx, { proposalId: id, authorUserId: auth.actorUserId, previousStatus: current.status, newStatus: current.status, noteText });
+        await audit(tx, auth, requestId, 'EDU_PROPOSAL_PROGRESS_RECORDED', id, { status: current.status });
+        await tell(tx, auth, 'PROPOSAL_UPDATED', [current.created_by_user_id], id, { title: current.title });
+        return Object.freeze({ id, status: current.status });
+      });
+    },
+
+    /** An organization admin puts someone else in charge. */
+    async changeOwner({ authContext, organizationId, proposalId, payload = {}, requestId = null }) {
+      const id = normalizePositiveId(proposalId, 'proposalId', AppError);
+      const ownerUserId = normalizePositiveId(payload.ownerUserId, 'ownerUserId', AppError);
+      return withTx(async (tx) => {
+        const auth = await authorizeOrgMemberInTx({ tx, authContext, organizationId, allowedRoles: ['org_admin'], isMutation: true, repository, AppError });
+        const current = await repository.findProposalForUpdate(tx, { id, organizationId: auth.organizationId });
+        if (!current) fail(404, 'RESOURCE_NOT_FOUND', 'Improvement proposal not found', undefined, AppError);
+        if (!OWNER_CHANGE_STATES.has(current.status)) fail(409, 'INVALID_STATE_TRANSITION', 'The person in charge can no longer be changed', undefined, AppError);
+        if (ownedBy(current, { actorUserId: ownerUserId })) fail(409, 'STATE_CONFLICT', 'This person is already in charge', undefined, AppError);
+        await assertActiveOrgOwnerInTx({ tx, organizationId: auth.organizationId, ownerUserId, repository, ErrorClass: AppError });
+        await repository.updateProposal(tx, {
+          id, organizationId: auth.organizationId, status: current.status,
+          aggregateSnapshotId: current.aggregate_snapshot_id, ownerUserId,
+          decisionReason: current.decision_reason, implementationNote: current.implementation_note, outcomeSummary: current.outcome_summary,
+        });
+        await audit(tx, auth, requestId, 'EDU_PROPOSAL_OWNER_CHANGED', id, { status: current.status });
+        await tell(tx, auth, 'PROPOSAL_ASSIGNED', [ownerUserId], id, { title: current.title });
+        return Object.freeze({ id, ownerUserId, status: current.status });
+      });
+    },
+
     async list({ authContext, organizationId, query = {} }) {
       const statusFilter = query.status ? assertValidStatus(query.status, AppError) : null;
       const cohortFilter = normalizeOptionalPositiveId(query.cohortId, 'cohortId', AppError);
@@ -241,13 +404,15 @@ export function createImprovementProposalsService({
           AppError,
         });
 
+        const scope = await staffCohortScope(tx, auth, repository);
         const { rows, pagination } = await repository.listProposals(tx, {
           organizationId: auth.organizationId,
           statusFilter,
           cohortFilter,
+          visibleTo: scope === null ? null : { userId: auth.actorUserId, cohortIds: [...scope] },
           query,
         });
-        return Object.freeze(withPagination(rows.map(toProposalDto), pagination));
+        return Object.freeze(withPagination(await describeProposals(tx, { rows, auth, scope, repository }), pagination));
       });
     },
 
@@ -265,10 +430,11 @@ export function createImprovementProposalsService({
         });
 
         const row = await repository.findProposalById(tx, { id, organizationId: auth.organizationId });
-        if (!row) {
+        const scope = await staffCohortScope(tx, auth, repository);
+        if (!row || !(inScope(scope, row.cohort_id) || ownedBy(row, auth))) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Improvement proposal not found', undefined, AppError);
         }
-        return toProposalDto(row);
+        return (await describeProposals(tx, { rows: [row], auth, scope, repository }))[0];
       });
     },
 
@@ -290,10 +456,9 @@ export function createImprovementProposalsService({
         required: true,
         ErrorClass: AppError,
       });
-      const evidenceSummary = normalizeTextField(payload.evidenceSummary, {
+      const writtenEvidence = normalizeTextField(payload.evidenceSummary, {
         fieldName: 'evidenceSummary',
         maxLength: 2000,
-        required: true,
         ErrorClass: AppError,
       });
       const cohortId = normalizeOptionalPositiveId(payload.cohortId, 'cohortId', AppError);
@@ -320,6 +485,15 @@ export function createImprovementProposalsService({
           repository,
           AppError,
         });
+
+        // The saved figures are the evidence; written evidence is needed only when there are none.
+        if (snapshotId === null && !writtenEvidence) {
+          fail(422, 'VALIDATION_ERROR', 'Attach saved figures or describe the evidence', [{ field: 'evidenceSummary', issue: 'REQUIRED' }], AppError);
+        }
+        const evidenceSummary = writtenEvidence ?? '';
+        if (!cohortId && !auth.isOrgAdmin) {
+          fail(403, 'FORBIDDEN', 'An instructor writes proposals for one of their cohorts', undefined, AppError);
+        }
 
         if (cohortId) {
           const cohortRow = await repository.findCohortIdForShare(tx, {
@@ -373,6 +547,7 @@ export function createImprovementProposalsService({
           newStatus: 'draft',
           noteText,
         });
+        if (ownerUserId !== null) await tell(tx, auth, 'PROPOSAL_ASSIGNED', [ownerUserId], proposalId, { title });
 
         await recordEducationAudit({
           auditWriter,
@@ -420,9 +595,7 @@ export function createImprovementProposalsService({
         const auth = await authorizeOrgMemberInTx({ tx, authContext, organizationId, allowedRoles: MUTATE_ALLOWED_ROLES, isMutation: true, repository, AppError });
         const current = await repository.findProposalForReviewUpdate(tx, { id, organizationId: auth.organizationId });
         if (!current) fail(404, 'RESOURCE_NOT_FOUND', 'Improvement proposal not found', undefined, AppError);
-        if (current.cohort_id != null && !auth.isOrgAdmin && auth.isInstructor) {
-          await assertInstructorCohortAssignmentsInTx({ tx, organizationId: auth.organizationId, actorUserId: auth.actorUserId, cohortIds: [String(current.cohort_id)], repository, AppError });
-        }
+        assertStaffFor(await staffCohortScope(tx, auth, repository), current, AppError);
         if (current.created_by_user_id != null) fail(409, 'STATE_CONFLICT', 'This proposal has a recorded author and follows the normal approval', undefined, AppError);
         if (current.status !== 'under_review') fail(409, 'INVALID_STATE_TRANSITION', 'Only a proposal under review is reviewed', undefined, AppError);
         const actor = String(auth.actorUserId);
@@ -468,29 +641,29 @@ export function createImprovementProposalsService({
           tx,
           authContext,
           organizationId,
-          allowedRoles: MUTATE_ALLOWED_ROLES,
+          allowedRoles: READ_ALLOWED_ROLES,
           isMutation: true,
           repository,
           AppError,
         });
 
         const current = await repository.findProposalForUpdate(tx, { id, organizationId: auth.organizationId });
-        if (!current) {
+        const scope = await staffCohortScope(tx, auth, repository);
+        if (!current || !(isStaff(auth) || ownedBy(current, auth))) {
           fail(404, 'RESOURCE_NOT_FOUND', 'Improvement proposal not found', undefined, AppError);
         }
 
         const cohortId = current.cohort_id === null || current.cohort_id === undefined
           ? null
           : String(current.cohort_id);
-        if (cohortId && !auth.isOrgAdmin && auth.isInstructor) {
-          await assertInstructorCohortAssignmentsInTx({
-            tx,
-            organizationId: auth.organizationId,
-            actorUserId: auth.actorUserId,
-            cohortIds: [cohortId],
-            repository,
-            AppError,
-          });
+        // Carrying out the work belongs to the person in charge; every other step belongs to staff.
+        if (OWNER_STEPS.has(nextStatus)) {
+          if (!ownedBy(current, auth)) fail(403, 'PROPOSAL_OWNER_ONLY', 'Only the person in charge records progress', undefined, AppError);
+        } else {
+          assertStaffFor(scope, current, AppError);
+        }
+        if (nextStatus === 'outcome_reviewed' && ownedBy(current, auth)) {
+          fail(403, 'RECUSAL_REQUIRED', 'Someone other than the person in charge reviews the outcome', undefined, AppError);
         }
 
         const allowedNext = PROPOSAL_TRANSITIONS[current.status] ?? [];
@@ -528,6 +701,12 @@ export function createImprovementProposalsService({
           payload,
           ErrorClass: AppError,
         });
+
+        const ownerChanged = lifecycle.ownerUserId !== (current.owner_user_id == null ? null : String(current.owner_user_id));
+        // The person approving names who carries it out; later only an organization admin changes that.
+        if (ownerChanged && current.owner_user_id != null && nextStatus !== 'approved' && !auth.isOrgAdmin) {
+          fail(403, 'FORBIDDEN', 'Only an organization admin changes the person in charge', undefined, AppError);
+        }
 
         if (lifecycle.ownerUserId !== null) {
           await assertActiveOrgOwnerInTx({
@@ -574,6 +753,8 @@ export function createImprovementProposalsService({
           newStatus: nextStatus,
           noteText,
         });
+        if (ownerChanged && lifecycle.ownerUserId !== null) await tell(tx, auth, 'PROPOSAL_ASSIGNED', [lifecycle.ownerUserId], id, { title: current.title });
+        await notifyTransition(tx, auth, { proposal: current, status: nextStatus, ownerUserId: lifecycle.ownerUserId, title: current.title });
 
         await recordEducationAudit({
           auditWriter,

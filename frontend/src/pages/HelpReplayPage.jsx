@@ -205,9 +205,9 @@ export default function HelpReplayPage() {
       <section className="grid gap-4 md:grid-cols-3" aria-label={t('Quy trình 3 bước')}>
         <Card className="p-5">
           <span className="status-pill status-validated tabular-nums">{t('Bước 1')}</span>
-          <h2 className="mt-3 text-base font-semibold text-ink">{t('Chọn đúng ngữ cảnh')}</h2>
+          <h2 className="mt-3 text-base font-semibold text-ink">{t('Chọn đúng không gian làm việc')}</h2>
           <p className="mt-1.5 text-sm text-text-secondary leading-relaxed">
-            {t('Dùng bộ chuyển ngữ cảnh trên thanh bên để phân biệt giữa không gian cá nhân và tổ chức học tập của bạn.')}
+            {t('Dùng ô chọn không gian làm việc trên thanh bên để phân biệt giữa không gian cá nhân và tổ chức học tập của bạn.')}
           </p>
         </Card>
         <Card className="p-5">

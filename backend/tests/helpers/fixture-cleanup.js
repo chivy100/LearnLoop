@@ -25,6 +25,7 @@ export const CHILD_TO_PARENT_CLEANUP_STEPS = Object.freeze([
   { table: 'learning_pulses', keyColumn: 'id' },
 
   // Wave Containers & Growth Children (005 -> 004)
+  { table: 'group_owner_offers', keyColumn: 'id' },
   { table: 'group_memberships', keyColumn: 'id' },
   { table: 'study_groups', keyColumn: 'id' },
   { table: 'instructor_assignments', keyColumn: 'id' },
@@ -32,6 +33,8 @@ export const CHILD_TO_PARENT_CLEANUP_STEPS = Object.freeze([
   { table: 'cohorts', keyColumn: 'id' },
   { table: 'programs', keyColumn: 'id' },
   { table: 'education_units', keyColumn: 'id' },
+  { table: 'user_notifications', keyColumn: 'id' },
+  { table: 'account_closure_requests', keyColumn: 'id' },
   { table: 'user_contextual_dismissals', keyColumn: 'id' },
   { table: 'user_onboarding_step_progress', keyColumn: 'id' },
   { table: 'user_onboarding_progress', keyColumn: 'id' },

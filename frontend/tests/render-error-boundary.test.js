@@ -63,3 +63,13 @@ test('error boundary logging omits the exception message and retains safe diagno
   assert.deepEqual(logged[1], { errorName: 'TypeError', componentStack: '\n in LoginPage' });
   assert.equal(JSON.stringify(logged).includes('sensitive response text'), false);
 });
+
+test('opening another page clears the failure of the previous one', () => {
+  const boundary = new RenderErrorBoundary({ resetKey: '/b' });
+  boundary.state = { hasError: true };
+  boundary.setState = (next) => { boundary.state = next; };
+  boundary.componentDidUpdate({ resetKey: '/b' });
+  assert.equal(boundary.state.hasError, true);
+  boundary.componentDidUpdate({ resetKey: '/a' });
+  assert.equal(boundary.state.hasError, false);
+});

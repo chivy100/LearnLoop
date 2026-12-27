@@ -6,6 +6,7 @@ import { CONSENT_PURPOSE_LABELS_VI } from '../../i18n/vi.js';
 import { BookOpen, Lock } from 'lucide-react';
 import { growthApi } from '../../api/growth.js';
 import Button from '../../components/ui/button.jsx';
+import RevealPanel from '../../components/ui/reveal-panel.jsx';
 import { SkeletonCardList } from '../../components/ui/skeleton.jsx';
 import EmptyState from '../../components/ui/empty-state.jsx';
 import RecipientPicker, { useRecipients } from '../../components/RecipientPicker.jsx';
@@ -80,7 +81,7 @@ export default function JournalSection({
         className="mt-4 grid gap-3 rounded-xl border border-hairline bg-subtle p-4"
         onSubmit={(e) => submit(e, () => growthApi.createJournal({ title: form.title, body: form.body }), () => clearFields('title', 'body'))}
       >
-        {field('title', t('Tiêu đề'), 'text', true)}
+        {field('title', t('Tiêu đề'), 'text', true, { maxLength: 180 })}
         {field('body', t('Nội dung'), 'textarea', true)}
         <div>
           <Button type="submit" disabled={busy}>{t('Lưu nhật ký riêng tư')}</Button>
@@ -123,14 +124,16 @@ export default function JournalSection({
                 </Button>
               </div>
               {editingJournalId === journal.id && (
-                <form
-                  className="mt-3 grid gap-3 rounded-lg bg-subtle p-3"
-                  onSubmit={(e) => submit(e, () => growthApi.patchJournal(journal.id, { title: form.editTitle, body: form.editBody }), () => setEditingJournalId(null))}
-                >
-                  {field('editTitle', t('Sửa tiêu đề'), 'text', true)}
-                  {field('editBody', t('Sửa nội dung'), 'textarea', true)}
-                  <div><Button type="submit" disabled={busy}>{t('Lưu thay đổi')}</Button></div>
-                </form>
+                <RevealPanel>
+                  <form
+                    className="mt-3 grid gap-3 rounded-lg bg-subtle p-3"
+                    onSubmit={(e) => submit(e, () => growthApi.patchJournal(journal.id, { title: form.editTitle, body: form.editBody }), () => setEditingJournalId(null))}
+                  >
+                    {field('editTitle', t('Sửa tiêu đề'), 'text', true, { maxLength: 180 })}
+                    {field('editBody', t('Sửa nội dung'), 'textarea', true)}
+                    <div><Button type="submit" disabled={busy}>{t('Lưu thay đổi')}</Button></div>
+                  </form>
+                </RevealPanel>
               )}
               {consents[journal.id] && (
                 <ul className="mt-3 grid gap-2 list-none p-0">

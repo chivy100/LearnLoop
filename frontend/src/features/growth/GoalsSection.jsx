@@ -3,9 +3,10 @@ import { formatDay, t } from '../../i18n/locale.js';
 import { growthApi } from '../../api/growth.js';
 import { Plus, Target } from 'lucide-react';
 import Button from '../../components/ui/button.jsx';
+import RevealPanel from '../../components/ui/reveal-panel.jsx';
 import { SkeletonCardList } from '../../components/ui/skeleton.jsx';
 import EmptyState from '../../components/ui/empty-state.jsx';
-import { GOAL_LEVEL_LABELS, GOAL_STATUS_LABELS, TRACK_LABELS } from './growth-shared.js';
+import { earliestPlanDate, localToday, GOAL_LEVEL_LABELS, GOAL_STATUS_LABELS, TRACK_LABELS } from './growth-shared.js';
 
 export default function GoalsSection({
   searching,
@@ -69,7 +70,7 @@ export default function GoalsSection({
               ))}
             </select>
           </label>
-          {field('targetDate', t('Ngày mục tiêu'), 'date')}
+          {field('targetDate', t('Ngày mục tiêu (tùy chọn)'), 'date', false, { min: localToday() })}
           <label className="field">
             <span>{t('Số giờ học mỗi tuần (1–168)')}</span>
             <input
@@ -89,6 +90,9 @@ export default function GoalsSection({
             <input name="personal_growth_f6" type="checkbox" className="size-4 accent-teal-700" checked={Boolean(form.isPrimary)} onChange={(e) => setForm({ ...form, isPrimary: e.target.checked })} />
             <span>{t('Đặt làm mục tiêu chính')}</span>
           </label>
+          {state.goals.some((goal) => goal.status === 'active' && goal.canonicalRoleId === form.canonicalRoleId) && (
+            <p role="status" className="md:col-span-2 text-sm text-warning">{t('Lưu ý: bạn đang có một mục tiêu khác cho cùng vai trò này.')}</p>
+          )}
           <div className="md:col-span-2">
             <Button type="submit" disabled={busy || canonicalRoles.length === 0}>{t('Thêm mục tiêu')}</Button>
           </div>
@@ -145,57 +149,59 @@ export default function GoalsSection({
                 </Button>
               </div>
               {editingGoalId === goal.id && (
-                <form
-                  className="mt-3 grid gap-3 rounded-lg bg-subtle p-3 md:grid-cols-2"
-                  onSubmit={(e) => submit(e, () => growthApi.patchGoal(goal.id, {
-                    currentLevel: form.editCurrentLevel || null,
-                    targetDate: form.editTargetDate || null,
-                    weeklyTimeBudget: form.editWeeklyTimeBudget === '' ? null : Number(form.editWeeklyTimeBudget),
-                    isPrimary: Boolean(form.editIsPrimary),
-                    status: form.editStatus,
-                  }), () => setEditingGoalId(null))}
-                >
-                  <label className="field">
-                    <span>{t('Mức độ hiện tại')}</span>
-                    <select name="personal_growth_f7" value={form.editCurrentLevel} onChange={(e) => setForm({ ...form, editCurrentLevel: e.target.value })}>
-                      <option value="">{t('Chưa xác định')}</option>
-                      {['explorer', 'beginner', 'intermediate', 'advanced'].map((value) => (
-                        <option key={value} value={value}>{GOAL_LEVEL_LABELS[value]}</option>
-                      ))}
-                    </select>
-                  </label>
-                  {field('editTargetDate', t('Ngày mục tiêu'), 'date')}
-                  <label className="field">
-                    <span>{t('Số giờ học mỗi tuần (1–168)')}</span>
-                    <input
-                      name="editWeeklyTimeBudget"
-                      type="number"
-                      min={1}
-                      max={168}
-                      step={1}
-                      inputMode="numeric"
-                      placeholder="1–168"
-                      value={form.editWeeklyTimeBudget ?? ''}
-                      onChange={(e) => setForm({ ...form, editWeeklyTimeBudget: e.target.value })}
-                    />
-                    <small className="muted-copy">{t('Nhập số giờ nguyên từ 1 đến 168 giờ/tuần.')}</small>
-                  </label>
-                  <label className="field">
-                    <span>{t('Trạng thái')}</span>
-                    <select name="personal_growth_f8" value={form.editStatus} onChange={(e) => setForm({ ...form, editStatus: e.target.value })}>
-                      {['active', 'completed', 'paused', 'archived'].map((value) => (
-                        <option key={value} value={value}>{GOAL_STATUS_LABELS[value]}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="md:col-span-2 inline-flex items-center gap-2 text-sm">
-                    <input name="personal_growth_f9" type="checkbox" className="size-4 accent-teal-700" checked={Boolean(form.editIsPrimary)} onChange={(e) => setForm({ ...form, editIsPrimary: e.target.checked })} />
-                    <span>{t('Mục tiêu chính')}</span>
-                  </label>
-                  <div className="md:col-span-2">
-                    <Button type="submit" disabled={busy}>{t('Lưu mục tiêu')}</Button>
-                  </div>
-                </form>
+                <RevealPanel>
+                  <form
+                    className="mt-3 grid gap-3 rounded-lg bg-subtle p-3 md:grid-cols-2"
+                    onSubmit={(e) => submit(e, () => growthApi.patchGoal(goal.id, {
+                      currentLevel: form.editCurrentLevel || null,
+                      targetDate: form.editTargetDate || null,
+                      weeklyTimeBudget: form.editWeeklyTimeBudget === '' ? null : Number(form.editWeeklyTimeBudget),
+                      isPrimary: Boolean(form.editIsPrimary),
+                      status: form.editStatus,
+                    }), () => setEditingGoalId(null))}
+                  >
+                    <label className="field">
+                      <span>{t('Mức độ hiện tại')}</span>
+                      <select name="personal_growth_f7" value={form.editCurrentLevel} onChange={(e) => setForm({ ...form, editCurrentLevel: e.target.value })}>
+                        <option value="">{t('Chưa xác định')}</option>
+                        {['explorer', 'beginner', 'intermediate', 'advanced'].map((value) => (
+                          <option key={value} value={value}>{GOAL_LEVEL_LABELS[value]}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {field('editTargetDate', t('Ngày mục tiêu (tùy chọn)'), 'date', false, { min: earliestPlanDate(goal.targetDate) })}
+                    <label className="field">
+                      <span>{t('Số giờ học mỗi tuần (1–168)')}</span>
+                      <input
+                        name="editWeeklyTimeBudget"
+                        type="number"
+                        min={1}
+                        max={168}
+                        step={1}
+                        inputMode="numeric"
+                        placeholder="1–168"
+                        value={form.editWeeklyTimeBudget ?? ''}
+                        onChange={(e) => setForm({ ...form, editWeeklyTimeBudget: e.target.value })}
+                      />
+                      <small className="muted-copy">{t('Nhập số giờ nguyên từ 1 đến 168 giờ/tuần.')}</small>
+                    </label>
+                    <label className="field">
+                      <span>{t('Trạng thái')}</span>
+                      <select name="personal_growth_f8" value={form.editStatus} onChange={(e) => setForm({ ...form, editStatus: e.target.value })}>
+                        {['active', 'completed', 'paused', 'archived'].map((value) => (
+                          <option key={value} value={value}>{GOAL_STATUS_LABELS[value]}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="md:col-span-2 inline-flex items-center gap-2 text-sm">
+                      <input name="personal_growth_f9" type="checkbox" className="size-4 accent-teal-700" checked={Boolean(form.editIsPrimary)} onChange={(e) => setForm({ ...form, editIsPrimary: e.target.checked })} />
+                      <span>{t('Mục tiêu chính')}</span>
+                    </label>
+                    <div className="md:col-span-2">
+                      <Button type="submit" disabled={busy}>{t('Lưu mục tiêu')}</Button>
+                    </div>
+                  </form>
+                </RevealPanel>
               )}
             </li>
           ))}

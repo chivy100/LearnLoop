@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { educationRepository } from '../../src/modules/education/education.repository.js';
 import {
   YSWD_STATES,
   createYswdService,
@@ -26,7 +27,7 @@ function createFakeYswdDb({ failAudit = false } = {}) {
     { id: 99, organization_id: 99 },
   ];
   const proposals = [
-    { id: 7, organization_id: 10, cohort_id: 50 },
+    { id: 7, organization_id: 10, cohort_id: 50, status: 'in_progress' },
     { id: 8, organization_id: 99, cohort_id: 99 },
     { id: 9, organization_id: 10, cohort_id: 51 },
     { id: 10, organization_id: 10, cohort_id: null },
@@ -50,6 +51,8 @@ function createFakeYswdDb({ failAudit = false } = {}) {
       const tx = {
         async execute(sql, params = []) {
           executedQueries.push({ sql, params });
+          if (/user_notifications/i.test(sql)) return [/^\s*SELECT/i.test(sql) ? [] : { affectedRows: 1 }];
+          if (/SELECT om\.user_id FROM org_memberships om/i.test(sql)) return [[{ user_id: 4 }]];
           if (/FROM organizations WHERE id = \?/i.test(sql)) {
             return [orgs.filter((o) => String(o.id) === String(params[0]))];
           }
@@ -129,7 +132,7 @@ function createFakeYswdDb({ failAudit = false } = {}) {
     },
   };
 
-  return { dbGateway, auditWriter, items, auditLogs, executedQueries };
+  return { dbGateway, auditWriter, items, auditLogs, executedQueries, proposals };
 }
 
 test('exact 4 YSWD states match migration 010 ENUM', () => {
@@ -170,6 +173,13 @@ test('YSWD create/update enforces mandatory actionOrReason for action_taken and 
     (err) => err.statusCode === 422 && err.code === 'VALIDATION_ERROR',
   );
 
+  // "Done" is published only once the linked proposal has been carried out.
+  await assert.rejects(
+    () => service.update({ authContext: admin, organizationId: 10, itemId: received.id, payload: { status: 'action_taken', actionOrReason: 'Too early.' } }),
+    (err) => err.statusCode === 409 && err.code === 'PROPOSAL_NOT_IMPLEMENTED',
+  );
+  db.proposals.find((p) => p.id === 7).status = 'implemented';
+
   const taken = await service.update({
     authContext: admin,
     organizationId: 10,
@@ -177,6 +187,11 @@ test('YSWD create/update enforces mandatory actionOrReason for action_taken and 
     payload: { status: 'action_taken', actionOrReason: 'Added annotated join diagrams to week 3 guide.' },
   });
   assert.equal(taken.status, 'action_taken');
+  // A published "done" does not go back.
+  await assert.rejects(
+    () => service.update({ authContext: admin, organizationId: 10, itemId: received.id, payload: { status: 'received' } }),
+    (err) => err.statusCode === 409 && err.code === 'INVALID_STATE_TRANSITION',
+  );
 
   const declined = await service.create({
     authContext: admin,
@@ -325,4 +340,13 @@ test('YSWD rejects cohortId vs proposal cohort_id mismatch (422) and update runs
   assert.equal(db.executedQueries.filter((q) => /FROM organizations WHERE/i.test(q.sql)).length, 1);
   assert.equal(db.executedQueries.filter((q) => /FROM users WHERE/i.test(q.sql)).length, 1);
   assert.equal(db.executedQueries.filter((q) => /FROM membership_roles WHERE/i.test(q.sql)).length, 1);
+});
+
+test('the boards return the cohort name so that no screen has to show an internal number', async () => {
+  const sent = [];
+  const tx = { async execute(sql) { sent.push(sql); return [[]]; } };
+  await educationRepository.listYswdItems(tx, { organizationId: 10 });
+  await educationRepository.listProposals(tx, { organizationId: 10 });
+  assert.equal(sent.length, 2);
+  for (const sql of sent) assert.match(sql, /SELECT c\.name FROM cohorts c[\s\S]*AS cohort_name/u);
 });

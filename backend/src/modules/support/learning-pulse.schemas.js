@@ -8,9 +8,10 @@ export const learningPulseRequest = z.strictObject({
   progressNote: text,
   difficultTopic: text,
   needsHelp: flag,
+  cohortId: text,
 });
 
-const ALLOWED_FIELDS = new Set(['confidenceLevel', 'difficultyLevel', 'progressNote', 'difficultTopic', 'needsHelp']);
+const ALLOWED_FIELDS = new Set(['confidenceLevel', 'difficultyLevel', 'progressNote', 'difficultTopic', 'needsHelp', 'cohortId']);
 const MAX_OPTIONAL_TEXT_BYTES = 65_535;
 
 function invalid(message, field = null) {
@@ -58,5 +59,10 @@ export function parseLearningPulse(input) {
     throw invalid('Learning Pulse needs at least one answer');
   }
 
-  return Object.freeze({ confidenceLevel, difficultyLevel, progressNote, difficultTopic, needsHelp });
+  const cohortId = input.cohortId ?? null;
+  if (cohortId !== null && (typeof cohortId !== 'string' || !/^[1-9]\d{0,19}$/u.test(cohortId))) {
+    throw invalid('Class is not valid', 'cohortId');
+  }
+
+  return Object.freeze({ confidenceLevel, difficultyLevel, progressNote, difficultTopic, needsHelp, cohortId });
 }

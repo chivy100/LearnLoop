@@ -9,7 +9,6 @@ export const LOCALE = 'vi';
 export const GLOSSARY_VI = Object.freeze({
   brand: 'LearnLoop',
   personalWorkspace: t('Không gian cá nhân'),
-  orgContext: t('Ngữ cảnh tổ chức'),
   market: t('Thị trường IT'),
   personalGrowth: t('Phát triển cá nhân'),
   learningSupport: t('Hỗ trợ học tập'),
@@ -46,18 +45,27 @@ export const PROPOSAL_STATUS_VI = Object.freeze({
 export const YSWD_STATUS_VI = Object.freeze({
   received: t('Đã tiếp nhận'),
   under_review: t('Đang xem xét'),
-  action_taken: t('Đã xử lý'),
-  not_implemented: t('Chưa triển khai'),
+  action_taken: t('Đã thực hiện'),
+  not_implemented: t('Chưa thực hiện'),
 });
 
 export const ERROR_MESSAGES_VI = Object.freeze({
-  AUDIENCE_NARROWING_REQUIRES_RECIPIENT: t('Muốn thu hẹp người nhận, bạn cần chọn một người cụ thể.'),
-  AUDIENCE_WIDENING_FORBIDDEN: t('Không thể mở rộng phạm vi người nhận của phản hồi đã gửi.'),
+  HIERARCHY_IN_USE: t('Còn mục đang dùng mục này. Hãy lưu trữ hoặc chuyển chúng sang nơi khác trước.'),
+  PROPOSAL_OWNER_ONLY: t('Chỉ người phụ trách đề xuất mới làm được bước này.'),
+  PROPOSAL_NOT_IMPLEMENTED: t('Đề xuất liên kết chưa làm xong nên chưa công bố là đã thực hiện được.'),
+  PROPOSAL_ALREADY_IMPLEMENTED: t('Đề xuất liên kết đã làm xong nên không thể ghi là chưa thực hiện.'),
   FEATURE_DISABLED: t('Tính năng này đang tắt trong phiên bản hiện tại.'),
   FIELD_TOO_LONG: t('Nội dung quá dài. Vui lòng rút ngắn.'),
-  GROUP_OWNER_SUCCESSOR_REQUIRED: t('Bạn đang là chủ một nhóm học tập còn thành viên. Hãy chuyển quyền chủ nhóm hoặc lưu trữ nhóm trước.'),
+  GROUP_OWNER_SUCCESSOR_REQUIRED: t('Có nhóm học tập cần chọn chủ mới trước. Hãy tải lại rồi chọn người tiếp quản từng nhóm.'),
+  GROUP_NAME_IN_USE: t('Tổ chức này đã có một nhóm đang hoạt động trùng tên. Hãy đổi tên cho dễ phân biệt, hoặc bấm lại để vẫn dùng tên này.'),
+  GROUP_OWNER_OFFER_PENDING: t('Đã có một lời mời làm chủ nhóm đang chờ. Hãy hủy lời mời đó trước.'),
+  GROUP_MEMBER_BLOCKED: t('Bạn không tham gia được nhóm này. Hãy liên hệ chủ nhóm nếu cần.'),
+  CONTENT_UNDER_REVIEW: t('Nội dung này đang có báo cáo chờ xử lý nên chưa sửa hay xóa được.'),
   INVALID_GROUP_OWNER_SUCCESSOR: t('Người nhận quyền chủ nhóm phải là thành viên đang hoạt động của nhóm.'),
   INVALID_CALENDAR_DATE: t('Ngày không hợp lệ.'),
+  DATE_IN_PAST: t('Ngày này đã qua. Hãy chọn hôm nay hoặc một ngày sau đó.'),
+  DATE_IN_FUTURE: t('Ngày hoàn thành không được ở tương lai.'),
+  INTERNAL_URL: t('Không dùng được liên kết tới máy nội bộ. Hãy dùng liên kết công khai.'),
   INVALID_TIMESTAMP: t('Thời gian không hợp lệ.'),
   INVALID_CAREER_LEVEL: t('Cấp độ nghề nghiệp không hợp lệ.'),
   INVALID_FEEDBACK_RECIPIENT: t('Người nhận phản hồi không hợp lệ. Vui lòng chọn lại.'),
@@ -98,8 +106,10 @@ export const ERROR_MESSAGES_VI = Object.freeze({
   QUORUM_UNAVAILABLE: t('Không đủ người duyệt độc lập để quyết định việc này.'),
   OPERATOR_APPROVAL_REQUIRED: t('Đề nghị này phải do người vận hành máy chủ duyệt.'),
   REPORT_ALREADY_CLAIMED: t('Người kiểm duyệt khác đã nhận báo cáo này. Muốn xử lý thì bấm "Nhận thay".'),
+  CLOSURE_ALREADY_REQUESTED: t('Đã có một đề nghị đóng tài khoản này đang chờ xác nhận.'),
+  REQUESTER_NOT_ADMIN: t('Người gửi đề nghị không còn là Quản trị viên nền tảng nên không duyệt được. Hãy từ chối rồi gửi đề nghị mới.'),
+  PASSWORD_UNCHANGED: t('Mật khẩu mới phải khác mật khẩu đang dùng.'),
   ALREADY_DECIDED: t('Bạn đã ghi quyết định cho mục này rồi.'),
-  SECURITY_INCIDENT_REQUIRED: t('Cần mã sự cố bảo mật để khóa tài khoản Quản trị viên nền tảng.'),
   PLATFORM_ROLE_MUST_BE_REVOKED: t('Hãy thu hồi hoặc từ nhiệm vai trò Quản trị viên nền tảng trước khi đóng tài khoản.'),
   TWO_REVIEWS_REQUIRED: t('Đề xuất này không rõ người viết nên cần hai người rà soát độc lập trước khi duyệt.'),
   QUERY_BUDGET_EXCEEDED: t('Bạn đã xem quá nhiều biến thể báo cáo trong thời gian gần đây. Hãy thử lại sau.'),
@@ -114,10 +124,10 @@ export const ERROR_MESSAGES_VI = Object.freeze({
   SELF_ASSIGNMENT_FORBIDDEN: t('Bạn không thể tự cấp vai trò này cho chính mình.'),
   DUPLICATE_ORG_ADMIN: t('Người dùng này đã là Quản trị viên tổ chức đang hoạt động.'),
   DUPLICATE_RESOURCE: t('Bản ghi này đã tồn tại.'),
-  ORG_SUSPENDED: t('Tổ chức này đang tạm ngừng hoạt động. Hãy chuyển về Không gian cá nhân để tiếp tục.'),
+  ORG_SUSPENDED: t('Tổ chức này đang tạm khóa. Hãy chuyển về Không gian cá nhân để tiếp tục.'),
   MEMBERSHIP_REVOKED: t('Quyền thành viên của bạn tại tổ chức này không còn hiệu lực.'),
-  ROLE_CONTEXT_STALE: t('Vai trò hoặc ngữ cảnh làm việc đã thay đổi. Vui lòng tải lại.'),
-  FORBIDDEN: t('Bạn không có quyền thực hiện thao tác này trong ngữ cảnh hiện tại.'),
+  ROLE_CONTEXT_STALE: t('Vai trò hoặc không gian làm việc của bạn vừa thay đổi. Vui lòng tải lại trang.'),
+  FORBIDDEN: t('Vai trò hiện tại của bạn không được làm việc này.'),
   UNAUTHORIZED: t('Vui lòng đăng nhập để tiếp tục.'),
   RESOURCE_NOT_FOUND: t('Nội dung không tồn tại hoặc hiện không khả dụng.'),
   PRIVATE_JOURNAL_FORBIDDEN: t('Bạn không có quyền xem nhật ký này hoặc quyền chia sẻ không còn hiệu lực.'),
@@ -138,7 +148,40 @@ export const ERROR_MESSAGES_VI = Object.freeze({
   PAYLOAD_TOO_LARGE: t('Kích thước yêu cầu vượt quá giới hạn cho phép.'),
   TAXONOMY_CONFLICT: t('Mục này đã tồn tại trong danh mục hoặc danh sách theo dõi.'),
   TAXONOMY_PROPOSAL_ALREADY_REVIEWED: t('Đề xuất này đã được duyệt trước đó.'),
+  TAXONOMY_PROPOSAL_PENDING: t('Đã có một đề xuất đang chờ cho đúng mục này. Hãy xem trong danh sách đang chờ.'),
+  TAXONOMY_TERM_EXISTS: t('Mục này đã có trong danh mục.'),
+  TAXONOMY_CODE_REQUIRED: t('Không tạo được mã từ tên này. Hãy nhập mã bằng chữ thường không dấu.'),
   SERVICE_UNAVAILABLE: t('Dịch vụ tạm thời không khả dụng. Vui lòng thử lại sau.'),
+  ACTIVE_SOURCE_MUST_BE_HIDDEN: t('Nguồn đang hoạt động. Hãy ẩn nguồn trước khi sửa thông tin.'),
+  APPROVAL_REF_ALREADY_USED: t('Mã phê duyệt này đã được sử dụng và không thể dùng lại.'),
+  APPROVAL_REF_CONTEXT_MISMATCH: t('Mã phê duyệt này không khớp với trường hợp hoặc người thực hiện.'),
+  APPROVAL_REF_INVALID_OR_EXPIRED: t('Mã phê duyệt này không hợp lệ hoặc đã hết hạn.'),
+  APPROVAL_STORE_NOT_CONFIGURED: t('Chưa truy xuất được danh tính vì hệ thống chưa bật nơi kiểm tra mã phê duyệt. Hãy báo người vận hành máy chủ.'),
+  CHARACTER_LIMIT_EXCEEDED: t('Nội dung quá ngắn hoặc quá dài. Vui lòng chỉnh lại độ dài.'),
+  COHORT_MERGE_FORBIDDEN: t('Không gộp được các nhóm này vì chúng không cùng mã nhóm so sánh.'),
+  COMMENT_DEPTH_EXCEEDED: t('Không trả lời sâu thêm được nữa. Hãy viết một bình luận mới.'),
+  CSRF_ORIGIN_MISSING: t('Trình duyệt không gửi đủ thông tin bảo vệ yêu cầu. Vui lòng tải lại trang rồi thử lại.'),
+  CSRF_ORIGIN_NULL: t('Trình duyệt không gửi đủ thông tin bảo vệ yêu cầu. Vui lòng tải lại trang rồi thử lại.'),
+  CUSTOM_DATE_RANGE_FORBIDDEN: t('Không chọn được khoảng ngày tự do. Hãy chọn một tháng, quý hoặc tuần.'),
+  DB_LOCK_TIMEOUT: t('Hệ thống đang bận. Vui lòng thử lại sau giây lát.'),
+  TRANSIENT_DB_DEADLOCK: t('Hệ thống đang bận. Vui lòng thử lại sau giây lát.'),
+  DUPLICATE_OPEN_REPORT: t('Bạn đã báo cáo nội dung này rồi. Báo cáo đang chờ xử lý.'),
+  INTERNAL_ERROR: t('Hệ thống gặp lỗi nên chưa làm được việc này. Vui lòng thử lại sau.'),
+  INVALID_CONTENT_TYPE: t('Yêu cầu gửi lên không đúng định dạng. Vui lòng tải lại trang rồi thử lại.'),
+  INVALID_JSON_SYNTAX: t('Yêu cầu gửi lên không đúng định dạng. Vui lòng tải lại trang rồi thử lại.'),
+  INVALID_REQUEST_URI: t('Địa chỉ yêu cầu không hợp lệ. Vui lòng tải lại trang.'),
+  INVALID_MARKET_SOURCE_TRANSITION: t('Nguồn dữ liệu không chuyển được sang trạng thái này. Hãy tải lại trang để xem trạng thái mới nhất.'),
+  INVALID_PERIOD_BUCKET: t('Kỳ báo cáo chưa đúng. Ví dụ đúng: 2026-05, 2026-Q2 hoặc 2026-W20.'),
+  INVALID_REACTION_TYPE: t('Cảm xúc này không được hỗ trợ.'),
+  INVALID_REPORT_CODE: t('Loại báo cáo này không được hỗ trợ.'),
+  LAST_GROUP_OWNER_PROTECTED: t('Bạn là chủ nhóm nên chưa rời được. Hãy mời một thành viên làm chủ nhóm và chờ người đó đồng ý, hoặc lưu trữ nhóm.'),
+  MARKET_SOURCE_TERMINAL: t('Nguồn dữ liệu đã lưu trữ hoặc bị từ chối nên không thay đổi được nữa.'),
+  PERIOD_BUCKET_NOT_FINALIZED: t('Kỳ này chưa kết thúc nên chưa có báo cáo. Hãy chọn một kỳ đã qua.'),
+  PRIVATE_DATA_FORBIDDEN: t('Yêu cầu có chứa thông tin riêng tư nên bị từ chối.'),
+  SOURCE_REJECTION_REQUIRES_LEGAL_FINDING: t('Chỉ từ chối được nguồn khi tiêu chí điều khoản và pháp lý được đánh dấu Không đạt.'),
+  SOURCE_VETTING_INCOMPLETE: t('Hãy chấm đủ 9 tiêu chí và mọi tiêu chí đều phải Đạt thì mới kích hoạt được nguồn.'),
+  ROUTE_NOT_FOUND: t('Nội dung không tồn tại hoặc hiện không khả dụng.'),
+  TOKEN_VERSION_STALE: t('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'),
   NETWORK_ERROR: t('Không thể kết nối đến LearnLoop. Vui lòng kiểm tra mạng và thử lại.'),
 });
 
@@ -150,6 +193,8 @@ const VALIDATION_MESSAGES_VI = Object.freeze({
   'Enter a valid email address.': t('Vui lòng nhập địa chỉ email hợp lệ.'),
   'Password is required.': t('Vui lòng nhập mật khẩu.'),
   'New password is required.': t('Vui lòng nhập mật khẩu mới.'),
+  'Enter your current password.': t('Vui lòng nhập mật khẩu hiện tại.'),
+  'The new password must be different from the current one.': t('Mật khẩu mới phải khác mật khẩu đang dùng.'),
   'Confirm your password.': t('Vui lòng xác nhận mật khẩu.'),
   'Confirm your new password.': t('Vui lòng xác nhận mật khẩu mới.'),
   'Password cannot contain control characters.': t('Mật khẩu không được chứa ký tự điều khiển.'),
@@ -164,20 +209,38 @@ const VALIDATION_MESSAGES_VI = Object.freeze({
 // Reasons the server gives for a refused change; anything else gets the general conflict sentence.
 const CONFLICT_MESSAGES_VI = Object.freeze({
   'This skill is already in your profile': t('Kỹ năng này đã có trong hồ sơ của bạn.'),
-  'Remove or withdraw evidence before deleting this skill': t('Hãy xóa hoặc rút các minh chứng trước khi xóa kỹ năng này.'),
-  'Skills with Skill Check attempt history cannot be deleted': t('Không xóa được kỹ năng đã có lịch sử tự đánh giá.'),
+  'This skill has evidence; archive it instead of deleting it': t('Kỹ năng này đã có minh chứng nên không xóa được. Hãy lưu trữ kỹ năng.'),
+  'This skill is in your archived skills; restore it instead': t('Kỹ năng này đang nằm trong mục đã lưu trữ. Hãy khôi phục nó.'),
+  'Restore this archived skill before changing it': t('Hãy khôi phục kỹ năng đã lưu trữ trước khi thay đổi.'),
+  'The learner changed the skill level; reload before deciding': t('Người học vừa đổi mức kỹ năng. Hãy tải lại rồi duyệt.'),
+  'This skill has self-assessment history; archive it instead of deleting it': t('Kỹ năng này đã có lịch sử tự đánh giá nên không xóa được. Hãy lưu trữ kỹ năng.'),
   'This skill is referenced by existing records and cannot be deleted': t('Kỹ năng này đang được dữ liệu khác sử dụng nên không xóa được.'),
-  'Reviewed evidence cannot be deleted; review history must be preserved': t('Không xóa được minh chứng đã được đánh giá vì phải giữ lịch sử đánh giá.'),
+  'Reviewed evidence cannot be deleted; archive it to keep its review history': t('Minh chứng đã được đánh giá nên không xóa được. Hãy lưu trữ để vẫn giữ lịch sử đánh giá.'),
   'Only unreviewed or needs-revision evidence can be edited': t('Chỉ sửa được minh chứng chưa đánh giá hoặc đang được yêu cầu chỉnh sửa.'),
   'This evidence is already shared with the organization': t('Minh chứng này đã được chia sẻ với tổ chức.'),
   'This evidence cannot be resubmitted for review': t('Không gửi lại được minh chứng này để đánh giá.'),
-  'Delete or detach roadmaps referencing this career goal before deleting it': t('Hãy xóa hoặc gỡ lộ trình đang dùng mục tiêu này trước khi xóa.'),
+  'A roadmap uses this goal; detach or delete the roadmap, or set the goal to archived': t('Có lộ trình đang dùng mục tiêu này. Hãy gỡ hoặc xóa lộ trình, hoặc chuyển mục tiêu sang Lưu trữ.'),
   'This career goal is referenced by existing roadmaps and cannot be deleted': t('Mục tiêu đang được lộ trình sử dụng nên không xóa được.'),
   'An active consent already exists for this journal and recipient': t('Nhật ký này đã được chia sẻ cho người nhận đó.'),
+  'Evidence is not awaiting review': t('Minh chứng này không còn chờ duyệt. Hãy tải lại danh sách.'),
+  'This roadmap has reached its item limit': t('Lộ trình đã đủ số mục tối đa. Hãy xóa bớt trước khi thêm.'),
   'The roadmap changed; reload items before reordering': t('Lộ trình đã thay đổi. Hãy tải lại rồi sắp xếp.'),
 });
 
 const DEFAULT_FALLBACK_VI = t('Đã xảy ra lỗi. Vui lòng thử lại.');
+
+/** Some refusals are about something the person can go and fix, so the server names it. */
+function namedReason(code, details) {
+  const named = (Array.isArray(details) ? details : []).filter((item) => item.message && ['organization', 'communityOwnerSuccessors'].includes(item.field));
+  if (named.length === 0) return null;
+  const names = [...new Set(named.map((item) => item.message))].join(', ');
+  if (code === 'LAST_ADMIN_PROTECTED') return t('Bạn là Quản trị tổ chức duy nhất của: {names}. Hãy nhờ Quản trị viên nền tảng phân công thêm một người trước khi đóng tài khoản.', { names });
+  if (code === 'LAST_ORG_ADMIN_PROTECTED') return t('Đây là Quản trị tổ chức duy nhất của: {names}. Hãy phân công thêm một người ở trang Tổ chức trước.', { names });
+  if (code !== 'GROUP_OWNER_SUCCESSOR_REQUIRED') return null;
+  return named[0].issue === 'TRANSFER_GROUP_FIRST'
+    ? t('Bạn đang là chủ duy nhất của nhóm: {names}. Hãy mời người khác làm chủ nhóm và chờ họ đồng ý trước khi đóng tài khoản.', { names })
+    : t('Hãy chọn chủ mới cho nhóm: {names}.', { names });
+}
 
 /**
  * Localize an API error object, code, or explicit message into natural Vietnamese.
@@ -196,6 +259,8 @@ export function localizeCanonicalError(error, explicitMessage) {
     const reason = error.response.data.error.message;
     return Object.hasOwn(CONFLICT_MESSAGES_VI, reason) ? CONFLICT_MESSAGES_VI[reason] : t('Thao tác xung đột với dữ liệu hiện có. Vui lòng tải lại trang và kiểm tra.');
   }
+  const named = namedReason(code, error?.response?.data?.error?.details);
+  if (named) return named;
   if (code && Object.hasOwn(ERROR_MESSAGES_VI, code)) {
     return ERROR_MESSAGES_VI[code];
   }

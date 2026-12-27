@@ -277,6 +277,13 @@ export async function runDemoSeed({
         [u.email, u.email, u.publicId, formerEmail],
       );
 
+      // A closed account loses its address, so the lookup below would try to insert the same public id again.
+      const [closed] = await tx.execute("SELECT id FROM users WHERE public_id = ? AND status = 'closed' LIMIT 1", [u.publicId]);
+      if (closed?.[0]) {
+        const err = new Error(`demo seed stopped, nothing was written: the demo account ${u.email} has been closed. Reset the demo database, then run the seed again.`);
+        err.code = 'DEMO_ACCOUNT_CLOSED';
+        throw err;
+      }
       const userId = await ensureRow(tx, {
         table: 'users',
         summary,
@@ -745,7 +752,7 @@ export async function runDemoSeed({
       selectParams: [activeOrgId, visibleCohortId, prevMonthBucket],
       insertSql: `INSERT INTO aggregate_snapshots (organization_id, program_id, cohort_id, report_catalogue_code, period_bucket_key, distinct_contributors_count, suppression_state, metrics_payload_json, computed_at, created_at, updated_at)
                   VALUES (?, ?, ?, 'COHORT_PULSE_CONFIDENCE', ?, 10, 'visible', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-      insertParams: [activeOrgId, programIds.get('DEMO-PROG-SE'), visibleCohortId, prevMonthBucket, JSON.stringify({ avgConfidence: 4.0, distinctContributors: 10 })],
+      insertParams: [activeOrgId, programIds.get('DEMO-PROG-SE'), visibleCohortId, prevMonthBucket, JSON.stringify({ meanConfidence: 4.0, responseCount: 10, calcMethod: 'per_person' })],
     });
     await ensureRow(tx, {
       table: 'aggregate_snapshots',
@@ -778,9 +785,9 @@ export async function runDemoSeed({
       table: 'you_said_we_did_items',
       summary,
       selectSql: 'SELECT id FROM you_said_we_did_items WHERE organization_id = ? AND summary_headline = ? LIMIT 1',
-      selectParams: [activeOrgId, 'DEMO: Đã thêm giờ hỏi đáp ngoài buổi học'],
+      selectParams: [activeOrgId, 'DEMO: Thêm giờ hỏi đáp ngoài buổi học'],
       insertSql: `INSERT INTO you_said_we_did_items (organization_id, cohort_id, improvement_proposal_id, summary_headline, status, action_or_reason, published_by_user_id, published_at, created_at, updated_at)
-                  VALUES (?, ?, ?, 'DEMO: Đã thêm giờ hỏi đáp ngoài buổi học', 'action_taken', 'Đã xếp lịch giờ hỏi đáp 45 phút mỗi tuần (dữ liệu minh họa).', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+                  VALUES (?, ?, ?, 'DEMO: Thêm giờ hỏi đáp ngoài buổi học', 'under_review', 'Đang chờ duyệt đề xuất buổi lab có hướng dẫn (dữ liệu minh họa).', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
       insertParams: [activeOrgId, visibleCohortId, proposalId, orgAdminId],
     });
 

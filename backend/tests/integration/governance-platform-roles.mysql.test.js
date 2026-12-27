@@ -60,6 +60,9 @@ test('[GATED MYSQL INTEGRATION] platform roles need independent approvals', {
   const refuses = (promise, code) => assert.rejects(promise, (error) => { assert.equal(error.code, code, `${error.code}: ${error.message}`); return true; });
   const lock = async (actor, target, status, extra = {}) => lifecycle.changeStatus({ authContext: await auth(actor), targetUserPublicId: target.publicId, status, reason: 'governance test', stepUpPassword: 'ok', ...extra });
 
+  const askClose = async (actor, target) => (await lifecycle.requestClosure({ authContext: await auth(actor), targetUserPublicId: target.publicId, reason: 'governance test', stepUpPassword: 'ok' })).data.requestId;
+  const decideClose = async (actor, id, decision = 'approve') => (await lifecycle.decideClosure({ authContext: await auth(actor), requestPublicId: id, decision, stepUpPassword: 'ok' })).data;
+
   // Start every scenario from a system whose only platform roles are the ones it seats.
   const reset = async () => {
     await q("UPDATE platform_role_grants SET status = 'revoked' WHERE status = 'active'");
@@ -169,29 +172,26 @@ test('[GATED MYSQL INTEGRATION] platform roles need independent approvals', {
       await refuses(operator(randomUUID()), 'STATE_CONFLICT');
     });
 
-    await t.test('9 and 15: locking the other admin needs an incident and opens no shortcut', async () => {
+    await t.test('9 and 15: locking the other admin opens a numbered incident and no shortcut', async () => {
       const [a, b] = await system(2);
-      await refuses(lock(a, b, 'suspended'), 'SECURITY_INCIDENT_REQUIRED');
-      assert.equal((await lock(a, b, 'suspended', { incidentRef: 'INC-1' })).statusCode, 200);
+      const { data } = await lock(a, b, 'suspended', { externalRef: 'HD-1' });
+      assert.match(data.incidentCode, /^SC-\d{8}-/u);
       const friend = await user('friend');
       await refuses(ask(a, friend, { role: 'PLATFORM_MODERATOR' }), 'QUORUM_UNAVAILABLE');
       await refuses(moderators.grantModerator({ authContext: await auth(a), targetUserPublicId: friend.publicId, roleCode: 'PLATFORM_MODERATOR', reason: 'x', stepUpPassword: 'ok' }), 'APPROVAL_REQUIRED');
       const second = await ask(a, friend);
       await refuses(decide(a, second), 'RECUSAL_REQUIRED');
       assert.deepEqual(await roles(friend), []);
-      const [incident] = await q('SELECT public_id, reviewed_at FROM account_security_incidents WHERE user_id = ?', [b.id]);
-      assert.equal(incident.reviewed_at, null);
+      const [incident] = await q('SELECT public_id, incident_ref, external_ref, reviewed_at FROM account_security_incidents WHERE user_id = ?', [b.id]);
+      assert.deepEqual([incident.incident_ref, incident.external_ref, incident.reviewed_at], [data.incidentCode, 'HD-1', null]);
       await refuses(governance.reviewIncident({ authContext: await auth(a), incidentPublicId: incident.public_id, note: 'self review', stepUpPassword: 'ok' }), 'RECUSAL_REQUIRED');
     });
 
-    await t.test('10 and 11: one admin cannot revoke or suspend the other alone', async () => {
-      for (const action of ['revoke', 'suspend']) {
-        const [a, b] = await system(2);
-        await refuses(ask(a, b, { action }), 'QUORUM_UNAVAILABLE');
-        assert.deepEqual(await roles(b), ['platform_admin']);
-      }
+    await t.test('10 and 11: one admin cannot revoke the other alone', async () => {
       const [a, b] = await system(2);
-      await refuses(lock(a, b, 'disabled_pseudonymized'), 'PLATFORM_ROLE_MUST_BE_REVOKED');
+      await refuses(ask(a, b, { action: 'revoke' }), 'QUORUM_UNAVAILABLE');
+      assert.deepEqual(await roles(b), ['platform_admin']);
+      await refuses(askClose(a, b), 'PLATFORM_ROLE_MUST_BE_REVOKED');
       await refuses(lifecycle.selfDelete({ authContext: await auth(b), confirmation: true, currentPassword: 'ok' }), 'PLATFORM_ROLE_MUST_BE_REVOKED');
     });
 
@@ -218,10 +218,58 @@ test('[GATED MYSQL INTEGRATION] platform roles need independent approvals', {
       assert.deepEqual([row.operator_ref, row.decided_by_user_id], ['Operator One | TICKET-7', null]);
     });
 
-    await t.test('a suspended role stops working and needs two approvals to come back', async () => {
+    await t.test('pausing a role is gone: an old request can only be rejected', async () => {
+      const [a, b, c] = await system(3);
+      await refuses(ask(a, c, { action: 'suspend' }), 'VALIDATION_ERROR');
+      const old = await ask(a, c, { action: 'revoke' });
+      await q("UPDATE platform_role_requests SET action = 'suspend' WHERE public_id = ?", [old]);
+      const { requests } = await governance.overview({ authContext: await auth(b) });
+      assert.deepEqual(requests.filter((one) => one.requestId === old).map((one) => [one.action, one.blocked]), [['suspend', true]]);
+      await assert.rejects(decide(b, old));
+      assert.deepEqual(await roles(c), ['platform_admin']);
+      assert.equal((await decide(b, old, 'reject')).status, 'rejected');
+    });
+
+    await t.test('closing an account takes two admins, and everything is checked again at the end', async () => {
+      const [a, b, c] = await system(3);
+      const target = await user('leaver');
+      const id = await askClose(a, target);
+      await refuses(askClose(b, target), 'CLOSURE_ALREADY_REQUESTED');
+      await refuses(decideClose(a, id), 'RECUSAL_REQUIRED');
+      await refuses(decideClose(b, id, 'cancel'), 'RECUSAL_REQUIRED');
+      const { closureRequests } = await governance.overview({ authContext: await auth(b) });
+      assert.deepEqual(closureRequests.filter((one) => one.requestId === id).map((one) => [one.mine, one.canDecide, one.requesterLeft]), [[false, true, false]]);
+      assert.equal((await decideClose(b, id, 'reject')).status, 'rejected');
+
+      const again = await askClose(a, target);
+      await seat(target);
+      await refuses(decideClose(b, again), 'PLATFORM_ROLE_MUST_BE_REVOKED');
+      await q("UPDATE platform_role_grants SET status = 'revoked' WHERE user_id = ?", [target.id]);
+      await lock(b, a, 'suspended');
+      await refuses(decideClose(c, again), 'REQUESTER_NOT_ADMIN');
+      await lock(b, a, 'active');
+      const together = await Promise.all([decideClose(b, again), decideClose(c, again)].map((p) => p.then((r) => r.status, (error) => error.code)));
+      assert.equal(together.filter((one) => one === 'approved').length, 1, together.join());
+      assert.equal((await q('SELECT status FROM users WHERE id = ?', [target.id]))[0].status, 'disabled_pseudonymized');
+
+      const late = await user('late');
+      const expired = await askClose(a, late);
+      await q('UPDATE account_closure_requests SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 DAY WHERE public_id = ?', [expired]);
+      await refuses(decideClose(b, expired), 'STATE_CONFLICT');
+      const fresh = await askClose(b, late);
+      await lifecycle.selfDelete({ authContext: await auth(late), confirmation: true, currentPassword: 'ok' });
+      const states = await q('SELECT public_id, status FROM account_closure_requests WHERE target_user_id = ? ORDER BY id', [late.id]);
+      assert.deepEqual(states.map((row) => row.status), ['cancelled', 'cancelled'], 'closing it yourself ends the waiting request');
+      assert.ok(fresh);
+
+      const [only] = await system(1);
+      await refuses(askClose(only, await user('nobody')), 'QUORUM_UNAVAILABLE');
+    });
+
+    await t.test('a revoked role stops working and needs two approvals to come back', async () => {
       const [a, b, c, d] = await system(4);
       const before = await auth(c);
-      assert.equal((await decide(b, await ask(a, c, { action: 'suspend' }))).status, 'approved');
+      assert.equal((await decide(b, await ask(a, c, { action: 'revoke' }))).status, 'approved');
       await refuses(governance.overview({ authContext: before }), 'TOKEN_VERSION_STALE');
       await refuses(governance.overview({ authContext: await auth(c) }), 'FORBIDDEN');
       const back = await ask(a, c);

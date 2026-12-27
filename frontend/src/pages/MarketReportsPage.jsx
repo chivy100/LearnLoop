@@ -1,3 +1,4 @@
+import { reportTitle } from '../features/market/market-format.js';
 import ListControls from '../components/ui/list-controls.jsx';
 import { useListQuery } from '../components/ui/use-list-query.js';
 import { useEffect, useState } from 'react';
@@ -16,7 +17,7 @@ import { HorizontalBarChart, KpiStrip } from '../components/ui/data-viz.jsx';
 import { SkeletonCardList } from '../components/ui/skeleton.jsx';
 import { cleanSyntheticTitle } from '../components/ui/display-hygiene.js';
 import { GEOGRAPHY_LABELS_VI } from '../i18n/vi.js';
-import { t } from '../i18n/locale.js';
+import { formatDay, t } from '../i18n/locale.js';
 import { useMarketDatasetMode } from '../features/market/market-dataset-mode.js';
 
 const METRIC_COLUMNS = [
@@ -95,10 +96,10 @@ export default function MarketReportsPage() {
         <MarketDatasetToggle value={datasetType} onChange={setDatasetType} />
         <p className="text-xs text-muted">
           {datasetType === 'real'
-            ? t('Mặc định chỉ hiển thị báo cáo từ dữ liệu thực tế (không lẫn Demo).')
+            ? t('Mặc định chỉ hiển thị báo cáo từ dữ liệu thực tế (không lẫn dữ liệu minh họa).')
             : datasetType === 'synthetic'
-              ? t('Đang hiển thị báo cáo dữ liệu mô phỏng (Demo).')
-              : t('Đang hiển thị cả báo cáo thực tế và Demo — số lượng bản ghi thực tế và mô phỏng luôn tách riêng.')}
+              ? t('Đang hiển thị báo cáo từ dữ liệu minh họa.')
+              : t('Đang hiển thị cả báo cáo thực tế và minh họa — số lượng bản ghi thực tế và minh họa luôn tách riêng.')}
         </p>
       </div>
       <ListControls list={list} label={t('Tìm báo cáo')} sorts={[['generatedAt', t('Thời điểm tạo')], ['role', t('Vai trò')], ['sampleSize', t('Cỡ mẫu')]]} pagination={reports.pagination} />
@@ -110,7 +111,7 @@ export default function MarketReportsPage() {
         <EmptyState
           icon={BarChart3}
           title={list.q ? t('Không tìm thấy kết quả phù hợp') : datasetType === 'real' ? t('Chưa có báo cáo từ dữ liệu thực tế') : t('Chưa có báo cáo thị trường nào')}
-          description={datasetType === 'real' && !list.q ? t('Chưa có báo cáo từ dữ liệu thực tế. Chuyển sang chế độ "Demo" để xem bản mô phỏng.') : list.q ? t('Hãy thử từ khóa khác.') : t('Khi có báo cáo được phát hành, các phân bố và giới hạn mẫu sẽ hiển thị tại đây.')}
+          description={datasetType === 'real' && !list.q ? t('Chưa có báo cáo từ dữ liệu thực tế. Chuyển sang "Minh họa" để xem báo cáo minh họa.') : list.q ? t('Hãy thử từ khóa khác.') : t('Khi có báo cáo được phát hành, các phân bố và giới hạn mẫu sẽ hiển thị tại đây.')}
           action={<Link className="button button-primary" to={`/market/jobs?datasetType=${encodeURIComponent(datasetType)}`}>{t('Khám phá việc làm IT')}</Link>}
         />
       ) : (
@@ -142,9 +143,9 @@ export default function MarketReportsPage() {
                 <div className="min-w-0 grid gap-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <h2 className="font-editorial text-2xl text-teal-900">{report.role || t('Tổng quan thị trường IT')}</h2>
+                      <h2 className="font-editorial text-2xl text-teal-900">{reportTitle(report)}</h2>
                       <p className="mt-1 text-sm text-text-secondary tabular-nums">
-                        {report.period.start} – {report.period.end} · {GEOGRAPHY_LABELS_VI[report.geography] || report.geography}
+                        {formatDay(report.period.start)} – {formatDay(report.period.end)} · {GEOGRAPHY_LABELS_VI[report.geography] || report.geography}
                       </p>
                     </div>
                     <ProvenanceBadge
@@ -164,9 +165,9 @@ export default function MarketReportsPage() {
                       { key: 'sample', label: t('Cỡ mẫu quan sát'), value: report.sampleSize, hint: t('Tổng số tin trong kỳ'), icon: BarChart3 },
                       { key: 'real', label: t('Bản ghi thực tế'), value: report.provenance?.realCount ?? 0, hint: t('Từ nguồn đã xác minh'), icon: Database, tone: 'success' },
                       ...(hasSynthetic || datasetType !== 'real'
-                        ? [{ key: 'synthetic', label: t('Bản ghi mô phỏng'), value: report.provenance?.syntheticCount ?? 0, hint: t('Dữ liệu Demo tách riêng'), icon: Database, tone: 'warning' }]
+                        ? [{ key: 'synthetic', label: t('Bản ghi minh họa'), value: report.provenance?.syntheticCount ?? 0, hint: t('Dữ liệu minh họa tách riêng'), icon: Database, tone: 'warning' }]
                         : []),
-                      { key: 'fresh', label: t('Chưa rõ độ mới'), value: report.freshnessUnknownCount ?? 0, hint: t('Thiếu mốc thời gian gốc'), icon: Clock, tone: (report.freshnessUnknownCount ?? 0) > 0 ? 'warning' : 'success' },
+                      { key: 'fresh', label: t('Không rõ ngày đăng'), value: report.freshnessUnknownCount ?? 0, hint: t('Nguồn không ghi ngày đăng'), icon: Clock, tone: (report.freshnessUnknownCount ?? 0) > 0 ? 'warning' : 'success' },
                     ]}
                   />
 
@@ -200,7 +201,7 @@ export default function MarketReportsPage() {
                   )}
 
                   <DataTable
-                    caption={t('Số liệu thống kê cho {value}', { value: report.role || t('Tổng quan thị trường IT') })}
+                    caption={t('Số liệu thống kê cho {value}', { value: reportTitle(report) })}
                     columns={METRIC_COLUMNS}
                     rows={topMetrics}
                     getRowKey={(row, idx) => `${row.label}-${idx}`}
@@ -280,7 +281,7 @@ export default function MarketReportsPage() {
                       <dd className="font-semibold text-ink tabular-nums">{report.provenance?.realCount ?? 0} / {report.provenance?.syntheticCount ?? 0}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <dt className="text-muted">{t('Chưa rõ độ mới')}</dt>
+                      <dt className="text-muted">{t('Không rõ ngày đăng')}</dt>
                       <dd className="font-semibold text-ink tabular-nums">{report.freshnessUnknownCount ?? 0}</dd>
                     </div>
                   </dl>

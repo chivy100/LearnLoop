@@ -67,6 +67,46 @@ export function createCommunityController({ communityService, now = () => new Da
       return deliver(res, await communityService.archiveGroup({ authContext: req.auth, groupPublicId: req.params.groupId, payload: req.body, requestId: req.requestId }), req.requestId, now);
     },
 
+    async restoreGroup(req, res) {
+      return deliver(res, await communityService.restoreGroup({ authContext: req.auth, groupPublicId: req.params.groupId, payload: req.body, requestId: req.requestId }), req.requestId, now);
+    },
+
+    async decideOwnerOffer(req, res) {
+      return deliver(res, await communityService.decideOwnerOffer({ authContext: req.auth, groupPublicId: req.params.groupId, payload: req.body, requestId: req.requestId }), req.requestId, now);
+    },
+
+    async listBlockedMembers(req, res) {
+      return deliver(res, await communityService.listBlockedMembers({ authContext: req.auth, groupPublicId: req.params.groupId, limit: req.query.limit, offset: req.query.offset }), req.requestId, now);
+    },
+
+    async removeGroupMember(req, res) {
+      return deliver(res, await communityService.endGroupMembership({ authContext: req.auth, groupPublicId: req.params.groupId, userPublicId: req.params.userId, payload: req.body, requestId: req.requestId }), req.requestId, now);
+    },
+
+    async blockGroupMember(req, res) {
+      return deliver(res, await communityService.endGroupMembership({ authContext: req.auth, groupPublicId: req.params.groupId, userPublicId: req.params.userId, payload: req.body, block: true, requestId: req.requestId }), req.requestId, now);
+    },
+
+    async unblockGroupMember(req, res) {
+      return deliver(res, await communityService.unblockGroupMember({ authContext: req.auth, groupPublicId: req.params.groupId, userPublicId: req.params.userId, requestId: req.requestId }), req.requestId, now);
+    },
+
+    async editPost(req, res) {
+      return deliver(res, await communityService.editContent({ authContext: req.auth, groupPublicId: req.params.groupId, targetType: 'post', targetId: req.params.postId, payload: req.body }), req.requestId, now);
+    },
+
+    async editComment(req, res) {
+      return deliver(res, await communityService.editContent({ authContext: req.auth, groupPublicId: req.params.groupId, targetType: 'comment', targetId: req.params.commentId, payload: req.body }), req.requestId, now);
+    },
+
+    async deletePost(req, res) {
+      return deliver(res, await communityService.deleteContent({ authContext: req.auth, groupPublicId: req.params.groupId, targetType: 'post', targetId: req.params.postId }), req.requestId, now);
+    },
+
+    async deleteComment(req, res) {
+      return deliver(res, await communityService.deleteContent({ authContext: req.auth, groupPublicId: req.params.groupId, targetType: 'comment', targetId: req.params.commentId }), req.requestId, now);
+    },
+
     async listThreads(req, res) {
       return deliver(res, await communityService.listThreads({ ...listQuery(req), authContext: req.auth ?? null, groupPublicId: req.params.groupId, limit: req.query.limit, offset: req.query.offset }), req.requestId, now);
     },

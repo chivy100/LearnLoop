@@ -118,7 +118,15 @@ function parseCsvFile(file) {
       reject(error instanceof AppError ? error : httpError(422, 'VALIDATION_ERROR', 'CSV could not be parsed', 'file'));
     };
 
-    csv.on('data', ({ record }) => {
+    // Says which line of the file is wrong and why, so that it can be found and fixed.
+    const failAtLine = (issue, message, line) => fail(new AppError({
+      statusCode: 422,
+      code: 'VALIDATION_ERROR',
+      message,
+      details: [{ field: 'file', issue, message, ...(Number.isInteger(line) ? { rowNumber: line } : {}) }],
+    }));
+
+    csv.on('data', ({ record, info }) => {
       if (settled) return;
       if (!headers) {
         headers = record;
@@ -130,7 +138,7 @@ function parseCsvFile(file) {
         return;
       }
       if (record.length !== headers.length) {
-        fail(httpError(422, 'VALIDATION_ERROR', 'CSV rows must have the same number of fields as the header', 'file'));
+        failAtLine('CSV_COLUMN_COUNT', 'CSV rows must have the same number of fields as the header', info?.lines);
         return;
       }
       if (rowCount >= CSV_IMPORT_LIMITS.dataRows) {
@@ -145,11 +153,15 @@ function parseCsvFile(file) {
       if (error instanceof AppError) {
         fail(error);
       } else if (error?.code === 'CSV_RECORD_INCONSISTENT_FIELDS_LENGTH') {
-        fail(httpError(422, 'VALIDATION_ERROR', 'CSV rows must have a consistent field count', 'file'));
+        failAtLine('CSV_COLUMN_COUNT', 'CSV rows must have a consistent field count', error.lines);
+      } else if (error?.code === 'CSV_QUOTE_NOT_CLOSED') {
+        failAtLine('CSV_QUOTE_NOT_CLOSED', 'A quoted field is not closed', error.lines);
+      } else if (['INVALID_OPENING_QUOTE', 'CSV_INVALID_CLOSING_QUOTE'].includes(error?.code)) {
+        failAtLine('CSV_QUOTE_MISPLACED', 'A quote mark is in the wrong place', error.lines);
       } else if (error?.code === 'CSV_MAX_RECORD_SIZE') {
         fail(httpError(413, 'PAYLOAD_TOO_LARGE', 'CSV record exceeds the supported size', 'file'));
       } else {
-        fail(httpError(422, 'VALIDATION_ERROR', 'CSV syntax is invalid', 'file'));
+        failAtLine('CSV_SYNTAX', 'CSV syntax is invalid', error?.lines);
       }
     });
 

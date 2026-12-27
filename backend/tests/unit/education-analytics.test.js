@@ -439,8 +439,10 @@ test('regression: defaultLoadCells uses exact migration 006 columns for pulses a
     query: { periodBucket: '2026-11', cohortId: 50 },
   });
   assert.equal(topics.cells.length, 2);
-  const examTopic = topics.cells.find((c) => c.label === 'Exam Timing');
-  const sqlTopic = topics.cells.find((c) => c.label === 'SQL Joins');
+  // A hidden cell gives away neither the topic a learner typed nor an id made from it.
+  assert.equal(/sql|exam|join|timing/i.test(JSON.stringify(topics)), false);
+  const examTopic = topics.cells.find((c) => c.suppression === 'primary');
+  const sqlTopic = topics.cells.find((c) => c.suppression === 'complementary');
   // Single primary cell ('Exam Timing', 3 < 10) forces complementary suppression on 'SQL Joins' (10 >= 10).
   assert.equal(examTopic.suppression, 'primary');
   assert.equal(examTopic.metrics, null);
@@ -930,4 +932,22 @@ test('fails closed: without a working ledger no number is returned or saved', as
     await assert.rejects(() => service.persistProposalSnapshot({ authContext, organizationId: 10, payload }), expected);
     assert.equal(db.snapshots.length, 0);
   }
+});
+
+test('each person counts once in an average, however often they check in', async () => {
+  const learningPulses = [
+    ...makePulses({ cohortId: 50, count: 10, startIndex: 1, confidence: 4, difficulty: 2 }),
+    // The first person checks in ten more times, unhappily.
+    ...Array.from({ length: 10 }, () => makePulses({ cohortId: 50, count: 1, startIndex: 1, confidence: 1, difficulty: 5 })[0]),
+  ];
+  const db = createFakeAnalyticsDb({ learningPulses });
+  const service = createEducationAnalyticsService({ queryLedger: openLedger, dbGateway: db.dbGateway, auditWriter: db.auditWriter, now: () => FIXED_NOW });
+  const ask = (reportCode) => service.getReport({ authContext: { userId: 1, tokenVersion: '1' }, organizationId: 10, query: { reportCode, periodBucket: '2026-11', cohortId: 50 } });
+
+  const confidence = await ask(REPORT_CODES.COHORT_PULSE_CONFIDENCE);
+  // Nine people at 4; the tenth at 14/11, the mean of one 4 and ten 1s.
+  assert.equal(confidence.cells[0].value, Number(((9 * 4 + 14 / 11) / 10).toFixed(2)));
+  assert.equal(confidence.calculationMethod, 'per_person');
+  const difficulty = await ask(REPORT_CODES.COHORT_PULSE_DIFFICULTY);
+  assert.equal(difficulty.cells[0].value, Number((10 / 11 / 10).toFixed(4)));
 });

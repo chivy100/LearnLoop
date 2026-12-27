@@ -3,6 +3,7 @@ import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
 import { createLearningPulseRepository } from './learning-pulse.repository.js';
 import { parseLearningPulse } from './learning-pulse.schemas.js';
+import { chooseCohortId } from './cohort-choice.js';
 
 function userSnapshot(row) {
   return row ? {
@@ -82,7 +83,13 @@ export function createLearningPulseService({ coordinator, repository = createLea
         }
         const organizationId = orgScoped ? liveContext.orgScope.requestedOrgId : null;
         if (operation === 'create') {
-          const data = await repository.create(tx, { userId: authContext.userId, organizationId, input: parsed });
+          if (!orgScoped && parsed.cohortId !== null) {
+            throw new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message: 'A class belongs to an organization check-in' });
+          }
+          const cohortId = orgScoped
+            ? chooseCohortId(await repository.listLearningCohorts(tx, { userId: authContext.userId, organizationId }), parsed.cohortId)
+            : null;
+          const data = await repository.create(tx, { userId: authContext.userId, organizationId, cohortId, input: parsed });
           return { statusCode: 201, data };
         }
         const owner = { userId: authContext.userId, organizationId };

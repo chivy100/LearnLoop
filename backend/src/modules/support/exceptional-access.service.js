@@ -3,12 +3,12 @@ import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
 import { verifyTransactionalPasswordStepUp } from '../identity/transactional-password-step-up.js';
 import {
-  AUDIENCE_RANK,
-  parseAudienceNarrowingBody,
   parseCaseRef,
+  parseDeclineBody,
   parseExceptionalAccessBody,
 } from './exceptional-access.schemas.js';
 import { createSupportRepository } from './support.repository.js';
+import { createNotificationWriter } from '../notifications/notification.writer.js';
 
 const PLATFORM_ADMIN_ROLES = Object.freeze(['platform_admin']);
 
@@ -32,7 +32,7 @@ const GATE_REJECTIONS = Object.freeze({
 });
 
 /**
- * Create Exceptional Identity Access & Audience Narrowing service.
+ * Create the Exceptional Identity Access service.
  *
  * `identityGate.reveal(...)` is the only source of a sender's identity (see
  * `./mysql-identity-gate.js`); without it the request fails closed with 503.
@@ -46,6 +46,7 @@ export function createExceptionalAccessService({
   auditWriter = null,
   logger = null,
   repository = createSupportRepository(),
+  notifier = createNotificationWriter(),
 } = {}) {
   if (!coordinator || typeof coordinator.runAuthorizedTransaction !== 'function') {
     throw new Error('createExceptionalAccessService requires the shared authorization coordinator');
@@ -98,10 +99,11 @@ export function createExceptionalAccessService({
     try {
       // One row past the limit marks that it was reached; nothing more is written.
       if (await recentRejections(authContext.userId) > REJECTION_LIMIT) return;
-      await dbGateway.withTransaction((tx) => auditWriter.record({
+      await dbGateway.withTransaction(async (tx) => auditWriter.record({
         tx,
         requestId,
         actorUserId: authContext.userId,
+        organizationId: await repository.findCaseOrganizationIdByRef(tx, caseRef),
         actionCode: ACTION_CODE,
         targetType: 'support_case',
         targetRef: caseRef,
@@ -110,6 +112,23 @@ export function createExceptionalAccessService({
       }));
     } catch {
       logger?.error?.('Rejected identity access could not be audited', { incidentCode: 'SUPPORT_REJECTION_AUDIT_FAILED' });
+    }
+  }
+
+  // Tells whoever asked that the access has happened. The access itself is already committed and audited.
+  async function tellRequesters(waiting, caseRef, actorUserId) {
+    if (!dbGateway || waiting.length === 0) return;
+    try {
+      await dbGateway.withTransaction(async (tx) => {
+        for (const item of waiting) {
+          await notifier.notify(tx, {
+            event: 'SUPPORT_IDENTITY_REQUEST_CLOSED', to: item.userId, actorUserId,
+            organizationId: item.organizationId, params: { caseRef, status: 'completed' },
+          });
+        }
+      });
+    } catch {
+      logger?.error?.('The requester could not be told about an identity access', { incidentCode: 'SUPPORT_REQUEST_NOTICE_FAILED' });
     }
   }
 
@@ -129,6 +148,7 @@ export function createExceptionalAccessService({
           });
         }
 
+        let waiting = [];
         await coordinator.runAuthorizedTransaction({
           ...platformAdminTxConfig(authContext),
           action: async ({ tx, liveContext }) => {
@@ -148,6 +168,7 @@ export function createExceptionalAccessService({
             if (!caseId) {
               throw new AppError({ statusCode: 404, code: 'RESOURCE_NOT_FOUND', message: 'Support case not found' });
             }
+            waiting = await repository.listPendingIdentityRequesters(tx, caseRef);
             return null;
           },
           retrySafe: false,
@@ -166,6 +187,8 @@ export function createExceptionalAccessService({
           rejection.alreadyAudited = true;
           throw rejection;
         }
+
+        await tellRequesters(waiting, caseRef, authContext.userId);
 
         const linkageStatus = row.linkage_status === 'active' && row.public_id ? 'active' : 'unlinked';
         return {
@@ -189,101 +212,47 @@ export function createExceptionalAccessService({
       }
     },
 
-    async narrowAudience({ authContext, caseRef: rawCaseRef, body, requestId = null }) {
-      const caseRef = parseCaseRef(rawCaseRef);
-      const dto = parseAudienceNarrowingBody(body);
+    /** Requests made by staff from a case. Platform Admins only; no feedback text is included. */
+    async listRequests({ authContext }) {
+      const config = platformAdminTxConfig(authContext);
+      return coordinator.runAuthorizedTransaction({
+        ...config,
+        authzCriteria: { ...config.authzCriteria, isMutation: false },
+        // The administrator's own public id goes into the command the independent approver runs.
+        action: async ({ tx }) => ({
+          statusCode: 200,
+          data: {
+            executorPublicId: (await repository.findUserPublicIdById(tx, authContext.userId))?.public_id ?? null,
+            items: await repository.listIdentityRequests(tx),
+          },
+        }),
+        auditEvent: null,
+      });
+    },
 
+    async declineRequest({ authContext, identityRequestId, body, requestId = null }) {
+      if (typeof identityRequestId !== 'string' || !/^[1-9]\d{0,19}$/u.test(identityRequestId)) {
+        throw new AppError({ statusCode: 404, code: 'RESOURCE_NOT_FOUND', message: 'Request not found' });
+      }
+      const { reason } = parseDeclineBody(body);
       return coordinator.runAuthorizedTransaction({
         ...platformAdminTxConfig(authContext),
         action: async ({ tx, liveContext }) => {
-          await verifyTransactionalPasswordStepUp({
-            tx,
-            userId: liveContext.user.id,
-            password: dto.currentPassword,
+          const item = await repository.lockIdentityRequest(tx, identityRequestId);
+          if (!item) throw new AppError({ statusCode: 404, code: 'RESOURCE_NOT_FOUND', message: 'Request not found' });
+          if (item.status !== 'pending') throw new AppError({ statusCode: 409, code: 'INVALID_STATE_TRANSITION', message: 'This request has already been answered' });
+          await repository.declineIdentityRequest(tx, { requestId: item.id, userId: liveContext.user.id, reasonText: reason });
+          await notifier.notify(tx, {
+            event: 'SUPPORT_IDENTITY_REQUEST_CLOSED', to: item.requestedByUserId, actorUserId: liveContext.user.id,
+            organizationId: item.organizationId, params: { caseRef: item.caseRef, status: 'declined' },
           });
-
-          const supportCase = await repository.lockCaseAudienceForUpdate(tx, caseRef);
-          if (!supportCase) {
-            throw new AppError({
-              statusCode: 404,
-              code: 'RESOURCE_NOT_FOUND',
-              message: 'Support case not found',
-            });
-          }
-
-          const currentAudience = supportCase.audience_scope;
-          const currentRank = AUDIENCE_RANK[currentAudience];
-          const targetRank = AUDIENCE_RANK[dto.targetAudience];
-          if (currentRank === undefined) {
-            throw new AppError({
-              statusCode: 500,
-              code: 'INTERNAL_ERROR',
-              message: 'Support case has an unsupported audience scope',
-            });
-          }
-
-          if (targetRank < currentRank) {
-            throw new AppError({
-              statusCode: 403,
-              code: 'AUDIENCE_WIDENING_FORBIDDEN',
-              message: 'Audience scope cannot be widened',
-            });
-          }
-
-          if (targetRank === currentRank) {
-            throw new AppError({
-              statusCode: 409,
-              code: 'INVALID_STATE_TRANSITION',
-              message: 'Support case already has the requested audience scope',
-            });
-          }
-
-          if (currentAudience === 'public_in_group' && supportCase.target_recipient_user_id == null) {
-            throw new AppError({
-              statusCode: 409,
-              code: 'AUDIENCE_NARROWING_REQUIRES_RECIPIENT',
-              message: 'Narrowing from public_in_group requires an assigned target recipient',
-            });
-          }
-
-          await repository.updateFeedbackAudienceScope(tx, {
-            feedbackId: supportCase.feedback_id,
-            audienceScope: dto.targetAudience,
-          });
-
           return {
             statusCode: 200,
-            data: {
-              caseRef: supportCase.case_ref,
-              previousAudience: currentAudience,
-              audienceScope: dto.targetAudience,
-            },
-            auditOverrides: {
-              actionCode: 'SUPPORT_AUDIENCE_NARROWED',
-              targetType: 'support_case',
-              targetRef: supportCase.case_ref,
-              outcome: 'success',
-              reasonText: null,
-              metadata: {
-                action: 'audience_narrowed',
-                fromAudience: currentAudience,
-                toAudience: dto.targetAudience,
-              },
-            },
+            data: { id: identityRequestId, status: 'declined' },
+            auditOverrides: { organizationId: item.organizationId, targetType: 'support_case', targetRef: item.caseRef, outcome: 'success', reasonText: null, metadata: {} },
           };
         },
-        auditEvent: {
-          requestId: requestId ?? null,
-          actionCode: 'SUPPORT_AUDIENCE_NARROWED',
-          targetType: 'support_case',
-          targetRef: caseRef,
-          outcome: 'success',
-          reasonText: null,
-          metadata: {
-            action: 'audience_narrowed',
-            toAudience: dto.targetAudience,
-          },
-        },
+        auditEvent: { requestId: requestId ?? null, actionCode: 'SUPPORT_IDENTITY_REQUEST_DECLINED', targetType: 'support_case', outcome: 'success', metadata: {} },
         retrySafe: false,
       });
     },

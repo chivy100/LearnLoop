@@ -31,7 +31,7 @@ test('AppShell.jsx renders all 7 canonical onboarding tour anchors with role gua
     assert.equal(matches.length, 1, `AppShell.jsx must render data-tour-anchor="${anchor}" exactly once`);
   }
 
-  assert.match(shell, /canHandleCases[\s\S]*data-tour-anchor="support\.case_queue"/);
+  assert.match(shell, /mayOpen\('cases'\)[\s\S]*data-tour-anchor="support\.case_queue"/);
   assert.match(shell, /roles\?\.includes\('org_admin'\)[\s\S]*data-tour-anchor="organization\.direct_assignment"/);
   assert.match(shell, /includes\('platform_moderator'\)[\s\S]*data-tour-anchor="platform\.review"/);
   assert.match(shell, /to="\/market\/reports"[^>]*data-tour-anchor="market\.aggregate_insights"/);

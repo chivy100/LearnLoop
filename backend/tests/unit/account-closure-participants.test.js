@@ -340,26 +340,16 @@ test('account lifecycle forwards normalized communityOwnerSuccessors on closure,
   const groupId = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA';
   const successorId = 'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB';
 
+  // A confirmation takes the group owners from the stored request, so nothing is passed in up front.
+  await service.decideClosure({ authContext: { userId: 1, tokenVersion: '1' }, requestPublicId: targetId, decision: 'approve', stepUpPassword: 'pw' });
+  assert.deepEqual(captured[0].communityOwnerSuccessors, []);
+  assert.equal(captured[0].source, 'platform_admin');
+  for (const decision of ['reject', 'cancel']) {
+    await service.decideClosure({ authContext: { userId: 1, tokenVersion: '1' }, requestPublicId: targetId, decision, stepUpPassword: 'pw' });
+    assert.equal(captured.pop(), null);
+  }
   await service.changeStatus({
-    authContext: { userId: 1, tokenVersion: '1' },
-    targetUserPublicId: targetId,
-    status: 'disabled_pseudonymized',
-    reason: 'Transfer and close',
-    stepUpPassword: 'pw',
-    communityOwnerSuccessors: [{ groupPublicId: groupId, successorUserPublicId: successorId }],
-  });
-  assert.deepEqual(captured[0].communityOwnerSuccessors, [
-    { groupPublicId: groupId.toLowerCase(), successorUserPublicId: successorId.toLowerCase() },
-  ]);
-  assert.equal(Object.isFrozen(captured[0].communityOwnerSuccessors), true);
-
-  await service.changeStatus({
-    authContext: { userId: 1, tokenVersion: '1' },
-    targetUserPublicId: targetId,
-    status: 'suspended',
-    reason: 'Suspend without successors',
-    stepUpPassword: 'pw',
-    communityOwnerSuccessors: [],
+    authContext: { userId: 1, tokenVersion: '1' }, targetUserPublicId: targetId, status: 'suspended', reason: 'Suspend', stepUpPassword: 'pw',
   });
   assert.equal(captured[1], null);
 
@@ -371,19 +361,12 @@ test('account lifecycle forwards normalized communityOwnerSuccessors on closure,
   });
   assert.deepEqual(captured[2].communityOwnerSuccessors, []);
 
-  for (const invalidCall of [
-    { status: 'suspended', communityOwnerSuccessors: [{ groupPublicId: groupId, successorUserPublicId: successorId }] },
-    { status: 'disabled_pseudonymized', communityOwnerSuccessors: [{ groupPublicId: groupId, successorUserPublicId: successorId }, { groupPublicId: groupId.toLowerCase(), successorUserPublicId: targetId }] },
-    { status: 'disabled_pseudonymized', communityOwnerSuccessors: [{ groupPublicId: 'bad', successorUserPublicId: successorId }] },
+  for (const communityOwnerSuccessors of [
+    [{ groupPublicId: groupId, successorUserPublicId: successorId }, { groupPublicId: groupId.toLowerCase(), successorUserPublicId: targetId }],
+    [{ groupPublicId: 'bad', successorUserPublicId: successorId }],
   ]) {
     await assert.rejects(
-      service.changeStatus({
-        authContext: { userId: 1, tokenVersion: '1' },
-        targetUserPublicId: targetId,
-        reason: 'Invalid',
-        stepUpPassword: 'pw',
-        ...invalidCall,
-      }),
+      service.requestClosure({ authContext: { userId: 1, tokenVersion: '1' }, targetUserPublicId: targetId, reason: 'Invalid', stepUpPassword: 'pw', communityOwnerSuccessors }),
       (error) => error instanceof AppError && error.statusCode === 422 && error.code === 'VALIDATION_ERROR',
     );
   }

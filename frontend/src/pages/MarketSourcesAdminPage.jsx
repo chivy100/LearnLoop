@@ -1,9 +1,9 @@
 import ListControls from '../components/ui/list-controls.jsx';
 import { useListQuery } from '../components/ui/use-list-query.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAuth } from '../auth/AuthProvider.jsx';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
 import Button from '../components/ui/button.jsx';
+import RevealPanel from '../components/ui/reveal-panel.jsx';
 import Input from '../components/ui/input.jsx';
 import { Card } from '../components/ui/card.jsx';
 import {
@@ -47,7 +47,7 @@ function Field({ label, name, value, onChange, error, type = 'text', required = 
   const errorId = `${name}-error`;
   return (
     <label className="field">
-      <span>{label}{required ? ' *' : ''}</span>
+      <span>{label}</span>
       <Input
         name={name}
         type={type}
@@ -106,7 +106,7 @@ function SourceEditor({ source, onSaved, onCancel }) {
 
   return (
     <Card className="content-card market-source-editor" aria-labelledby="source-editor-title">
-      <h2 id="source-editor-title">{editing ? t('Rà soát {name}', { name: source.name }) : t('Đăng ký nguồn dữ liệu')}</h2>
+      <h2 id="source-editor-title" tabIndex={editing ? -1 : undefined}>{editing ? t('Rà soát {name}', { name: source.name }) : t('Đăng ký nguồn dữ liệu')}</h2>
       {source && <p className="fine-print">{t('Trạng thái:')}{' '}<strong>{STATUS_LABELS[source.status] || source.status}</strong>{t('. Không thể chỉnh sửa thông tin nguồn khi đang hoạt động, lưu trữ hoặc đã từ chối.')}</p>}
       <CanonicalErrorAlert error={error} />
       {readOnly ? (
@@ -116,14 +116,14 @@ function SourceEditor({ source, onSaved, onCancel }) {
           {Object.keys(errors).length > 0 && <p className="alert alert-error" role="alert">{t('Vui lòng kiểm tra lại các trường được đánh dấu.')}</p>}
           <div className="market-source-form-grid">
             <Field label={t('Tên nguồn')} name="name" value={form.name} error={errors.name} onChange={(event) => setField('name', event.target.value)} maxLength={200} />
-            <label className="field"><span>{t('Loại nguồn *')}</span><select name="market_sources_admin_f1" value={form.sourceKind} onChange={(event) => setField('sourceKind', event.target.value)}><option value="real">{t('Thực tế (Real)')}</option><option value="synthetic">{t('Tổng hợp (Synthetic)')}</option></select></label>
+            <label className="field"><span>{t('Loại nguồn')}</span><select required name="market_sources_admin_f1" aria-invalid={Boolean(errors.sourceKind)} aria-describedby={errors.sourceKind ? 'sourceKind-error' : undefined} value={form.sourceKind} onChange={(event) => setField('sourceKind', event.target.value)}><option value="">{t('Chọn loại nguồn')}</option><option value="real">{SOURCE_KIND_LABELS.real}</option><option value="synthetic">{SOURCE_KIND_LABELS.synthetic}</option></select>{errors.sourceKind && <small className="field-error" id="sourceKind-error">{errors.sourceKind}</small>}</label>
             <Field label={t('Đơn vị phát hành / chủ sở hữu')} name="publisherOwner" value={form.publisherOwner} error={errors.publisherOwner} onChange={(event) => setField('publisherOwner', event.target.value)} maxLength={200} />
             <Field label={t('URL tham chiếu')} name="referenceUrl" type="url" value={form.referenceUrl} error={errors.referenceUrl} onChange={(event) => setField('referenceUrl', event.target.value)} maxLength={2048} />
             <Field label={t('URL minh chứng')} name="evidenceReferenceUrl" type="url" value={form.evidenceReferenceUrl} error={errors.evidenceReferenceUrl} onChange={(event) => setField('evidenceReferenceUrl', event.target.value)} maxLength={2048} />
-            <label className="field"><span>{t('Phạm vi địa lý *')}</span><select name="market_sources_admin_f2" value={form.geographyScope} onChange={(event) => setField('geographyScope', event.target.value)}><option value="vn_onsite_hybrid">{t('Việt Nam (onsite/hybrid)')}</option><option value="vn_eligible_remote">{t('Remote phù hợp Việt Nam')}</option><option value="international_labeled">{t('Quốc tế (có gắn nhãn)')}</option></select></label>
+            <label className="field"><span>{t('Phạm vi địa lý')}</span><select required name="market_sources_admin_f2" aria-invalid={Boolean(errors.geographyScope)} aria-describedby={errors.geographyScope ? 'geographyScope-error' : undefined} value={form.geographyScope} onChange={(event) => setField('geographyScope', event.target.value)}><option value="">{t('Chọn phạm vi')}</option><option value="vn_onsite_hybrid">{t('Việt Nam (onsite/hybrid)')}</option><option value="vn_eligible_remote">{t('Remote phù hợp Việt Nam')}</option><option value="international_labeled">{t('Quốc tế (có gắn nhãn)')}</option></select>{errors.geographyScope && <small className="field-error" id="geographyScope-error">{errors.geographyScope}</small>}</label>
             <Field label={t('Cơ sở pháp lý')} name="legalBasis" value={form.legalBasis} error={errors.legalBasis} onChange={(event) => setField('legalBasis', event.target.value)} maxLength={500} />
           </div>
-          <label className="field"><span>{t('Ghi chú điều khoản sử dụng (ToS) & quyền dữ liệu *')}</span><textarea name="market_sources_admin_f3" value={form.tosAndDataRightsNotes} onChange={(event) => setField('tosAndDataRightsNotes', event.target.value)} aria-invalid={Boolean(errors.tosAndDataRightsNotes)} aria-describedby={errors.tosAndDataRightsNotes ? 'tosAndDataRightsNotes-error' : undefined} rows={4} />{errors.tosAndDataRightsNotes && <small className="field-error" id="tosAndDataRightsNotes-error">{errors.tosAndDataRightsNotes}</small>}</label>
+          <label className="field"><span>{t('Ghi chú điều khoản sử dụng và quyền dữ liệu')}</span><textarea required name="market_sources_admin_f3" value={form.tosAndDataRightsNotes} onChange={(event) => setField('tosAndDataRightsNotes', event.target.value)} aria-invalid={Boolean(errors.tosAndDataRightsNotes)} aria-describedby={errors.tosAndDataRightsNotes ? 'tosAndDataRightsNotes-error' : undefined} rows={4} />{errors.tosAndDataRightsNotes && <small className="field-error" id="tosAndDataRightsNotes-error">{errors.tosAndDataRightsNotes}</small>}</label>
           <fieldset className="market-rubric">
             <legend>{t('Thẩm định nguồn — 9 tiêu chí bắt buộc')}</legend>
             {form.rubric.map((item, index) => {
@@ -147,8 +147,6 @@ function SourceEditor({ source, onSaved, onCancel }) {
 }
 
 export default function MarketSourcesAdminPage() {
-  const { platformRoles } = useAuth();
-  const isPlatformAdmin = platformRoles.includes('platform_admin');
   const [items, setItems] = useState([]);
   const list = useListQuery('createdAt', 'desc');
   const listParamsRef = useRef(list.params);
@@ -195,14 +193,13 @@ export default function MarketSourcesAdminPage() {
   }, []);
 
   useEffect(() => {
-    if (!isPlatformAdmin) return undefined;
     const controller = new AbortController();
     void loadPage({ signal: controller.signal });
     return () => {
       controller.abort();
       listRequestId.current += 1;
     };
-  }, [isPlatformAdmin, loadPage, list.params]);
+  }, [loadPage, list.params]);
 
   async function chooseSource(sourceId) {
     const requestId = detailRequestId.current + 1;
@@ -255,15 +252,19 @@ export default function MarketSourcesAdminPage() {
     setCreating(false);
   }
 
-  if (!isPlatformAdmin) {
-    return <div className="center-state"><Card className="state-card"><h1>{t('Yêu cầu quyền Quản trị viên nền tảng')}</h1><p className="muted-copy">{t('Màn hình này chỉ dành cho Quản trị viên nền tảng.')}</p></Card></div>;
-  }
+  // What an action did is told where the person is looking: in the open panel, otherwise above the list.
+  const panelOpen = creating || Boolean(selected);
+  const feedback = (
+    <>
+      <CanonicalErrorAlert error={error} onRetry={() => { void loadPage(); }} />
+      {notice && <p className="notice" role="status">{notice}</p>}
+    </>
+  );
 
   return (
     <div className="market-source-page">
       <PageHeader eyebrow={t('Vận hành nền tảng')} title={t('Nguồn dữ liệu thị trường IT')} description={t('Rà soát nguồn gốc dữ liệu và 9 tiêu chí thẩm định bắt buộc. Các URL chỉ được lưu để rà soát, không được tự động truy xuất từ màn hình này.')} actions={<Button type="button" onClick={() => { detailRequestId.current += 1; setDetailLoading(false); setSelected(null); setCreating(true); setNotice(''); }}>{t('Đăng ký nguồn')}</Button>} />
-      <CanonicalErrorAlert error={error} onRetry={() => { void loadPage(); }} />
-      {notice && <p className="notice" role="status">{notice}</p>}
+      {!panelOpen && feedback}
       {detailLoading && <p className="notice" role="status">{t('Đang tải chi tiết nguồn…')}</p>}
       <Card className="market-source-list" aria-labelledby="source-list-title">
         <div className="market-source-list-heading"><h2 id="source-list-title">{t('Danh sách nguồn dữ liệu')}</h2><label className="field"><span>{t('Lọc theo trạng thái')}</span><select name="market_sources_admin_f4" value={status} onChange={(event) => changeStatusFilter(event.target.value)}><option value="">{t('Tất cả trạng thái')}</option>{Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
@@ -273,8 +274,8 @@ export default function MarketSourcesAdminPage() {
         )}
         <div className="button-row market-pagination"><Button variant="secondary" type="button" disabled={pageIndex === 0 || loading} onClick={() => setPageIndex((current) => Math.max(0, current - 1))}>{t('Trang trước')}</Button><span aria-live="polite">{t('Trang')}{' '}{pageIndex + 1}</span><Button variant="secondary" type="button" disabled={!nextAfter || loading} onClick={moveNextPage}>{t('Trang sau')}</Button></div>
       </Card>
-      {creating && <SourceEditor onCancel={() => { detailRequestId.current += 1; setDetailLoading(false); setCreating(false); }} onSaved={(source, message) => { detailRequestId.current += 1; setDetailLoading(false); setCreating(false); setSelected(source); setNotice(message); void loadPage(); }} />}
-      {selected && <><SourceEditor key={selected.id} source={selected} onCancel={() => { detailRequestId.current += 1; setSelected(null); }} onSaved={(source, message) => { detailRequestId.current += 1; setSelected(source); setNotice(message); void loadPage(); }} /><Card className="content-card market-source-actions" aria-labelledby="source-actions-title"><h2 id="source-actions-title">{t('Thao tác trạng thái')}</h2><p>{t('Chuyển trạng thái luôn được kiểm tra lại phía máy chủ. Chỉ được Từ chối khi tiêu chí ToS/pháp lý được đánh dấu Không đạt.')}</p>{selected.needsAnotherAdminToActivate && ['candidate', 'hidden'].includes(selected.status) && <p className="notice" role="status">{t('Bạn là người tạo hoặc sửa phiếu gần nhất, nên một Quản trị nền tảng khác phải kích hoạt nguồn này.')}</p>}<div className="button-row">{allowedMarketSourceTransitions(selected).map((nextStatus) => <Button key={nextStatus} variant={['archived', 'rejected'].includes(nextStatus) ? 'danger' : 'secondary'} type="button" disabled={busySourceId === selected.id} onClick={() => transition(selected, nextStatus)}>{busySourceId === selected.id ? t('Đang cập nhật…') : t('Chuyển sang {value}', { value: STATUS_LABELS[nextStatus] })}</Button>)}</div>{allowedMarketSourceTransitions(selected).length === 0 && <p role="status">{t('Nguồn này không còn chuyển trạng thái nào khả dụng.')}</p>}</Card></>}
+      {creating && <RevealPanel key="new" className="grid gap-5">{feedback}<SourceEditor onCancel={() => { detailRequestId.current += 1; setDetailLoading(false); setCreating(false); }} onSaved={(source, message) => { detailRequestId.current += 1; setDetailLoading(false); setCreating(false); setSelected(source); setNotice(message); void loadPage(); }} /></RevealPanel>}
+      {selected && <RevealPanel key={selected.id} className="grid gap-5">{feedback}<SourceEditor key={selected.id} source={selected} onCancel={() => { detailRequestId.current += 1; setSelected(null); }} onSaved={(source, message) => { detailRequestId.current += 1; setSelected(source); setNotice(message); void loadPage(); }} /><Card className="content-card market-source-actions" aria-labelledby="source-actions-title"><h2 id="source-actions-title">{t('Thao tác trạng thái')}</h2><p>{t('Chỉ từ chối được khi tiêu chí điều khoản và pháp lý được đánh dấu Không đạt.')}</p>{selected.needsAnotherAdminToActivate && ['candidate', 'hidden'].includes(selected.status) && <p className="notice" role="status">{t('Bạn là người tạo hoặc sửa phiếu gần nhất, nên một Quản trị nền tảng khác phải kích hoạt nguồn này.')}</p>}<div className="button-row">{allowedMarketSourceTransitions(selected).map((nextStatus) => <Button key={nextStatus} variant={['archived', 'rejected'].includes(nextStatus) ? 'danger' : 'secondary'} type="button" disabled={busySourceId === selected.id} onClick={() => transition(selected, nextStatus)}>{busySourceId === selected.id ? t('Đang cập nhật…') : t('Chuyển sang {value}', { value: STATUS_LABELS[nextStatus] })}</Button>)}</div>{allowedMarketSourceTransitions(selected).length === 0 && <p role="status">{t('Nguồn này không còn chuyển trạng thái nào khả dụng.')}</p>}</Card></RevealPanel>}
     </div>
   );
 }

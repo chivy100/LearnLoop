@@ -6,6 +6,7 @@ import {
 } from '../../src/modules/community/community-closure.participant.js';
 import { createCommunityService } from '../../src/modules/community/community.service.js';
 import { createAuditWriter } from '../../src/modules/trust-governance/audit-writer.js';
+import { createFakeNotifier } from '../helpers/fake-notifier.js';
 
 const EVENT_ID = '11111111-1111-4111-8111-111111111111';
 const GROUP_1_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
@@ -74,6 +75,7 @@ function createFakeCommunityDb({
                 role_code: gm.role_code,
                 membership_status: gm.status,
                 group_public_id: sg.public_id,
+                group_name: 'Nhóm học A',
                 visibility: sg.visibility,
                 organization_id: sg.organization_id,
                 group_status: sg.status,
@@ -106,6 +108,7 @@ function createFakeCommunityDb({
                 user_status: u.status,
                 email_verified_at: u.email_verified_at,
                 org_membership_status: om ? om.status : null,
+                has_internal_org_role: om && om.internal !== false ? 1 : 0,
                 organization_status: org ? org.status : null,
               };
             })
@@ -137,6 +140,9 @@ function createFakeCommunityDb({
           sg.status = 'archived';
           return [{ affectedRows: 1 }, []];
         }
+
+        // A pending offer from or to the leaving person ends with the membership.
+        if (sql.startsWith('UPDATE group_owner_offers')) return [{ affectedRows: 0 }, []];
 
         // INSERT INTO audit_logs
         if (sql.startsWith('INSERT INTO audit_logs')) {
@@ -278,7 +284,7 @@ test('scenario 1: non-owner, pending, and archived-group memberships are soft-re
     ],
   });
 
-  const participant = createCommunityClosureParticipant({ auditWriter: createAuditWriter() });
+  const participant = createCommunityClosureParticipant({ auditWriter: createAuditWriter(), notifier: createFakeNotifier() });
   const outcome = await db.runInTransaction(({ tx }) =>
     participant.execute({ tx, closure: closurePayload({ source: 'self_delete' }), actorUserId: 1 }),
   );
@@ -316,7 +322,7 @@ test('scenario 2: co-owner closure keeps group active and soft-removes only the 
     ],
   });
 
-  const participant = createCommunityClosureParticipant({ auditWriter: createAuditWriter() });
+  const participant = createCommunityClosureParticipant({ auditWriter: createAuditWriter(), notifier: createFakeNotifier() });
   const outcome = await db.runInTransaction(({ tx }) =>
     participant.execute({ tx, closure: closurePayload({ source: 'self_delete' }), actorUserId: 1 }),
   );
@@ -350,7 +356,7 @@ test('scenario 2b: ineligible co-owner does not satisfy co-owner requirement; cl
     ],
   });
 
-  const participant = createCommunityClosureParticipant({ auditWriter: createAuditWriter() });
+  const participant = createCommunityClosureParticipant({ auditWriter: createAuditWriter(), notifier: createFakeNotifier() });
   const outcome = await db.runInTransaction(({ tx }) =>
     participant.execute({ tx, closure: closurePayload({ source: 'platform_admin' }), actorUserId: 99 }),
   );
@@ -379,7 +385,7 @@ test('scenario 3: sole owner transfers only to designated eligible successor (in
     ],
   });
 
-  const participant = createCommunityClosureParticipant({ auditWriter: createAuditWriter() });
+  const participant = createCommunityClosureParticipant({ auditWriter: createAuditWriter(), notifier: createFakeNotifier() });
   const outcome = await db.runInTransaction(({ tx }) =>
     participant.execute({
       tx,
@@ -562,7 +568,7 @@ test('scenario 5: sole owner with no eligible members archives the group and rem
     ],
   });
 
-  const participant = createCommunityClosureParticipant({ auditWriter: createAuditWriter() });
+  const participant = createCommunityClosureParticipant({ auditWriter: createAuditWriter(), notifier: createFakeNotifier() });
   const outcome = await db.runInTransaction(({ tx }) =>
     participant.execute({ tx, closure: closurePayload({ source: 'self_delete' }), actorUserId: 1 }),
   );
@@ -610,13 +616,13 @@ test('scenario 6: sole owner with eligible members requires successor (409 on pl
       ],
     });
     const outcome = await db.runInTransaction(({ tx }) =>
-      createCommunityClosureParticipant({ auditWriter: createAuditWriter() }).execute({ tx, closure }),
+      createCommunityClosureParticipant({ auditWriter: createAuditWriter(), notifier: createFakeNotifier() }).execute({ tx, closure }),
     );
     assert.equal(outcome.rolledBack, true);
     assert.equal(outcome.error.statusCode, 409);
     assert.equal(outcome.error.code, 'GROUP_OWNER_SUCCESSOR_REQUIRED');
-    assert.equal(outcome.error.details[0].issue, 'GROUP_OWNER_SUCCESSOR_REQUIRED');
-    assert.match(outcome.error.details[0].message, new RegExp(GROUP_1_ID, 'u'));
+    assert.equal(outcome.error.details[0].issue, closure.source === 'self_delete' ? 'TRANSFER_GROUP_FIRST' : 'GROUP_OWNER_SUCCESSOR_REQUIRED');
+    assert.equal(outcome.error.details[0].message, 'Nhóm học A', 'the refusal names the group');
     assert.equal(db.getGroup(10).status, 'active');
     assert.equal(db.getMembership(10, 1).role_code, 'group_owner');
     assert.equal(db.getMembership(10, 4).role_code, 'member');
@@ -642,7 +648,7 @@ test('scenario 7 & 8: multi-group mixed transfer/archive succeeds atomically in 
   // Success path
   const okDb = buildDb();
   const okOutcome = await okDb.runInTransaction(({ tx }) =>
-    createCommunityClosureParticipant({ auditWriter: createAuditWriter() }).execute({
+    createCommunityClosureParticipant({ auditWriter: createAuditWriter(), notifier: createFakeNotifier() }).execute({
       tx,
       closure: closurePayload({
         communityOwnerSuccessors: [{ groupPublicId: GROUP_2_ID, successorUserPublicId: USER_MEMBER_PUBLIC_ID }],
@@ -662,7 +668,7 @@ test('scenario 7 & 8: multi-group mixed transfer/archive succeeds atomically in 
   // Failure on 2nd group (missing successor) rolls back group 1 archive & audit log
   const failMissingDb = buildDb();
   const failMissing = await failMissingDb.runInTransaction(({ tx }) =>
-    createCommunityClosureParticipant({ auditWriter: createAuditWriter() }).execute({
+    createCommunityClosureParticipant({ auditWriter: createAuditWriter(), notifier: createFakeNotifier() }).execute({
       tx,
       closure: closurePayload({ communityOwnerSuccessors: [] }),
       actorUserId: 99,
@@ -696,7 +702,7 @@ test('scenario 7 & 8: multi-group mixed transfer/archive succeeds atomically in 
     },
   });
   const dbErrorOutcome = await dbErrorDb.runInTransaction(({ tx }) =>
-    createCommunityClosureParticipant({ auditWriter: createAuditWriter() }).execute({
+    createCommunityClosureParticipant({ auditWriter: createAuditWriter(), notifier: createFakeNotifier() }).execute({
       tx,
       closure: closurePayload({
         communityOwnerSuccessors: [{ groupPublicId: GROUP_2_ID, successorUserPublicId: USER_MEMBER_PUBLIC_ID }],
@@ -729,7 +735,7 @@ test('scenario 9: exact caller tx is propagated to every SQL query and audit wri
       auditCalls.push(event);
     },
   };
-  const participant = createCommunityClosureParticipant({ auditWriter });
+  const participant = createCommunityClosureParticipant({ auditWriter, notifier: createFakeNotifier() });
   const outcome = await db.runInTransaction(({ tx }) =>
     participant.execute({
       tx,
@@ -770,7 +776,7 @@ test('scenario 10: preserves posts, comments, reports, and moderation_actions an
   });
 
   const outcome = await db.runInTransaction(({ tx }) =>
-    createCommunityClosureParticipant({ auditWriter: createAuditWriter() }).execute({
+    createCommunityClosureParticipant({ auditWriter: createAuditWriter(), notifier: createFakeNotifier() }).execute({
       tx,
       closure: closurePayload({
         communityOwnerSuccessors: [{ groupPublicId: GROUP_1_ID, successorUserPublicId: USER_MEMBER_PUBLIC_ID }],

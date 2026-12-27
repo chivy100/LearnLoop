@@ -54,9 +54,12 @@ export function createFoundationApp({
           method === 'POST'
           && (/^\/api\/v1\/orgs\/[^/]+\/members$/u.test(path)
             || path === '/api/v1/users/me/delete-request'
+            || path === '/api/v1/users/me/password'
             || path === '/api/v1/admin/orgs'
             || /^\/api\/v1\/admin\/orgs\/[^/]+\/org-admins(?:\/revoke)?$/u.test(path)
             || /^\/api\/v1\/admin\/platform-role-requests(?:\/[^/]+\/decision)?$/u.test(path)
+            || /^\/api\/v1\/admin\/users\/[^/]+\/closure-requests$/u.test(path)
+            || /^\/api\/v1\/admin\/account-closure-requests\/[^/]+\/decision$/u.test(path)
             || /^\/api\/v1\/admin\/security-incidents\/[^/]+\/review$/u.test(path))
         ) return false;
         if (

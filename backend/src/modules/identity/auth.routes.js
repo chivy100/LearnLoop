@@ -1,8 +1,5 @@
 import express from 'express';
-import { z } from 'zod';
-import { DEFAULT_JSON_BODY_LIMIT_BYTES } from '../../config/env.js';
-import { jsonParseErrorMapper, requireJsonContentType } from '../../http/error-handler.js';
-import { validate } from '../../http/middleware/validate.js';
+import { requireJsonContentType } from '../../http/error-handler.js';
 import {
   createCookieCsrfRouteGuard,
   createLoginJsonCsrfGuard,
@@ -106,8 +103,7 @@ export function createAuthRouter({
 }
 
 /**
- * Create Express router for `/api/v1/me`: `GET /contexts`, and `POST /contexts/roles-seen` once the
- * person has read which roles an organization gave them.
+ * Create Express router for `/api/v1/me`: `GET /contexts`.
  * Enforces standard authenticated rate limit: IP limiter -> authenticateMiddleware -> authenticated-user limiter -> handler.
  */
 export function createMeContextsRouter({
@@ -128,17 +124,6 @@ export function createMeContextsRouter({
     authenticateMiddleware,
     rateLimiters.meContextsUser,
     controller.getMyContexts,
-  );
-  router.post(
-    '/contexts/roles-seen',
-    rateLimiters.meContextsIp,
-    authenticateMiddleware,
-    rateLimiters.meContextsUser,
-    requireJsonContentType,
-    express.json({ limit: DEFAULT_JSON_BODY_LIMIT_BYTES, strict: true }),
-    jsonParseErrorMapper,
-    validate({ body: z.strictObject({ seenUntil: z.iso.datetime() }) }),
-    controller.markRolesSeen,
   );
 
   return router;

@@ -10,6 +10,7 @@ import {
   recordEducationAudit,
 } from './education-authz.js';
 import { assertNoBannedKeys } from './suppression-solver.js';
+import { createNotificationWriter } from '../notifications/notification.writer.js';
 import { SHARE_CODES, hasActiveShare } from '../trust-governance/share-grants.js';
 import { hasInternalOrgRole } from '../trust-governance/permission-policy.js';
 import { educationRepository } from './education.repository.js';
@@ -27,6 +28,15 @@ export const YSWD_STATES = Object.freeze([
 
 const YSWD_STATE_SET = new Set(YSWD_STATES);
 const ACTION_REASON_REQUIRED_STATES = new Set(['action_taken', 'not_implemented']);
+
+// An item only moves forward. "Not done" may be taken up again; "done" stays.
+export const YSWD_TRANSITIONS = Object.freeze({
+  received: Object.freeze(['under_review', 'action_taken', 'not_implemented']),
+  under_review: Object.freeze(['action_taken', 'not_implemented']),
+  action_taken: Object.freeze([]),
+  not_implemented: Object.freeze(['under_review']),
+});
+const DONE_PROPOSAL_STATES = new Set(['implemented', 'outcome_reviewed']);
 
 const LIST_ALLOWED_ROLES = Object.freeze(['learner', 'instructor', 'mentor', 'employer', 'org_admin']);
 const MUTATE_ALLOWED_ROLES = Object.freeze(['instructor', 'org_admin']);
@@ -47,14 +57,18 @@ function assertValidYswdStatus(status, ErrorClass) {
 /**
  * Strictly non-PII DTO projection: never exposes published_by_user_id or updated_by_user_id.
  */
-function toYswdDto(row) {
+function toYswdDto(row, { staff = true } = {}) {
   return Object.freeze({
     id: String(row.id),
     organizationId: String(row.organization_id),
     cohortId: row.cohort_id === null || row.cohort_id === undefined ? null : String(row.cohort_id),
-    improvementProposalId: row.improvement_proposal_id === null || row.improvement_proposal_id === undefined
-      ? null
-      : String(row.improvement_proposal_id),
+    cohortName: row.cohort_name ?? null,
+    // Proposals are internal working documents: readers learn nothing about them from the board.
+    ...(staff ? {
+      improvementProposalId: row.improvement_proposal_id === null || row.improvement_proposal_id === undefined
+        ? null
+        : String(row.improvement_proposal_id),
+    } : {}),
     summaryHeadline: row.summary_headline,
     status: row.status,
     actionOrReason: row.action_or_reason ?? null,
@@ -63,7 +77,7 @@ function toYswdDto(row) {
   });
 }
 
-async function assertScopedReferences({ tx, organizationId, cohortId, improvementProposalId, repository, ErrorClass }) {
+async function assertScopedReferences({ tx, organizationId, cohortId, improvementProposalId, status, repository, ErrorClass }) {
   if (cohortId !== null) {
     const cohortRow = await repository.findCohortIdForShare(tx, { cohortId, organizationId });
     if (!cohortRow) {
@@ -91,6 +105,13 @@ async function assertScopedReferences({ tx, organizationId, cohortId, improvemen
         ErrorClass,
       );
     }
+    // The board must not say something the proposal does not: done only when done.
+    if (status === 'action_taken' && !DONE_PROPOSAL_STATES.has(proposal.status)) {
+      fail(409, 'PROPOSAL_NOT_IMPLEMENTED', 'The linked proposal has not been carried out yet', undefined, ErrorClass);
+    }
+    if (status === 'not_implemented' && DONE_PROPOSAL_STATES.has(proposal.status)) {
+      fail(409, 'PROPOSAL_ALREADY_IMPLEMENTED', 'The linked proposal has been carried out', undefined, ErrorClass);
+    }
   }
 }
 
@@ -105,9 +126,15 @@ export function createYswdService({
   runInTransaction = null,
   auditWriter = null,
   repository = educationRepository,
+  notifier = createNotificationWriter(),
   AppError = EducationError,
 } = {}) {
   const withTx = createTransactionRunner({ dbGateway, runInTransaction });
+
+  async function announce(tx, auth, cohortId) {
+    const rows = await repository.findOutcomeReaderUserIds(tx, { organizationId: auth.organizationId, cohortId });
+    await notifier.notify(tx, { event: 'OUTCOME_PUBLISHED', to: rows.map((row) => String(row.user_id)), actorUserId: auth.actorUserId, organizationId: auth.organizationId });
+  }
 
   return Object.freeze({
     async list({ authContext, organizationId, query = {} }) {
@@ -146,7 +173,8 @@ export function createYswdService({
           restrictToMemberCohortsForMembershipId,
           query,
         });
-        return Object.freeze(withPagination(rows.map(toYswdDto), pagination));
+        const staff = auth.roles.some((role) => MUTATE_ALLOWED_ROLES.includes(role));
+        return Object.freeze(withPagination(rows.map((row) => toYswdDto(row, { staff })), pagination));
       });
     },
 
@@ -187,12 +215,16 @@ export function createYswdService({
           repository,
           AppError,
         });
+        if (!cohortId && !auth.isOrgAdmin) {
+          fail(403, 'FORBIDDEN', 'An instructor publishes for one of their cohorts', undefined, AppError);
+        }
 
         await assertScopedReferences({
           tx,
           organizationId: auth.organizationId,
           cohortId,
           improvementProposalId,
+          status,
           repository,
           ErrorClass: AppError,
         });
@@ -226,6 +258,7 @@ export function createYswdService({
             hasProposalLink: improvementProposalId !== null,
           },
         });
+        await announce(tx, auth, cohortId);
 
         return Object.freeze({
           id: itemId,
@@ -269,6 +302,10 @@ export function createYswdService({
           ? assertValidYswdStatus(payload.status, AppError)
           : current.status;
 
+        if (nextStatus !== current.status && !YSWD_TRANSITIONS[current.status].includes(nextStatus)) {
+          fail(409, 'INVALID_STATE_TRANSITION', `Cannot move an item from "${current.status}" to "${nextStatus}"`, undefined, AppError);
+        }
+
         const nextHeadline = payload.summaryHeadline !== undefined || payload.topicSummary !== undefined
           ? normalizeTextField(payload.summaryHeadline ?? payload.topicSummary, {
               fieldName: 'summaryHeadline',
@@ -305,6 +342,9 @@ export function createYswdService({
           current.cohort_id === null || current.cohort_id === undefined ? null : String(current.cohort_id),
           nextCohortId,
         ].filter(Boolean)));
+        if (!auth.isOrgAdmin && (current.cohort_id == null || nextCohortId === null)) {
+          fail(403, 'FORBIDDEN', 'Only an organization admin edits items for the whole organization', undefined, AppError);
+        }
         if (scopedCohorts.length > 0 && !auth.isOrgAdmin && auth.isInstructor) {
           await assertInstructorCohortAssignmentsInTx({
             tx,
@@ -331,6 +371,8 @@ export function createYswdService({
           organizationId: auth.organizationId,
           cohortId: nextCohortId,
           improvementProposalId: nextProposalId,
+          // An item published before this rule keeps its wording editable; its status is checked when it changes.
+          status: nextStatus === current.status ? null : nextStatus,
           repository,
           ErrorClass: AppError,
         });
@@ -363,6 +405,7 @@ export function createYswdService({
             hasProposalLink: nextProposalId !== null,
           },
         });
+        if (nextStatus !== current.status) await announce(tx, auth, nextCohortId);
 
         return Object.freeze({
           id,

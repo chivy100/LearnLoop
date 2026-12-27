@@ -13,6 +13,7 @@ test('an organization-only group can be created: the membership is locked with d
       if (sql.includes('FROM organizations')) return [[{ id: 3, public_id: ORG_PUBLIC_ID, status: 'approved' }]];
       if (sql.includes('FROM org_memberships')) return [[{ id: 9, user_id: 7, organization_id: 3, status: 'active', permission_version: '1' }]];
       if (sql.includes('FROM membership_roles')) return [[{ role_code: 'instructor' }]];
+      if (sql.includes('FROM study_groups') && /name\s*=\s*\?/u.test(sql)) return [[]];
       if (sql.startsWith('SELECT id FROM study_groups')) return [[{ id: 21 }]];
       return [[]];
     },

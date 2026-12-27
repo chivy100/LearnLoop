@@ -14,6 +14,9 @@ export default function EducationDashboardTable({
     ? normalizeServerSuppressedCells(cells)
     : suppressAggregateCells(cells);
 
+  // An outside partner is given no counts, so the column only explains hidden rows.
+  const withCounts = rows.some((row) => Number.isInteger(row.distinctContributorsCount));
+
   return (
     <Card className="p-5 sm:p-6">
       <CardHeader>
@@ -30,7 +33,7 @@ export default function EducationDashboardTable({
               <tr className="border-b border-hairline text-muted">
                 <th scope="col" className="px-3 py-3">{t('Nhóm')}</th>
                 <th scope="col" className="px-3 py-3">{t('Giá trị tổng hợp')}</th>
-                <th scope="col" className="px-3 py-3">{t('Tình trạng hiển thị')}</th>
+                <th scope="col" className="px-3 py-3">{withCounts ? t('Số người góp dữ liệu') : t('Ghi chú')}</th>
               </tr>
             </thead>
             <tbody>
@@ -44,8 +47,8 @@ export default function EducationDashboardTable({
                   </td>
                   <td className="px-3 py-3">
                     {row.suppressed
-                      ? (row.suppression === 'complementary' ? t('Đã ẩn (bổ sung)') : t('Không đủ dữ liệu'))
-                      : t('Khả dụng')}
+                      ? (row.suppression === 'complementary' ? t('Đã ẩn (bổ sung)') : t('Chưa đủ dữ liệu để hiện'))
+                      : row.distinctContributorsCount ?? '—'}
                   </td>
                 </tr>
               ))}

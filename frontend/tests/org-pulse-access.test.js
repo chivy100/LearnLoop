@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { canUseOrganizationPulses } from '../src/api/learning-pulse-access.js';
+import { pageRefusal } from '../src/auth/page-access.js';
 import { createLearningPulseService } from '../../backend/src/modules/support/learning-pulse.service.js';
 import { evaluateAuthorization } from '../../backend/src/modules/trust-governance/permission-policy.js';
 
@@ -68,17 +69,17 @@ test('every organization pulse entry point is guarded and personal check-in stay
   ]);
   const count = (source, pattern) => (source.match(pattern) ?? []).length;
 
-  // Desktop sidebar and mobile drawer.
-  assert.equal(count(shell, /\/support\/pulses`/g), 2);
-  assert.equal(count(shell, /\{canUseOrgPulses && (\(\s*)?<NavLink[^>]*\/support\/pulses`/g), 2);
+  // There is one check-in page: desktop sidebar and mobile drawer each link to it once, with no role condition.
+  assert.equal(count(shell, /\/support\/pulses`/g), 0);
   assert.equal(count(shell, /(?<!&& \(\s*)<NavLink[^>]*to="\/growth\/pulses"/g), 2);
-  assert.equal(count(dashboard, /\/support\/pulses`/g), 1);
-  assert.match(dashboard, /canUseOrganizationPulses\(activeContext\?\.roles\) && \(\s*<ActionRow to=\{`\/orgs\/\$\{encodedOrgId\}\/support\/pulses`\}/);
-  // Direct URL: no API call, no form, canonical FORBIDDEN message.
-  assert.match(page, /if \(deniedMessage\) \{\s*setLoading\(false\);\s*return;/);
-  assert.match(page, /if \(deniedMessage\) \{\s*return \([\s\S]*<CanonicalErrorAlert message=\{deniedMessage\} \/>/);
+  assert.equal(count(dashboard, /\/support\/pulses`/g), 0);
+  assert.match(dashboard, /canUseOrganizationPulses\(activeContext\?\.roles\) && \(\s*<ActionRow to="\/growth\/pulses"/);
+  // Direct URL: the gate answers before the page mounts, so there is no request and no form.
+  const org = (roles) => ({ platformRoles: ['platform_admin'], orgContexts: [{ organizationPublicId: 'o1', organizationStatus: 'approved', roles }] });
+  assert.equal(pageRefusal('/orgs/o1/support/pulses', org(['learner'])), null);
+  assert.equal(pageRefusal('/orgs/o1/support/pulses', org(['mentor'])).reason, 'role');
+  assert.equal(pageRefusal('/growth/pulses', org([])), null);
   // Permission comes from the organization's membership roles, never personal or platform roles.
-  assert.match(page, /canUseOrganizationPulses\(organizationContext\.roles\)/);
-  assert.match(shell, /const activeRoles = \(activeContext\?\.roles \|\| \[\]\)[\s\S]*canUseOrganizationPulses\(activeRoles\)/);
+  assert.match(shell, /const activeRoles = \(activeContext\?\.roles \|\| \[\]\)[\s\S]*mayOpenOrgPage\(page, activeRoles\)/);
   assert.doesNotMatch(page, /platformRoles/);
 });

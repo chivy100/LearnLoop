@@ -10,7 +10,7 @@ import {
 
 function completeSourceForm() {
   const form = emptyMarketSourceForm();
-  Object.assign(form, { name: 'Source', publisherOwner: 'Publisher', referenceUrl: 'https://example.test', evidenceReferenceUrl: 'https://example.test/evidence', legalBasis: 'Public', tosAndDataRightsNotes: 'Reviewed.' });
+  Object.assign(form, { name: 'Source', sourceKind: 'real', geographyScope: 'vn_onsite_hybrid', publisherOwner: 'Publisher', referenceUrl: 'https://example.test', evidenceReferenceUrl: 'https://example.test/evidence', legalBasis: 'Public', tosAndDataRightsNotes: 'Reviewed.' });
   form.rubric = form.rubric.map((item) => ({ ...item, result: 'pass' }));
   return form;
 }
@@ -19,6 +19,11 @@ test('market source form validates required provenance and rejects credential-be
   const form = emptyMarketSourceForm();
   assert.equal(MARKET_SOURCE_CRITERIA.length, 9);
   assert.ok(validateMarketSourceForm(form).name);
+  // Neither is guessed: a real source must not become one because nobody touched the list.
+  assert.ok(validateMarketSourceForm(form).sourceKind);
+  assert.ok(validateMarketSourceForm(form).geographyScope);
+  form.sourceKind = 'real';
+  form.geographyScope = 'vn_onsite_hybrid';
   form.name = 'Source';
   form.publisherOwner = 'Publisher';
   form.referenceUrl = 'https://user:password@example.test/source';
@@ -34,7 +39,7 @@ test('market source form validates required provenance and rejects credential-be
 test('new source rubric starts unreviewed and cannot activate until every criterion is recorded', () => {
   const form = completeSourceForm();
   const unreviewed = emptyMarketSourceForm();
-  Object.assign(unreviewed, { name: 'Source', publisherOwner: 'Publisher', referenceUrl: 'https://example.test', evidenceReferenceUrl: 'https://example.test/evidence', legalBasis: 'Public', tosAndDataRightsNotes: 'Reviewed.' });
+  Object.assign(unreviewed, { name: 'Source', sourceKind: 'real', geographyScope: 'vn_onsite_hybrid', publisherOwner: 'Publisher', referenceUrl: 'https://example.test', evidenceReferenceUrl: 'https://example.test/evidence', legalBasis: 'Public', tosAndDataRightsNotes: 'Reviewed.' });
 
   assert.ok(unreviewed.rubric.every((item) => item.result === ''));
   assert.match(validateMarketSourceForm(unreviewed).rubric, /Đạt hoặc Không đạt/);

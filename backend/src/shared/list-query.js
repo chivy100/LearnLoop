@@ -34,6 +34,12 @@ function integer(query, key, fallback, min, max) {
   return number;
 }
 
+/**
+ * Codes and references live in ASCII columns, and MySQL refuses to compare those with accented text.
+ * Reading the column as utf8mb4 makes such a search find nothing instead of failing.
+ */
+export const asText = (column) => `CONVERT(${column} USING utf8mb4)`;
+
 export function parseListQuery(query, spec) {
   const triggers = ['q', 'sortBy', 'sortOrder', ...Object.keys(spec.filters ?? {})];
   if (spec.ownsPaging !== false) triggers.push('limit', 'offset');
@@ -51,14 +57,14 @@ export function parseListQuery(query, spec) {
   const params = [];
   if (term !== null) {
     const pattern = `%${term.replace(/[\\%_]/gu, '\\$&')}%`;
-    where.push(`(${spec.search.map((column) => `${column} LIKE ?`).join(' OR ')})`);
+    where.push(`(${spec.search.map((column) => `${asText(column)} LIKE ?`).join(' OR ')})`);
     params.push(...spec.search.map(() => pattern));
   }
   for (const [key, column] of Object.entries(spec.filters ?? {})) {
     const value = text(query, key);
     if (value === null) continue;
     if (value.length > MAX_TERM) throw invalid(key, `${key} is too long`);
-    where.push(`${column} = ?`);
+    where.push(`${asText(column)} = ?`);
     params.push(value);
   }
   const direction = sortOrder.toUpperCase();

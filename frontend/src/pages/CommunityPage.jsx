@@ -31,13 +31,20 @@ export default function CommunityPage() {
   const [reactingPostKeys, setReactingPostKeys] = useState(() => new Set());
   const reactionInFlightRef = useRef(new Set());
   const [error, setError] = useState(null);
+  // A refused action is not a failed load: it is shown in the open dialog, or on the page without a reload button.
+  const [actionError, setActionError] = useState(null);
   const [notice, setNotice] = useState('');
 
   // Discovery filters (Community Home)
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTopic, setActiveTopic] = useState('all');
+  // all: everything that can be found; mine: groups joined; managed: groups run as owner or moderator.
+  const [scope, setScope] = useState('all');
   const groupList = useListQuery('createdAt', 'desc');
   const postList = useListQuery('createdAt', 'desc');
+  // A notice can lead to one post: /community/groups/<id>?post=<post id>.
+  const onlyPostId = /^[1-9]\d*$/.exec(new URLSearchParams(location.search).get('post') ?? '')?.[0] ?? null;
+  const postParams = useMemo(() => (onlyPostId ? { postId: onlyPostId, limit: 1 } : postList.params), [onlyPostId, postList.params]);
   const memberList = useListQuery('name');
   const changeGroupList = groupList.change;
   useEffect(() => {
@@ -63,6 +70,7 @@ export default function CommunityPage() {
   const [reportReason, setReportReason] = useState('');
   const [reportDetails, setReportDetails] = useState('');
   const [roleDialog, setRoleDialog] = useState(null);
+  useEffect(() => { setActionError(null); }, [createGroupOpen, composerOpen, reportTarget, groupId]);
 
   const [form, setForm] = useState({
     name: '',
@@ -90,38 +98,36 @@ export default function CommunityPage() {
       if (groupId) {
         const groupResult = await communityApi.getGroup(groupId);
         setGroup(groupResult);
-        setThread(await communityApi.listGroupPosts(groupId, { params: postList.params }));
-        if (groupResult?.viewerRoleCode === 'group_owner') {
+        setThread(await communityApi.listGroupPosts(groupId, { params: postParams }));
+        const runsGroup = groupResult?.status !== 'archived' && ['group_owner', 'group_moderator'].includes(groupResult?.viewerRoleCode);
+        if (runsGroup) {
           setMembers(await communityApi.listGroupMembers(groupId, { params: memberList.params }));
         } else {
           setMembers([]);
         }
-        setJoinRequests(groupResult?.viewerRoleCode === 'group_owner' && groupResult?.visibility === 'restricted'
+        setJoinRequests(runsGroup && groupResult.viewerRoleCode === 'group_owner' && groupResult?.visibility === 'restricted'
           ? await communityApi.listJoinRequests(groupId)
           : { items: [], hasMore: false });
       } else {
-        const publicGroups = await communityApi.listPublicGroups({ params: groupList.params });
-        // Your own groups are not paged with the public ones, so they stay on the first page only.
-        const { q, sortBy, sortOrder, topic } = groupList.params;
-        const mine = status === 'authenticated' && groupList.params.offset === 0
-          ? await communityApi.listMyGroups({ params: { sortBy, sortOrder, limit: 100, ...(q ? { q } : {}), ...(topic ? { topic } : {}) } })
-          : [];
-        setGroupsPagination(publicGroups.pagination ?? null);
-        setGroups(Array.from(new Map([...publicGroups, ...mine].map((item) => [item.publicId, item])).values()));
+        const shown = scope === 'all' || status !== 'authenticated'
+          ? await communityApi.listPublicGroups({ params: groupList.params })
+          : await communityApi.listMyGroups({ params: { ...groupList.params, ...(scope === 'managed' ? { managed: '1' } : {}) } });
+        setGroupsPagination(shown.pagination ?? null);
+        setGroups([...shown]);
       }
     } catch (requestError) {
       setError(requestError);
     } finally {
       setLoading(false);
     }
-  }, [groupId, status, groupList.params, postList.params, memberList.params]);
+  }, [groupId, status, scope, groupList.params, postParams, memberList.params]);
 
   useEffect(() => { void load(); }, [load]);
 
   const reloadThread = useCallback(async () => {
     if (!groupId) return;
-    setThread(await communityApi.listGroupPosts(groupId, { params: postList.params }));
-  }, [groupId, postList.params]);
+    setThread(await communityApi.listGroupPosts(groupId, { params: postParams }));
+  }, [groupId, postParams]);
 
   useEffect(() => {
     setKnownTopics((current) => Array.from(new Set([...current, ...groups.map((item) => item.topic).filter(Boolean)])));
@@ -141,13 +147,13 @@ export default function CommunityPage() {
     event?.preventDefault?.();
     if (busy) return;
     setBusy(true);
-    setError(null);
+    setActionError(null);
     setNotice('');
     try {
       // An action that leaves this group returns false: reloading it would only report it as gone.
       if (await action() !== false) await load();
     } catch (requestError) {
-      setError(requestError);
+      setActionError(requestError);
     } finally {
       setBusy(false);
     }
@@ -164,7 +170,7 @@ export default function CommunityPage() {
       authenticated: status === 'authenticated',
       inFlightKeys: reactionInFlightRef.current,
       reloadThread,
-      setError,
+      setError: setActionError,
       onStart: () => setReactingPostKeys(new Set(reactionInFlightRef.current)),
       onFinish: () => setReactingPostKeys(new Set(reactionInFlightRef.current)),
     });
@@ -176,7 +182,7 @@ export default function CommunityPage() {
     setRoleDialog(null);
     await submit(null, async () => {
       await communityApi.updateGroupMemberRole(groupId, member.publicId, { roleCode: nextRole, charterAcknowledged: true });
-      setNotice(nextRole === 'group_moderator' ? t('Đã bổ nhiệm Điều phối viên nhóm.') : t('Đã thu hồi quyền Điều phối viên nhóm.'));
+      setNotice(nextRole === 'group_moderator' ? t('Đã chỉ định Điều phối viên nhóm.') : t('Đã thu hồi quyền Điều phối viên nhóm.'));
     });
   }
 
@@ -191,6 +197,7 @@ export default function CommunityPage() {
   const groupTitle = groupId ? (cleanSyntheticTitle(group?.name) || t('Thảo luận nhóm học tập')) : t('Cộng đồng học tập');
   const groupVis = VISIBILITY_META[group?.visibility] || VISIBILITY_META.public;
   const GroupVisIcon = groupVis.icon;
+  const archived = group?.status === 'archived';
 
   return (
     <div className="community-page grid gap-5 ll-enter">
@@ -209,7 +216,7 @@ export default function CommunityPage() {
               <ShieldCheck size={15} aria-hidden="true" />
               <span>{t('Quy ước')}</span>
             </Button>
-            {groupId && status === 'authenticated' && (
+            {groupId && status === 'authenticated' && !archived && (
               <Button
                 type="button"
                 variant="primary"
@@ -240,6 +247,7 @@ export default function CommunityPage() {
       />
 
       <CanonicalErrorAlert error={error} onRetry={load} busy={loading} />
+      {!createGroupOpen && !composerOpen && !reportTarget && <CanonicalErrorAlert error={actionError} />}
       {notice && <StatusNotice variant="success" onDismiss={() => setNotice('')}>{notice}</StatusNotice>}
 
       {loading ? (
@@ -249,6 +257,7 @@ export default function CommunityPage() {
         <GroupThread
           memberList={memberList}
           postList={postList}
+          onlyPostId={onlyPostId}
           GroupVisIcon={GroupVisIcon}
           busy={busy}
           decideJoinRequest={decideJoinRequest}
@@ -257,9 +266,9 @@ export default function CommunityPage() {
           form={form}
           group={group}
           groupId={groupId}
-          groupVis={groupVis}
           handleReactionToggle={handleReactionToggle}
           members={members}
+          onActionDone={(text) => { setNotice(text); void load(); }}
           reactingPostKeys={reactingPostKeys}
           set={set}
           setComposerOpen={setComposerOpen}
@@ -285,6 +294,8 @@ export default function CommunityPage() {
             busy={busy}
             filteredGroups={filteredGroups}
             groups={groups}
+            scope={scope}
+            setScope={(next) => { setScope(next); changeGroupList({ offset: 0 }); }}
             searchQuery={searchQuery}
             setActiveTopic={setActiveTopic}
             setCreateGroupOpen={setCreateGroupOpen}
@@ -303,6 +314,8 @@ export default function CommunityPage() {
         composerOpen={composerOpen}
         confirmModeratorChange={confirmModeratorChange}
         createGroupOpen={createGroupOpen}
+        error={actionError}
+        group={group}
         form={form}
         groupId={groupId}
         reportDetails={reportDetails}

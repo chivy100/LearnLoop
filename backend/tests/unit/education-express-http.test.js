@@ -126,6 +126,11 @@ function createInMemoryEducationStore() {
 
       const tx = {
         async execute(sql, params = []) {
+          if (/user_notifications/i.test(sql)) return [/^\s*SELECT/i.test(sql) ? [] : { affectedRows: 1 }];
+          if (/SELECT om\.user_id FROM org_memberships om/i.test(sql)) return [[{ user_id: 1 }]];
+          if (/FROM proposal_updates pu JOIN users/i.test(sql)) return [[]];
+          if (/SELECT id, display_name FROM users WHERE id IN/i.test(sql)) return [[]];
+          if (/FROM aggregate_snapshots[\s\S]*id IN/i.test(sql)) return [snapshots.filter((s) => params.slice(1).map(String).includes(String(s.id)))];
           if (/FROM org_share_grants/.test(sql)) {
             return [String(params[1]) === '103' ? [{ id: 1 }] : []];
           }
@@ -507,7 +512,8 @@ test('Express 5 HTTP runtime covers all 10 routes end-to-end with zero live MySQ
   assert.equal(empReportRes.json.data.meta.roleScope, 'employer');
   // Comparable classes arrive pooled, without class ids or class names.
   assert.equal(empReportRes.json.data.cells.some((c) => c.id === '50' || /Cohort/.test(c.label)), false);
-  const empAlpha = empReportRes.json.data.cells.find((c) => c.id === 'pool-alpha');
+  assert.equal(/alpha/i.test(JSON.stringify(empReportRes.json.data)), false);
+  const empAlpha = empReportRes.json.data.cells.find((c) => c.status === 'AVAILABLE');
   assert.deepEqual(Object.keys(empAlpha.metrics).sort(), ['cohortPoolLabel', 'difficultyRate', 'meanConfidence']);
 
   // Invalid UUID -> 404 RESOURCE_NOT_FOUND
@@ -728,6 +734,11 @@ test('Express 5 HTTP runtime covers all 10 routes end-to-end with zero live MySQ
   assert.equal('publishedByUserId' in yswdDto, false);
   assert.equal('updatedByUserId' in yswdDto, false);
 
+  // "Done" is refused while the linked proposal is still waiting for approval.
+  const earlyRes = await reqJson('PATCH', `/api/v1/orgs/${ORG_PUBLIC_ID}/you-said-we-did/${yswdItemId}`, { userId: '2', body: { status: 'action_taken', actionOrReason: 'Too early.' } });
+  assert.equal(earlyRes.status, 409);
+  assert.equal(earlyRes.json.error.code, 'PROPOSAL_NOT_IMPLEMENTED');
+
   // PATCH update status -> 200
   const patchYswdRes = await reqJson(
     'PATCH',
@@ -735,13 +746,13 @@ test('Express 5 HTTP runtime covers all 10 routes end-to-end with zero live MySQ
     {
       userId: '2',
       body: {
-        status: 'action_taken',
-        actionOrReason: 'Published annotated SQL join diagrams.',
+        status: 'under_review',
+        actionOrReason: 'Drafting annotated SQL join diagrams.',
       },
     },
   );
   assert.equal(patchYswdRes.status, 200);
-  assert.equal(patchYswdRes.json.data.status, 'action_taken');
+  assert.equal(patchYswdRes.json.data.status, 'under_review');
 
   // regression over HTTP: cohortId: null vs cohort-scoped proposal -> 422 VALIDATION_ERROR
   const mismatchCreateRes = await reqJson(

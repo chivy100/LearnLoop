@@ -28,8 +28,9 @@ function harness({ actorRoles = ['learner'], actorMembership = 'active', orgStat
     }
     if (text.startsWith('SELECT role_code FROM membership_roles')) return [all.find((p) => p.id === params[0]).roles.map((role_code) => ({ role_code }))];
     if (text.startsWith('SELECT u.id, u.public_id, u.display_name')) {
-      const [org] = params;
-      const self = text.includes('u.id <> ?') ? params[1] : null;
+      // The first value is the class whose staff are listed first.
+      const [, org] = params;
+      const self = text.includes('u.id <> ?') ? params[2] : null;
       const like = text.includes('LIKE ?') ? params.at(-1) : undefined;
       const term = like?.slice(1, -1).replace(/\\(.)/gu, '$1').toLowerCase();
       return [all.filter((p) => p.org === org && p.id !== self && p.membership === 'active' && (p.status ?? 'active') === 'active' && (!text.includes('email_verified_at') || p.verified !== false)

@@ -3,6 +3,7 @@ import { createContentTypeGuard } from '../../http/error-handler.js';
 import { requireRole } from '../../http/middleware/require-role.js';
 import { createDuplicateSubmissionGuard } from '../../http/middleware/duplicate-guard.js';
 import { validate } from '../../http/middleware/validate.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { createCommunityController, createPlatformModerationController } from './community.controller.js';
 import { communityRequests } from './community.schemas.js';
 
@@ -18,6 +19,10 @@ export function createCommunityRouter({ communityService, authenticateMiddleware
   const requiredAuth = (req, res, next) => authenticateMiddleware(req, res, next);
   const once = createDuplicateSubmissionGuard();
   const json = createContentTypeGuard({ allowedTypes: ['application/json'] });
+  // Public references are plain ASCII. A hand-typed address with other letters names nothing.
+  const reference = (_req, _res, next, value) => next(/^[\x21-\x7e]+$/u.test(value) ? undefined : new AppError({ statusCode: 404, code: 'RESOURCE_NOT_FOUND', message: 'Community resource not found' }));
+  router.param('groupId', reference);
+  router.param('userId', reference);
 
   router.get('/charter', controller.charter);
   router.get('/groups', optionalAuth, controller.listPublicGroups);
@@ -33,8 +38,18 @@ export function createCommunityRouter({ communityService, authenticateMiddleware
   router.patch('/groups/:groupId/members/:userId/role', requiredAuth, json, validate({ body: communityRequests.moderatorRole }), controller.assignGroupModerator);
   router.post('/groups/:groupId/members/:userId/ownership', requiredAuth, json, validate({ body: communityRequests.charterOnly }), controller.transferOwnership);
   router.post('/groups/:groupId/archive', requiredAuth, json, validate({ body: communityRequests.charterOnly }), controller.archiveGroup);
+  router.post('/groups/:groupId/restore', requiredAuth, json, validate({ body: communityRequests.restoreGroup }), controller.restoreGroup);
+  router.post('/groups/:groupId/ownership-offer/decision', requiredAuth, json, validate({ body: communityRequests.ownerOfferDecision }), controller.decideOwnerOffer);
+  router.get('/groups/:groupId/blocked-members', requiredAuth, controller.listBlockedMembers);
+  router.post('/groups/:groupId/members/:userId/remove', requiredAuth, json, validate({ body: communityRequests.memberReason }), controller.removeGroupMember);
+  router.post('/groups/:groupId/members/:userId/block', requiredAuth, json, validate({ body: communityRequests.memberReason }), controller.blockGroupMember);
+  router.post('/groups/:groupId/members/:userId/unblock', requiredAuth, json, validate({ body: communityRequests.noFields }), controller.unblockGroupMember);
   router.get('/groups/:groupId/posts', optionalAuth, controller.listThreads);
   router.post('/groups/:groupId/posts', requiredAuth, json, validate({ body: communityRequests.post }), once, controller.createPost);
+  router.patch('/groups/:groupId/posts/:postId', requiredAuth, json, validate({ body: communityRequests.editPost }), controller.editPost);
+  router.delete('/groups/:groupId/posts/:postId', requiredAuth, controller.deletePost);
+  router.patch('/groups/:groupId/comments/:commentId', requiredAuth, json, validate({ body: communityRequests.editComment }), controller.editComment);
+  router.delete('/groups/:groupId/comments/:commentId', requiredAuth, controller.deleteComment);
   router.get('/groups/:groupId/posts/:postId/comments', optionalAuth, controller.listThreadComments);
   router.post('/groups/:groupId/posts/:postId/comments', requiredAuth, json, validate({ body: communityRequests.comment }), once, controller.createComment);
   router.put('/groups/:groupId/items/:type/:id/reaction', requiredAuth, json, validate({ body: communityRequests.reaction }), controller.react);

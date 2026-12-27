@@ -4,12 +4,15 @@ import { randomUUID } from 'node:crypto';
 import { AppError } from '../../shared/errors/app-error.js';
 import { evaluateAuthorization, hasInternalOrgRole } from '../trust-governance/permission-policy.js';
 import { createCommunityRepository } from './community.repository.js';
+import { createNotificationWriter } from '../notifications/notification.writer.js';
 import {
   parseCharterGatedAction,
   parseComment,
+  parseContentEdit,
   parseContentReport,
   parseCreateGroup,
   parseGroupUpdate,
+  parseMemberReason,
   parseMembershipDecision,
   parseModerationAction,
   parsePageSize,
@@ -17,13 +20,17 @@ import {
   parsePost,
   parseReaction,
   parseModeratorRole,
+  parseOwnerOfferDecision,
 } from './community.schemas.js';
 
 const PUBLIC_GROUP_LIST = Object.freeze({ search: ['name', 'topic', 'description'], sorts: { createdAt: 'createdAt', name: 'name', members: 'memberCount' }, filters: { topic: 'topic' }, defaultSort: 'createdAt', defaultOrder: 'desc', tiebreak: 'publicId', ownsPaging: false });
-const MY_GROUP_LIST = Object.freeze({ search: ['name', 'topic', 'description'], sorts: { createdAt: 'createdAt', name: 'name', members: 'memberCount' }, filters: { topic: 'topic', visibility: 'visibility' }, defaultSort: 'createdAt', defaultOrder: 'desc', tiebreak: 'publicId', ownsPaging: false });
+const MY_GROUP_LIST = Object.freeze({ search: ['name', 'topic', 'description'], sorts: { createdAt: 'createdAt', name: 'name', members: 'memberCount' }, filters: { topic: 'topic', visibility: 'visibility', managed: 'managed' }, defaultSort: 'createdAt', defaultOrder: 'desc', tiebreak: 'publicId', ownsPaging: false });
 const GROUP_MEMBER_LIST = Object.freeze({ search: ['displayName'], sorts: { name: 'displayName', role: 'roleCode' }, filters: { role: 'roleCode' }, defaultSort: 'name', defaultOrder: 'asc', tiebreak: 'publicId', ownsPaging: false });
-const THREAD_LIST = Object.freeze({ search: ['title', 'body', 'authorDisplayName'], sorts: { createdAt: 'createdAt', title: 'title' }, filters: { postType: 'postType' }, defaultSort: 'createdAt', defaultOrder: 'desc', tiebreak: 'id', ownsPaging: false });
+const THREAD_LIST = Object.freeze({ search: ['title', 'body', 'authorDisplayName'], sorts: { createdAt: 'createdAt', title: 'title' }, filters: { postType: 'postType', postId: 'id' }, defaultSort: 'createdAt', defaultOrder: 'desc', tiebreak: 'id', ownsPaging: false });
 const QUEUE_LIST = Object.freeze({ search: ['contentTitle', 'contentBody', 'authorDisplayName'], sorts: { priority: 'priority', createdAt: 'createdAt', reason: 'reasonCategory' }, filters: { targetType: 'targetType', reason: 'reasonCategory' }, defaultSort: 'createdAt', defaultOrder: 'asc', tiebreak: 'reportId', ownsPaging: false });
+const HISTORY_LIST = Object.freeze({ ...QUEUE_LIST, sorts: { ...QUEUE_LIST.sorts, decidedAt: 'decidedAt' }, defaultSort: 'decidedAt', defaultOrder: 'desc', ownsPaging: true });
+const DELETED_LIST = Object.freeze({ search: QUEUE_LIST.search, sorts: { createdAt: 'createdAt', deletedAt: 'deletedAt' }, filters: { targetType: 'targetType' }, defaultSort: 'deletedAt', defaultOrder: 'desc', tiebreak: 'contentKey' });
+const MODERATOR_ROLES = Object.freeze(['group_owner', 'group_moderator']);
 
 export const COMMUNITY_CHARTER_VERSION = '1.0';
 export const COMMUNITY_CHARTER = Object.freeze({
@@ -56,6 +63,18 @@ function normalizeViewerReaction(value) {
   if (typeof value !== 'string') return null;
   const normalized = value.toLowerCase();
   return VALID_VIEWER_REACTIONS.has(normalized) ? normalized : null;
+}
+function requireModerator(context) {
+  const member = requireMember(context);
+  if (!MODERATOR_ROLES.includes(member.role_code)) throw fail(403, 'FORBIDDEN', 'Group Moderator access is required');
+  return member;
+}
+/** An archived group stays readable for its own members; for everyone else it is gone. */
+function requireReadableGroup(context) {
+  const { group, groupMembership } = context.community;
+  const isMember = groupMembership?.status === 'active';
+  if (group.status === 'active' ? group.visibility !== 'public' && !isMember : !isMember) throw notFound();
+  return group;
 }
 function isOwner(context) { return context.community?.groupMembership?.status === 'active' && context.community.groupMembership.role_code === 'group_owner'; }
 // Every organisation scope in this module guards organisation-only space, so an outside partner
@@ -92,7 +111,7 @@ async function loadCommunityContext(repository, tx, { userId, groupPublicId = nu
   membership = outsiderAsNonMember(membership, roles);
   const orgScope = group?.organization_id || requestedOrgPublicId ? {
     requestedOrgId: group?.organization_id ?? organization?.id ?? null,
-    organization: organization ? { id: organization.id, status: organization.status } : null,
+    organization: organization ? { id: organization.id, name: organization.name, status: organization.status } : null,
     membership: membership ? {
       organizationId: membership.organization_id,
       userId: membership.user_id,
@@ -137,7 +156,7 @@ async function lockCommunityContext(repository, tx, context, userId, { includePl
   }
   const orgScope = context.orgScope ? {
     ...context.orgScope,
-    organization: organization ? { id: organization.id, status: organization.status } : null,
+    organization: organization ? { id: organization.id, name: organization.name, status: organization.status } : null,
     membership: orgMembership ? {
       organizationId: orgMembership.organization_id,
       userId: orgMembership.user_id,
@@ -168,10 +187,15 @@ async function lockPlatformGroupContext(repository, tx, context, userId) {
   };
 }
 
-export function createCommunityService({ dbGateway, coordinator, auditWriter, repository = createCommunityRepository() }) {
+export function createCommunityService({ dbGateway, coordinator, auditWriter, repository = createCommunityRepository(), notifier = createNotificationWriter() }) {
   if (!dbGateway || typeof dbGateway.withTransaction !== 'function') throw new Error('Community requires DbGateway');
   if (!coordinator || typeof coordinator.runAuthorizedTransaction !== 'function') throw new Error('Community requires the shared trust-governance transaction coordinator');
   if (!auditWriter || typeof auditWriter.record !== 'function') throw new Error('Community requires the shared audit writer');
+
+  // Every notice about a group carries the same context; the caller says what happened and to whom.
+  function tell(tx, group, actorUserId, { params = {}, ...notice }) {
+    return notifier.notify(tx, { ...notice, actorUserId, organizationId: group.organization_id ?? null, params: { groupName: group.name ?? null, ...params } });
+  }
 
   function transact({ authContext, groupPublicId = null, organizationPublicId = null, auditEvent = null, requiredPlatformRoles = null, platformGroupScope = false, readOnly = false, action }) {
     if (!authContext?.userId) throw unauthorized();
@@ -185,9 +209,47 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
         : lockCommunityContext(repository, tx, liveContext, authContext.userId, { includePlatformRoles: Boolean(requiredPlatformRoles), readOnly }),
       authzCriteria: { expectedTokenVersion: authContext.tokenVersion, ...(requiredPlatformRoles ? { requiredPlatformRoles } : {}) },
       auditEvent,
-      action,
+      // A platform moderator acts outside any organization scope, so the group's organization is named for the audit.
+      action: !platformGroupScope ? action : async (context) => {
+        const result = await action(context);
+        return { ...result, auditOverrides: { ...result?.auditOverrides, organizationId: context.liveContext.community.group.organization_id ?? null } };
+      },
       retrySafe: false,
     });
+  }
+
+  /** Two running groups with one name in one organization are allowed, but only on purpose. */
+  async function warnAboutSameName(tx, { organizationId, name, exceptGroupId, allowed }) {
+    if (!organizationId || allowed || name === undefined) return;
+    if (await repository.findSameNameInOrganization(tx, { organizationId, name, exceptGroupId })) {
+      throw fail(409, 'GROUP_NAME_IN_USE', 'Another group of this organization already has this name');
+    }
+  }
+
+  /** The author's own post or comment, locked, while it may still be changed. */
+  async function lockOwnContent(tx, { liveContext, authContext, targetType, targetId }) {
+    const group = requireActiveGroup(liveContext);
+    requireMember(liveContext);
+    const content = /^[1-9]\d{0,19}$/u.test(String(targetId)) ? await repository.findContentForAuthorUpdate(tx, { targetType, targetId, groupId: group.id }) : null;
+    if (!content || content.visibility_status !== 'visible') throw notFound();
+    if (String(content.author_user_id) !== String(authContext.userId)) throw fail(403, 'FORBIDDEN', 'Only the author can change this content');
+    if (await repository.hasOpenReport(tx, { targetType, targetId: content.id })) throw fail(409, 'CONTENT_UNDER_REVIEW', 'This content was reported and cannot be changed until a moderator has decided');
+    return content;
+  }
+
+  /** A page of reports for one of the moderation views, with the reader's own reports marked. */
+  async function queuePage(tx, { query, limit, offset, authContext, load, countOverdue, platform = false }) {
+    const view = ['hidden', 'history'].includes(query?.view) ? query.view : '';
+    const list = parseListQuery(view === 'history' ? { limit, offset, ...query, sortBy: query.sortBy ?? 'decidedAt' } : query, view === 'history' ? HISTORY_LIST : QUEUE_LIST);
+    const pageSize = parsePageSize(limit === undefined ? undefined : String(limit));
+    const pageOffset = parsePageOffset(offset === undefined ? undefined : String(offset));
+    const result = await load({ viewerUserId: authContext.userId, view, pageSize, pageOffset, list });
+    // Counted after the page is read, over the whole queue.
+    const overdueTotal = view === '' ? await countOverdue() : 0;
+    const toItem = (row) => queueItem(row, authContext.userId, platform);
+    if (result.found) return { items: result.found.rows.map(toItem), pagination: { ...result.found.pagination, overdueTotal } };
+    const hasMore = result.rows.length > pageSize;
+    return { items: (hasMore ? result.rows.slice(0, pageSize) : result.rows).map(toItem), pagination: { limit: pageSize, offset: pageOffset, hasMore, overdueTotal } };
   }
 
   return Object.freeze({
@@ -231,6 +293,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
         action: async ({ tx, liveContext }) => {
           evaluateAuthorization({ user: liveContext.user, expectedTokenVersion: authContext.tokenVersion, orgScope: liveContext.orgScope });
           if (input.visibility === 'org_restricted' && !liveContext.orgScope?.membership) throw fail(404, 'RESOURCE_NOT_FOUND', 'Organization resource not found');
+          await warnAboutSameName(tx, { organizationId: input.visibility === 'org_restricted' ? liveContext.orgScope.requestedOrgId : null, name: input.name, allowed: input.allowDuplicateName });
           await repository.insertStudyGroup(tx, {
             publicId,
             visibility: input.visibility,
@@ -259,8 +322,12 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
           if (group.visibility === 'org_restricted' && !liveContext.orgScope?.membership) throw fail(404, 'RESOURCE_NOT_FOUND', 'Study group not found');
           const status = group.visibility === 'restricted' ? 'pending' : 'active';
           const current = liveContext.community.groupMembership;
+          if (current?.status === 'blocked') throw fail(403, 'GROUP_MEMBER_BLOCKED', 'The owner of this study group has blocked you from joining');
           if (!current || ['left', 'removed'].includes(current.status)) {
             await repository.upsertJoinMembership(tx, group.id, authContext.userId, status);
+            if (status === 'pending') {
+              await tell(tx, group, authContext.userId, { event: 'GROUP_JOIN_REQUESTED', to: await repository.listGroupUserIds(tx, group.id, { roles: ['group_owner'] }), subjectRef: groupPublicId, params: { groupId: groupPublicId } });
+            }
           }
           const summary = await repository.findGroupMembershipSummary(tx, group.id, authContext.userId);
           return { statusCode: 200, data: summary };
@@ -274,35 +341,63 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
         authContext, groupPublicId,
         auditEvent: { requestId, actionCode: 'COMMUNITY_GROUP_LEFT', targetType: 'study_group', targetRef: groupPublicId, outcome: 'success' },
         action: async ({ tx, liveContext }) => {
-          requireActiveGroup(liveContext);
           const member = requireMember(liveContext);
           if (member.role_code === 'group_owner') throw fail(409, 'LAST_GROUP_OWNER_PROTECTED', 'The Group Owner cannot leave. Hand the group to another member first, or archive it');
+          await repository.cancelPendingOwnerOffers(tx, { groupId: liveContext.community.group.id, userId: authContext.userId });
           await repository.markMembershipLeft(tx, member.id);
           return { statusCode: 200, data: { membershipStatus: 'left' } };
         },
       });
     },
 
+    /** Offers the group to a member. Nothing changes hands until that person accepts. */
     async transferOwnership({ authContext, groupPublicId, userPublicId, payload, requestId }) {
       parseCharterGatedAction(payload, []);
       return transact({
         authContext, groupPublicId,
-        auditEvent: { requestId, actionCode: 'COMMUNITY_GROUP_OWNERSHIP_TRANSFERRED', targetType: 'study_group_member', targetRef: `${groupPublicId}:${userPublicId}`, outcome: 'success' },
+        auditEvent: { requestId, actionCode: 'COMMUNITY_GROUP_OWNERSHIP_OFFERED', targetType: 'study_group_member', targetRef: `${groupPublicId}:${userPublicId}`, outcome: 'success' },
         action: async ({ tx, liveContext }) => {
           const group = requireActiveGroup(liveContext);
           if (!isOwner(liveContext)) throw fail(403, 'FORBIDDEN', 'Only this study group’s owner can hand it over');
           const targetUser = await repository.findActiveUserIdByPublicId(tx, userPublicId);
           const targetMember = targetUser ? await repository.findMembershipForUpdate(tx, group.id, targetUser.id) : null;
           if (!targetMember || targetMember.status !== 'active' || targetMember.role_code === 'group_owner') throw notFound();
-          // Both rows change in this transaction, so the group is never left without an owner.
-          await repository.promoteMembershipToOwner(tx, targetMember.id);
-          await repository.demoteMembershipToModerator(tx, liveContext.community.groupMembership.id);
-          await repository.seedGroupModeratorOnboarding(tx, targetUser.id, group.id);
-          return { statusCode: 200, data: { userPublicId, roleCode: 'group_owner' } };
+          if (await repository.findPendingOwnerOffer(tx, group.id, { lock: true })) throw fail(409, 'GROUP_OWNER_OFFER_PENDING', 'Someone has already been asked to take over this group');
+          await repository.insertOwnerOffer(tx, { groupId: group.id, fromUserId: authContext.userId, toUserId: targetUser.id });
+          await tell(tx, group, authContext.userId, { event: 'GROUP_OWNER_OFFERED', to: targetUser.id, params: { groupId: groupPublicId } });
+          return { statusCode: 201, data: { userPublicId, status: 'pending' } };
         },
       });
     },
 
+    async decideOwnerOffer({ authContext, groupPublicId, payload, requestId }) {
+      const decision = parseOwnerOfferDecision(payload);
+      const outcome = { accept: 'accepted', decline: 'declined', cancel: 'cancelled' }[decision];
+      return transact({
+        authContext, groupPublicId,
+        auditEvent: { requestId, actionCode: decision === 'accept' ? 'COMMUNITY_GROUP_OWNERSHIP_TRANSFERRED' : `COMMUNITY_GROUP_OWNERSHIP_OFFER_${outcome.toUpperCase()}`, targetType: 'study_group', targetRef: groupPublicId, outcome: 'success' },
+        action: async ({ tx, liveContext }) => {
+          const group = requireActiveGroup(liveContext);
+          const me = requireMember(liveContext);
+          const offer = await repository.findPendingOwnerOffer(tx, group.id, { lock: true });
+          const expected = decision === 'cancel' ? offer?.offered_by_user_id : offer?.offered_to_user_id;
+          if (!offer || String(expected) !== String(authContext.userId)) throw fail(409, 'STATE_CONFLICT', 'This offer is no longer waiting for you');
+          if (decision === 'accept') {
+            const from = await repository.findMembershipForUpdate(tx, group.id, offer.offered_by_user_id);
+            if (from?.status !== 'active' || from.role_code !== 'group_owner') throw fail(409, 'STATE_CONFLICT', 'The person who made this offer no longer owns the group');
+            // Both rows change in this transaction, so the group always has exactly one owner.
+            await repository.demoteMembershipToModerator(tx, from.id);
+            await repository.promoteMembershipToOwner(tx, me.id);
+            await repository.seedGroupModeratorOnboarding(tx, authContext.userId, group.id);
+          }
+          await repository.finishOwnerOffer(tx, { offerId: offer.id, status: outcome });
+          await tell(tx, group, authContext.userId, { event: 'GROUP_OWNER_OFFER_DECIDED', to: decision === 'cancel' ? offer.offered_to_user_id : offer.offered_by_user_id, params: { groupId: groupPublicId, status: outcome } });
+          return { statusCode: 200, data: { status: outcome } };
+        },
+      });
+    },
+
+    /** Archiving makes the group read-only for its members; the owner can bring it back. */
     async archiveGroup({ authContext, groupPublicId, payload, requestId }) {
       parseCharterGatedAction(payload, []);
       return transact({
@@ -314,10 +409,82 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
           // An archived group can no longer be moderated, so nothing may still be waiting.
           const pendingTotal = await repository.countPendingReportsForGroup(tx, group.id);
           if (pendingTotal) throw fail(409, 'STATE_CONFLICT', 'Handle the pending reports before archiving this group');
-          await repository.archiveStudyGroup(tx, group.id);
+          await repository.cancelPendingOwnerOffers(tx, { groupId: group.id });
+          await repository.setStudyGroupStatus(tx, group.id, 'archived');
+          await tell(tx, group, authContext.userId, { event: 'GROUP_ARCHIVED', to: await repository.listGroupUserIds(tx, group.id), params: { groupId: groupPublicId } });
           return { statusCode: 200, data: { publicId: groupPublicId, status: 'archived' } };
         },
       });
+    },
+
+    async restoreGroup({ authContext, groupPublicId, payload, requestId }) {
+      const { allowDuplicateName } = parseCharterGatedAction(payload, ['allowDuplicateName']);
+      return transact({
+        authContext, groupPublicId,
+        auditEvent: { requestId, actionCode: 'COMMUNITY_GROUP_RESTORED', targetType: 'study_group', targetRef: groupPublicId, outcome: 'success' },
+        action: async ({ tx, liveContext }) => {
+          const { group } = liveContext.community;
+          requireMember(liveContext);
+          if (!isOwner(liveContext)) throw fail(403, 'FORBIDDEN', 'Only this study group’s owner can bring it back');
+          if (group.status !== 'archived') throw fail(409, 'STATE_CONFLICT', 'This study group is not archived');
+          await warnAboutSameName(tx, { organizationId: group.organization_id, name: group.name, exceptGroupId: group.id, allowed: allowDuplicateName === true });
+          await repository.setStudyGroupStatus(tx, group.id, 'active');
+          await tell(tx, group, authContext.userId, { event: 'GROUP_RESTORED', to: await repository.listGroupUserIds(tx, group.id), params: { groupId: groupPublicId } });
+          return { statusCode: 200, data: { publicId: groupPublicId, status: 'active' } };
+        },
+      });
+    },
+
+    /** Removed people may ask to join again; blocked ones may not until the owner lifts the block. */
+    async endGroupMembership({ authContext, groupPublicId, userPublicId, payload, block = false, requestId }) {
+      const reason = parseMemberReason(payload);
+      const status = block ? 'blocked' : 'removed';
+      return transact({
+        authContext, groupPublicId,
+        auditEvent: { requestId, actionCode: `COMMUNITY_GROUP_MEMBER_${status.toUpperCase()}`, targetType: 'study_group_member', targetRef: `${groupPublicId}:${userPublicId}`, outcome: 'success', reasonText: reason },
+        action: async ({ tx, liveContext }) => {
+          const group = requireActiveGroup(liveContext);
+          const actor = requireModerator(liveContext);
+          const targetUser = await repository.findUserIdByPublicId(tx, userPublicId);
+          if (targetUser && String(targetUser.id) === String(authContext.userId)) throw fail(409, 'STATE_CONFLICT', 'Leave the group instead of removing yourself');
+          const member = targetUser ? await repository.findMembershipForUpdate(tx, group.id, targetUser.id) : null;
+          if (!member || member.status !== 'active') throw notFound();
+          // A moderator answers for members only; the owner decides about moderators.
+          if (member.role_code !== 'member' && (member.role_code === 'group_owner' || actor.role_code !== 'group_owner')) throw fail(403, 'FORBIDDEN', 'Only the owner can remove a moderator, and nobody removes the owner');
+          await repository.cancelPendingOwnerOffers(tx, { groupId: group.id, userId: targetUser.id });
+          await repository.endMembership(tx, { membershipId: member.id, status, reason, actorUserId: authContext.userId });
+          await tell(tx, group, authContext.userId, { event: block ? 'GROUP_MEMBER_BLOCKED' : 'GROUP_MEMBER_REMOVED', to: targetUser.id });
+          return { statusCode: 200, data: { userPublicId, membershipStatus: status } };
+        },
+      });
+    },
+
+    async unblockGroupMember({ authContext, groupPublicId, userPublicId, requestId }) {
+      return transact({
+        authContext, groupPublicId,
+        auditEvent: { requestId, actionCode: 'COMMUNITY_GROUP_MEMBER_UNBLOCKED', targetType: 'study_group_member', targetRef: `${groupPublicId}:${userPublicId}`, outcome: 'success' },
+        action: async ({ tx, liveContext }) => {
+          const group = requireActiveGroup(liveContext);
+          if (!isOwner(liveContext)) throw fail(403, 'FORBIDDEN', 'Only this study group’s owner can lift a block');
+          const targetUser = await repository.findUserIdByPublicId(tx, userPublicId);
+          const member = targetUser ? await repository.findMembershipForUpdate(tx, group.id, targetUser.id) : null;
+          if (member?.status !== 'blocked') throw notFound();
+          await repository.endMembership(tx, { membershipId: member.id, status: 'removed', reason: null, actorUserId: authContext.userId });
+          await tell(tx, group, authContext.userId, { event: 'GROUP_MEMBER_UNBLOCKED', to: targetUser.id });
+          return { statusCode: 200, data: { userPublicId, membershipStatus: 'removed' } };
+        },
+      });
+    },
+
+    async listBlockedMembers({ authContext, groupPublicId, limit, offset }) {
+      const pageSize = parsePageSize(limit === undefined ? undefined : String(limit));
+      const pageOffset = parsePageOffset(offset === undefined ? undefined : String(offset));
+      return transact({ authContext, groupPublicId, readOnly: true, action: async ({ tx, liveContext }) => {
+        requireModerator(liveContext);
+        const rows = await repository.listBlockedMembers(tx, { groupId: liveContext.community.group.id, pageSize, pageOffset });
+        const hasMore = rows.length > pageSize;
+        return { items: hasMore ? rows.slice(0, pageSize) : rows, pagination: { limit: pageSize, offset: pageOffset, hasMore } };
+      } });
     },
 
     async assignGroupModerator({ authContext, groupPublicId, userPublicId, payload, requestId }) {
@@ -335,6 +502,9 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
           if (roleCode === 'group_moderator') {
             await repository.seedGroupModeratorOnboarding(tx, targetUser.id, liveContext.community.group.id);
           }
+          if (targetMember.role_code !== roleCode) {
+            await tell(tx, liveContext.community.group, authContext.userId, { event: roleCode === 'group_moderator' ? 'GROUP_MODERATOR_GRANTED' : 'GROUP_MODERATOR_REVOKED', to: targetUser.id, params: { groupId: groupPublicId } });
+          }
           return { statusCode: 200, data: { userPublicId, roleCode } };
         },
       });
@@ -342,13 +512,16 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
 
     async updateGroup({ authContext, groupPublicId, payload, requestId }) {
       const input = parseGroupUpdate(payload);
+      const allowed = payload.allowDuplicateName === true;
       return transact({
         authContext, groupPublicId,
         auditEvent: { requestId, actionCode: 'COMMUNITY_GROUP_UPDATED', targetType: 'study_group', targetRef: groupPublicId, outcome: 'success' },
         action: async ({ tx, liveContext }) => {
           requireActiveGroup(liveContext);
           if (!isOwner(liveContext)) throw fail(403, 'FORBIDDEN', 'Only this study group’s owner can update it');
-          await repository.updateStudyGroup(tx, liveContext.community.group.id, input);
+          const { group } = liveContext.community;
+          if (input.name !== group.name) await warnAboutSameName(tx, { organizationId: group.organization_id, name: input.name, exceptGroupId: group.id, allowed });
+          await repository.updateStudyGroup(tx, group.id, input);
           return { statusCode: 200, data: { ...publicGroup({ ...liveContext.community.group, ...input }), publicId: groupPublicId } };
         },
       });
@@ -369,6 +542,9 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
           if (!member || member.status !== 'pending') throw fail(409, 'STATE_CONFLICT', 'This membership request is no longer pending');
           const nextStatus = decision === 'approve' ? 'active' : 'removed';
           await repository.updateMembershipStatus(tx, member.id, nextStatus);
+          await tell(tx, liveContext.community.group, authContext.userId, decision === 'approve'
+            ? { event: 'GROUP_JOIN_APPROVED', to: targetUser.id, params: { groupId: groupPublicId } }
+            : { event: 'GROUP_JOIN_REJECTED', to: targetUser.id });
           return { statusCode: 200, data: { userPublicId, membershipStatus: nextStatus } };
         },
       });
@@ -381,11 +557,23 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
         return group;
       }
       return transact({ authContext, groupPublicId, readOnly: true, action: async ({ tx, liveContext }) => {
-        const group = liveContext.community.group;
-        if (group.status !== 'active') throw notFound();
-        if (group.visibility !== 'public' && (!liveContext.community.groupMembership || liveContext.community.groupMembership.status !== 'active')) throw notFound();
+        const group = requireReadableGroup(liveContext);
         const memberCount = await repository.countActiveMembers(tx, group.id);
-        return { ...publicGroup(group), memberCount, viewerRoleCode: liveContext.community.groupMembership?.status === 'active' ? liveContext.community.groupMembership.role_code : null };
+        const membership = liveContext.community.groupMembership;
+        const viewerRoleCode = membership?.status === 'active' ? membership.role_code : null;
+        const offer = viewerRoleCode ? await repository.findPendingOwnerOffer(tx, group.id) : null;
+        const offeredToMe = offer && String(offer.offered_to_user_id) === String(authContext.userId);
+        return {
+          ...publicGroup(group),
+          status: group.status,
+          organizationName: liveContext.orgScope?.organization?.name ?? null,
+          memberCount,
+          viewerRoleCode,
+          membershipStatus: membership?.status ?? null,
+          // Only the two people concerned learn about an offer.
+          ...(offeredToMe ? { ownerOffer: { toMe: true, createdAt: offer.created_at } } : {}),
+          ...(offer && viewerRoleCode === 'group_owner' ? { ownerOffer: { toMe: false, createdAt: offer.created_at, to: await repository.findPublicUserById(tx, offer.offered_to_user_id) } } : {}),
+        };
       } });
     },
 
@@ -394,7 +582,6 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
       const pageSize = parsePageSize(limit === undefined ? undefined : String(limit));
       const pageOffset = parsePageOffset(offset === undefined ? undefined : String(offset));
       return transact({ authContext, groupPublicId, readOnly: true, action: async ({ tx, liveContext }) => {
-        requireActiveGroup(liveContext);
         requireMember(liveContext);
         if (list) {
           const found = await repository.listGroupMembers(tx, { groupId: liveContext.community.group.id, pageSize, pageOffset, list });
@@ -436,8 +623,8 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
         const comments = await repository.listRankedCommentsForPosts(tx, { postIds: posts.map((post) => post.id), viewerUserId });
         return {
           group: publicGroup(group), ...paging,
-          posts: posts.map((post) => ({ ...post, viewerReaction: viewerUserId ? normalizeViewerReaction(post.viewerReaction) : null })),
-          comments: comments.map((comment) => ({ ...comment, viewerReaction: viewerUserId ? normalizeViewerReaction(comment.viewerReaction) : null })),
+          posts: posts.map((post) => ({ ...post, isMine: Number(post.isMine ?? 0) === 1, viewerReaction: viewerUserId ? normalizeViewerReaction(post.viewerReaction) : null })),
+          comments: comments.map((comment) => ({ ...comment, isMine: Number(comment.isMine ?? 0) === 1, viewerReaction: viewerUserId ? normalizeViewerReaction(comment.viewerReaction) : null })),
         };
       };
       if (!authContext?.userId) {
@@ -446,10 +633,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
         return dbGateway.withConnection((tx) => load(tx, group));
       }
       return transact({ authContext, groupPublicId, readOnly: true, action: async ({ tx, liveContext }) => {
-        const group = liveContext.community.group;
-        if (group.status !== 'active') throw notFound();
-        if (group.visibility !== 'public' && (!liveContext.community.groupMembership || liveContext.community.groupMembership.status !== 'active')) throw notFound();
-        return load(tx, group);
+        return load(tx, requireReadableGroup(liveContext));
       } });
     },
 
@@ -463,10 +647,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
         return dbGateway.withConnection((tx) => queryComments(tx, group));
       }
       return transact({ authContext, groupPublicId, readOnly: true, action: async ({ tx, liveContext }) => {
-        const group = liveContext.community.group;
-        if (group.status !== 'active') throw notFound();
-        if (group.visibility !== 'public' && (!liveContext.community.groupMembership || liveContext.community.groupMembership.status !== 'active')) throw notFound();
-        return queryComments(tx, group);
+        return queryComments(tx, requireReadableGroup(liveContext));
       } });
     },
 
@@ -484,6 +665,30 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
             body: input.body,
           });
           return { statusCode: 201, data: { id, title: input.title, body: input.body, postType: input.postType } };
+        },
+      });
+    },
+
+    /** The text changes in place and is marked as edited. Reported content waits for a moderator first. */
+    async editContent({ authContext, groupPublicId, targetType, targetId, payload }) {
+      const input = parseContentEdit(payload, targetType);
+      return transact({ authContext, groupPublicId,
+        action: async ({ tx, liveContext }) => {
+          const content = await lockOwnContent(tx, { liveContext, authContext, targetType, targetId });
+          const changed = content.body !== input.body || content.title !== input.title;
+          if (changed) await repository.updateContentText(tx, { targetType, targetId: content.id, ...input });
+          return { statusCode: 200, data: { id: content.id, ...input, edited: changed } };
+        },
+      });
+    },
+
+    /** Hidden from everyone but the group's moderators; nothing is erased. */
+    async deleteContent({ authContext, groupPublicId, targetType, targetId }) {
+      return transact({ authContext, groupPublicId,
+        action: async ({ tx, liveContext }) => {
+          const content = await lockOwnContent(tx, { liveContext, authContext, targetType, targetId });
+          await repository.updateContentVisibility(tx, targetType, content.id, 'deleted_by_author');
+          return { statusCode: 204, data: null };
         },
       });
     },
@@ -512,6 +717,14 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
             authorUserId: authContext.userId,
             body: input.body,
           });
+          // A reply is news for the person replied to; the post's author hears about every comment.
+          const group = liveContext.community.group;
+          const parentAuthor = parentId === null ? null : await repository.findContentAuthorUserId(tx, 'comment', parentId);
+          const postAuthor = await repository.findContentAuthorUserId(tx, 'post', post.id);
+          for (const [userId, target] of new Map([[postAuthor, 'post'], [parentAuthor, 'comment']])) {
+            if (userId === null) continue;
+            await tell(tx, group, authContext.userId, { event: 'GROUP_COMMENT_RECEIVED', to: await repository.listGroupUserIds(tx, group.id, { userIds: [userId] }), subjectRef: `${target}:${target === 'post' ? post.id : parentId}`, params: { groupId: groupPublicId, target, postId: String(post.id) } });
+          }
           return { statusCode: 201, data: { id, depth, parentCommentId: parentId, body: input.body } };
         },
       });
@@ -541,6 +754,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
           requireMember(liveContext);
           const target = await repository.findVisibleReactionTargetForShare(tx, { targetType: input.targetType, targetId: input.targetId, groupId: group.id });
           if (!target) throw notFound();
+          if (String(await repository.findContentAuthorUserId(tx, input.targetType, target.id)) === String(authContext.userId)) throw fail(403, 'FORBIDDEN', 'You cannot report your own content');
           try {
             const reportId = await repository.insertContentReport(tx, {
               reporterUserId: authContext.userId,
@@ -551,6 +765,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
               details: input.details,
               severity: HIGH_SEVERITY_REASONS.has(input.reasonCategory) ? 'high' : 'normal',
             });
+            await tell(tx, group, authContext.userId, { event: 'GROUP_REPORT_WAITING', to: await repository.listGroupUserIds(tx, group.id, { roles: MODERATOR_ROLES }), subjectRef: group.public_id, params: { groupId: group.public_id } });
             return { statusCode: 201, data: { reportId, status: 'open' } };
           } catch (error) {
             if (error?.errno === 1062 || error?.code === 'ER_DUP_ENTRY') throw fail(409, 'DUPLICATE_OPEN_REPORT', 'You already have an active report for this content');
@@ -561,42 +776,28 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
     },
 
     async groupModerationQueue({ authContext, groupPublicId, limit = 20, offset = 0, query = undefined }) {
-      const list = parseListQuery(query, QUEUE_LIST);
-      const pageSize = parsePageSize(limit === undefined ? undefined : String(limit));
-      const pageOffset = parsePageOffset(offset === undefined ? undefined : String(offset));
       return transact({ authContext, groupPublicId, readOnly: true, action: async ({ tx, liveContext }) => {
-        const group = requireActiveGroup(liveContext);
-        const roleCode = requireMember(liveContext).role_code;
-        if (!['group_owner', 'group_moderator'].includes(roleCode)) throw fail(403, 'FORBIDDEN', 'Group Moderator access is required');
-        const hiddenView = query?.view === 'hidden';
-        const result = await repository.listGroupModerationQueue(tx, { groupId: group.id, viewerUserId: authContext.userId, hiddenView, pageSize, pageOffset, list });
-        // Counted after the page is read, over the whole queue.
-        const countAll = () => (hiddenView ? 0 : repository.countOverdueGroupQueue(tx, group.id));
-        if (result.found) {
-          return { items: result.found.rows.map((row) => queueItem(row, authContext.userId)), pagination: { ...result.found.pagination, overdueTotal: await countAll() } };
+        const { group } = liveContext.community;
+        requireModerator(liveContext);
+        if (query?.view === 'deleted') {
+          const list = parseListQuery({ limit, offset, ...query, sortBy: query.sortBy ?? 'deletedAt' }, DELETED_LIST);
+          const found = await repository.listDeletedContent(tx, { groupId: group.id, list });
+          return { items: found.rows, pagination: { ...found.pagination, overdueTotal: 0 } };
         }
-        const hasMore = result.rows.length > pageSize;
-        const items = (hasMore ? result.rows.slice(0, pageSize) : result.rows).map((row) => queueItem(row, authContext.userId));
-        return { items, pagination: { limit: pageSize, offset: pageOffset, hasMore, overdueTotal: await countAll() } };
+        return queuePage(tx, {
+          query, limit, offset, authContext,
+          load: (options) => repository.listGroupModerationQueue(tx, { groupId: group.id, ...options }),
+          countOverdue: () => repository.countOverdueGroupQueue(tx, group.id),
+        });
       } });
     },
 
     async platformModerationQueue({ authContext, limit = 20, offset = 0, query = undefined }) {
-      const list = parseListQuery(query, QUEUE_LIST);
-      const pageSize = parsePageSize(limit === undefined ? undefined : String(limit));
-      const pageOffset = parsePageOffset(offset === undefined ? undefined : String(offset));
-      return transact({ authContext, requiredPlatformRoles: ['platform_moderator'], action: async ({ tx }) => {
-        const hiddenView = query?.view === 'hidden';
-        const result = await repository.listPlatformModerationQueue(tx, { viewerUserId: authContext.userId, hiddenView, pageSize, pageOffset, list });
-        // Counted after the page is read, over the whole queue.
-        const countAll = () => (hiddenView ? 0 : repository.countOverduePlatformQueue(tx));
-        if (result.found) {
-          return { items: result.found.rows.map((row) => queueItem(row, authContext.userId)), pagination: { ...result.found.pagination, overdueTotal: await countAll() } };
-        }
-        const hasMore = result.rows.length > pageSize;
-        const items = (hasMore ? result.rows.slice(0, pageSize) : result.rows).map((row) => queueItem(row, authContext.userId));
-        return { items, pagination: { limit: pageSize, offset: pageOffset, hasMore, overdueTotal: await countAll() } };
-      } });
+      return transact({ authContext, requiredPlatformRoles: ['platform_moderator'], action: async ({ tx }) => queuePage(tx, {
+        query, limit, offset, authContext, platform: true,
+        load: (options) => repository.listPlatformModerationQueue(tx, options),
+        countOverdue: () => repository.countOverduePlatformQueue(tx),
+      }) });
     },
 
     async moderateReport({ authContext, reportId, groupPublicId = null, platform = false, payload, requestId }) {
@@ -619,8 +820,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
             if (input.action === 'escalate') throw fail(409, 'STATE_CONFLICT', 'Platform moderators cannot re-escalate a report');
             scope = 'platform_moderator';
           } else {
-            const roleCode = requireMember(liveContext).role_code;
-            if (!['group_owner', 'group_moderator'].includes(roleCode)) throw fail(403, 'FORBIDDEN', 'Group Moderator access is required');
+            requireModerator(liveContext);
             scope = 'group_moderator';
           }
           const report = await repository.findReportForModerationUpdate(tx, reportId, group.id);
@@ -690,6 +890,15 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
             actionType: actionTypes[input.action],
             reasonText: input.moderatorReason,
           });
+          if (input.action === 'escalate') {
+            await notifier.notify(tx, { event: 'PLATFORM_REPORT_WAITING', to: await repository.listActivePlatformModeratorIds(tx), actorUserId: authContext.userId });
+          } else {
+            // The author learns what happened and for which reason; never who reported it.
+            if (input.action !== 'dismiss') {
+              await tell(tx, group, authContext.userId, { event: 'CONTENT_MODERATED', to: await repository.findContentAuthorUserId(tx, targetType, targetId), params: { groupId: group.public_id, target: targetType, action: input.action, reasonCategory: report.reason_code ?? null } });
+            }
+            await tell(tx, group, authContext.userId, { event: 'REPORT_HANDLED', to: report.reporter_user_id, params: { result: REPORT_RESULTS[input.action] } });
+          }
           return { statusCode: 200, data: { reportId, status: reportStatus, action: input.action, ...(visibilityStatus ? { visibilityStatus } : {}) }, ...(affiliated ? { auditOverrides: { metadata: { affiliatedModerator: true, postReviewRequired: true } } } : {}) };
         },
       });
@@ -711,7 +920,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
         auditEvent: { requestId, actionCode: 'COMMUNITY_REPORT_CLAIMED', targetType: 'content_report', targetRef: String(reportId), outcome: 'success', metadata: severity ? { severity } : {} },
         action: async ({ tx, liveContext }) => {
           const group = requireActiveGroup(liveContext);
-          if (!platform && !['group_owner', 'group_moderator'].includes(requireMember(liveContext).role_code)) throw fail(403, 'FORBIDDEN', 'Group Moderator access is required');
+          if (!platform) requireModerator(liveContext);
           const report = await repository.findReportForClaimUpdate(tx, reportId, group.id);
           if (!report) throw notFound();
           const waiting = platform ? report.status === 'escalated' : ['open', 'under_review'].includes(report.status);
@@ -744,14 +953,20 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
 }
 
 const HIGH_SEVERITY_REASONS = new Set(['harassment', 'privacy']);
+// What the person who reported is told: the outcome for the content, not what was said to its author.
+const REPORT_RESULTS = Object.freeze({ hide: 'content_removed', remove: 'content_removed', restore: 'content_kept', dismiss: 'content_kept', warn: 'handled' });
 
 /** What a moderator sees about a waiting report; the internal id of its owner is not sent. */
 const isReporter = (report, userId) => report.reporter_user_id != null && String(report.reporter_user_id) === String(userId);
 const ownReport = () => fail(403, 'RECUSAL_REQUIRED', 'Another moderator has to decide a report that you submitted yourself');
 
-/** The reporter's identity stays in the database: a moderator only learns that a report is their own. */
-function queueItem({ assigneeId, priority, ...row }, userId) {
-  return { ...row, reportedByMe: Boolean(Number(row.reportedByMe ?? 0)), assignedToMe: assigneeId != null && String(assigneeId) === String(userId), overdue: Boolean(Number(row.overdue ?? 0)) };
+/**
+ * The reporter's identity stays in the database: a moderator only learns that a report is their own.
+ * A group learns that the platform decided, not which platform moderator it was.
+ */
+function queueItem({ assigneeId, priority, decisionScope, decidedByName, ...row }, userId, platform) {
+  const byPlatform = ['platform_moderator', 'platform_admin'].includes(decisionScope);
+  return { ...row, assigneeName: byPlatform && !platform ? null : row.assigneeName ?? null, decidedByPlatform: byPlatform, decidedByName: byPlatform && !platform ? null : decidedByName ?? null, reportedByMe: Boolean(Number(row.reportedByMe ?? 0)), assignedToMe: assigneeId != null && String(assigneeId) === String(userId), overdue: Boolean(Number(row.overdue ?? 0)) };
 }
 
 function publicGroup(group) {

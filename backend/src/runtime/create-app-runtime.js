@@ -28,6 +28,7 @@ import { createAuthRepository } from '../modules/identity/auth.repository.js';
 import { createAccountLifecycleService } from '../modules/identity/account-lifecycle.service.js';
 import { createAuthService } from '../modules/identity/auth.service.js';
 import { createJwtService } from '../modules/identity/jwt.service.js';
+import { createMembershipClosureParticipant } from '../modules/trust-governance/membership-closure.participant.js';
 import { createAuditWriter } from '../modules/trust-governance/audit-writer.js';
 import { createAuthzTransactionCoordinator } from '../modules/trust-governance/authz-tx.js';
 import { createOrgAssignmentService } from '../modules/trust-governance/org-assignment.service.js';
@@ -84,6 +85,8 @@ import { createAiUc02Gateway, createDisabledAiUc02Adapter, createMockDeterminist
 import { createLocalOllamaClient, DEFAULT_OLLAMA_MIN_FREE_RAM_BYTES } from '../modules/ai-governance-gateway/local-ollama-client.js';
 import { createLocalOllamaAiUc01Adapter } from '../modules/ai-governance-gateway/ollama-uc01-adapter.js';
 import { createGroundedDeterministicAiUc01Adapter } from '../modules/ai-governance-gateway/uc01-deterministic-fixtures.js';
+import { createNotificationRouter } from '../modules/notifications/notification.routes.js';
+import { createNotificationService } from '../modules/notifications/notification.service.js';
 import { createOnboardingRepository } from '../modules/onboarding/onboarding.repository.js';
 import { createOnboardingService } from '../modules/onboarding/onboarding.service.js';
 import {
@@ -179,8 +182,8 @@ export function createAppRuntime({ config, logger, mailer = null, now = () => ne
     (participant) => participant?.name?.trim() === COMMUNITY_CLOSURE_PARTICIPANT_NAME,
   );
   const composedAccountClosureParticipants = hasCommunityClosureParticipant
-    ? callerClosureParticipants
-    : [communityClosureParticipant, ...callerClosureParticipants];
+    ? [...callerClosureParticipants, createMembershipClosureParticipant()]
+    : [communityClosureParticipant, ...callerClosureParticipants, createMembershipClosureParticipant()];
   const coordinator = createAuthzTransactionCoordinator({
     dbGateway,
     auditWriter,
@@ -192,7 +195,7 @@ export function createAppRuntime({ config, logger, mailer = null, now = () => ne
     coordinator,
     actorLimiter: rateLimiters.platformAdminActorLimiter,
   });
-  const orgAssignmentService = createOrgAssignmentService({ dbGateway, coordinator });
+  const orgAssignmentService = createOrgAssignmentService({ dbGateway, coordinator, auditWriter });
   const accountLifecycleService = createAccountLifecycleService({ coordinator });
   const evidenceService = createEvidenceService({ dbGateway });
   const personalGrowthService = createPersonalGrowthService({
@@ -329,7 +332,7 @@ export function createAppRuntime({ config, logger, mailer = null, now = () => ne
   });
   const platformAdminRouter = createPlatformAdminRouter({
       platformModeratorService: createPlatformModeratorService({ coordinator }),
-      platformOrganizationService: createPlatformOrganizationService({ coordinator }),
+      platformOrganizationService: createPlatformOrganizationService({ coordinator, auditWriter }),
       platformGovernanceService: createPlatformGovernanceService({ coordinator }),
       platformAdminReadService: createPlatformAdminReadService({ coordinator }),
       accountLifecycleService,
@@ -353,8 +356,10 @@ export function createAppRuntime({ config, logger, mailer = null, now = () => ne
   });
   const accountOwnerRouter = createAccountOwnerRouter({
       accountLifecycleService,
+      authService,
       authenticateMiddleware,
       accountClosureActorLimiter: rateLimiters.accountClosureActorLimiter,
+      passwordChangeActorLimiter: rateLimiters.passwordChangeActorLimiter,
       allowedOrigins: config.CORS_ALLOWED_ORIGINS,
       cookieSecure: config.COOKIE_SECURE,
       jsonBodyLimit: config.JSON_BODY_LIMIT_BYTES,
@@ -390,6 +395,12 @@ export function createAppRuntime({ config, logger, mailer = null, now = () => ne
   const supportCasesRouter = createSupportCasesRouter({
     handlerService: createSupportCaseService({ coordinator, senderRef }),
     senderService: createSenderFeedbackCaseService({ coordinator, senderRef }),
+    authenticateMiddleware,
+    jsonBodyLimit: config.JSON_BODY_LIMIT_BYTES,
+    now,
+  });
+  const notificationRouter = createNotificationRouter({
+    notificationService: createNotificationService({ dbGateway, senderRef }),
     authenticateMiddleware,
     jsonBodyLimit: config.JSON_BODY_LIMIT_BYTES,
     now,
@@ -464,10 +475,14 @@ export function createAppRuntime({ config, logger, mailer = null, now = () => ne
         aiRateLimiters.aiMarketInterpretIpLimiter,
       );
       app.use('/api/v1/admin', createPlatformAdminIpPreParserMiddleware({ platformAdminIpLimiter: rateLimiters.platformAdminIpLimiter }));
-      app.use('/api/v1/users', createAccountOwnerIpPreParserMiddleware({ accountClosureIpLimiter: rateLimiters.accountClosureIpLimiter }));
+      app.use('/api/v1/users', createAccountOwnerIpPreParserMiddleware({
+        accountClosureIpLimiter: rateLimiters.accountClosureIpLimiter,
+        passwordChangeIpLimiter: rateLimiters.passwordChangeIpLimiter,
+      }));
     },
     registerRoutes(app) {
       app.use('/api/v1/auth', authRouter);
+      app.use('/api/v1/me/notifications', notificationRouter);
       app.use('/api/v1/me', meContextsRouter);
       app.use('/api/v1/orgs', router);
       app.use('/api/v1/admin/market/data-sources', marketSourceRouter);

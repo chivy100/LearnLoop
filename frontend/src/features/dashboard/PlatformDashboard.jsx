@@ -48,7 +48,7 @@ export default function PlatformDashboard({
               ? [
                   { key: 'orgs', label: t('Tổ chức trên nền tảng'), value: totalOrgs, icon: Building2, to: '/platform-admin/orgs' },
                   { key: 'users', label: t('Tài khoản người dùng'), value: totalUsers, icon: UserRound, to: '/platform-admin/users' },
-                  { key: 'mod', label: t('Báo cáo chờ Kiểm duyệt viên'), value: data.governance?.escalatedReportsWaiting ?? null, icon: ShieldCheck, tone: 'warning', to: '/platform-admin/users' },
+                  { key: 'mod', label: t('Báo cáo chờ Kiểm duyệt viên'), value: data.governance?.escalatedReportsWaiting ?? null, hint: t('Do Kiểm duyệt viên nền tảng xử lý. Bạn chỉ xem được số lượng.'), icon: ShieldCheck, tone: 'warning' },
                   { key: 'sources', label: t('Nguồn dữ liệu thị trường'), value: data.sourcesPage ? data.sourcesTotal ?? pageCount(sources.length, data.sourcesPage.nextAfter) : null, icon: ListChecks, to: '/platform-admin/market/sources' },
                 ]
               : [
@@ -71,7 +71,7 @@ export default function PlatformDashboard({
             {!isAdmin && <ActionRow to="/platform-admin/moderation" title={t('Kiểm duyệt cộng đồng')} description={t('Xử lý các báo cáo vi phạm được chuyển cấp.')} icon={ShieldCheck} />}
             {isAdmin && (
               <>
-                <ActionRow to="/platform-admin/orgs" title={t('Quản lý tổ chức')} description={t('Duyệt, tạm ngừng và gán quản trị viên tổ chức.')} icon={Building2} />
+                <ActionRow to="/platform-admin/orgs" title={t('Quản lý tổ chức')} description={t('Duyệt, tạm khóa, mở lại và gán quản trị viên tổ chức.')} icon={Building2} />
                 <ActionRow to="/platform-admin/users" title={t('Quản lý người dùng')} description={t('Quản lý trạng thái tài khoản và quyền nền tảng.')} icon={UserRound} />
                 <ActionRow to="/platform-admin/audit-logs" title={t('Nhật ký kiểm toán nền tảng')} description={t('Theo dõi các sự kiện thay đổi cấp hệ thống.')} icon={ClipboardList} />
               </>

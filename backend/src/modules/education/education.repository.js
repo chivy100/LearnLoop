@@ -316,9 +316,84 @@ export function createEducationRepository() {
       return rows ?? [];
     },
 
-    async listProposals(tx, { organizationId, statusFilter = null, cohortFilter = null, query = {} }) {
+    async findSnapshotsByIds(tx, { organizationId, ids }) {
+      const [rows] = await tx.execute(
+        `SELECT id, cohort_id, report_catalogue_code, period_bucket_key, distinct_contributors_count, metrics_payload_json, computed_at
+           FROM aggregate_snapshots
+          WHERE organization_id = ? AND suppression_state = 'visible' AND id IN (${ids.map(() => '?').join(', ')})`,
+        [organizationId, ...ids],
+      );
+      return rows ?? [];
+    },
+
+    async listVisibleSnapshots(tx, { organizationId, cohortIds = null }) {
+      if (cohortIds !== null && cohortIds.length === 0) return [];
+      const scope = cohortIds === null ? '' : `AND cohort_id IN (${cohortIds.map(() => '?').join(', ')})`;
+      const [rows] = await tx.execute(
+        `SELECT id, cohort_id, (SELECT c.name FROM cohorts c WHERE c.id = aggregate_snapshots.cohort_id) AS cohort_name,
+                report_catalogue_code, period_bucket_key, distinct_contributors_count, metrics_payload_json, computed_at
+           FROM aggregate_snapshots
+          WHERE organization_id = ? AND suppression_state = 'visible' ${scope}
+          ORDER BY id DESC LIMIT 100`,
+        [organizationId, ...(cohortIds ?? [])],
+      );
+      return rows ?? [];
+    },
+
+    async listReportCohorts(tx, { organizationId, cohortIds = null }) {
+      if (cohortIds !== null && cohortIds.length === 0) return [];
+      const scope = cohortIds === null ? '' : `AND id IN (${cohortIds.map(() => '?').join(', ')})`;
+      const [rows] = await tx.execute(
+        `SELECT id, name, term_label, status, similarity_pool_key FROM cohorts
+          WHERE organization_id = ? ${scope} ORDER BY name, id`,
+        [organizationId, ...(cohortIds ?? [])],
+      );
+      return rows ?? [];
+    },
+
+    async listProposalUpdates(tx, { proposalIds }) {
+      const [rows] = await tx.execute(
+        `SELECT pu.improvement_proposal_id, pu.previous_status, pu.new_status, pu.note_text, pu.created_at, u.display_name
+           FROM proposal_updates pu JOIN users u ON u.id = pu.author_user_id
+          WHERE pu.improvement_proposal_id IN (${proposalIds.map(() => '?').join(', ')})
+          ORDER BY pu.id`,
+        [...proposalIds],
+      );
+      return rows ?? [];
+    },
+
+    async findUserNames(tx, { userIds }) {
+      const [rows] = await tx.execute(
+        `SELECT id, display_name FROM users WHERE id IN (${userIds.map(() => '?').join(', ')})`,
+        [...userIds],
+      );
+      return rows ?? [];
+    },
+
+    /** Organization admins, plus the instructors of the cohort: the people who may decide on a proposal. */
+    async findProposalStaffUserIds(tx, { organizationId, cohortId }) {
+      const [rows] = await tx.execute(
+        `SELECT om.user_id FROM org_memberships om
+           JOIN membership_roles mr ON mr.org_membership_id = om.id AND mr.status = 'active' AND mr.role_code = 'org_admin'
+          WHERE om.organization_id = ? AND om.status = 'active'
+         UNION
+         SELECT ia.user_id FROM instructor_assignments ia
+           JOIN cohorts c ON c.id = ia.cohort_id
+           JOIN org_memberships om ON om.organization_id = c.organization_id AND om.user_id = ia.user_id AND om.status = 'active'
+          WHERE c.organization_id = ? AND ia.cohort_id = ? AND ia.status = 'active'`,
+        [organizationId, organizationId, cohortId ?? null],
+      );
+      return rows ?? [];
+    },
+
+    async listProposals(tx, { organizationId, statusFilter = null, cohortFilter = null, visibleTo = null, query = {} }) {
       const conditions = ['organization_id = ?'];
       const params = [organizationId];
+      if (visibleTo) {
+        const cohorts = visibleTo.cohortIds.length > 0 ? ` OR cohort_id IN (${visibleTo.cohortIds.map(() => '?').join(', ')})` : '';
+        conditions.push(`(owner_user_id = ?${cohorts})`);
+        params.push(visibleTo.userId, ...visibleTo.cohortIds);
+      }
       if (statusFilter) {
         conditions.push('status = ?');
         params.push(statusFilter);
@@ -329,6 +404,7 @@ export function createEducationRepository() {
       }
 
       const sql = `SELECT id, organization_id, cohort_id, aggregate_snapshot_id, owner_user_id,
+                (SELECT c.name FROM cohorts c WHERE c.id = improvement_proposals.cohort_id) AS cohort_name,
                 created_by_user_id,
                 (CASE
                   WHEN EXISTS (
@@ -378,6 +454,7 @@ export function createEducationRepository() {
     async findProposalById(tx, { id, organizationId }) {
       const [rows] = await tx.execute(
         `SELECT id, organization_id, cohort_id, aggregate_snapshot_id, owner_user_id,
+                (SELECT c.name FROM cohorts c WHERE c.id = improvement_proposals.cohort_id) AS cohort_name,
                 created_by_user_id,
                 (CASE
                   WHEN EXISTS (
@@ -525,7 +602,7 @@ export function createEducationRepository() {
     // --- You Said-We Did ---
     async findCohortIdForShare(tx, { cohortId, organizationId }) {
       const [rows] = await tx.execute(
-        'SELECT id FROM cohorts WHERE id = ? AND organization_id = ? LIMIT 1 FOR SHARE',
+        'SELECT id, name FROM cohorts WHERE id = ? AND organization_id = ? LIMIT 1 FOR SHARE',
         [cohortId, organizationId],
       );
       return rows?.[0] ?? null;
@@ -533,10 +610,22 @@ export function createEducationRepository() {
 
     async findProposalScopeForShare(tx, { proposalId, organizationId }) {
       const [rows] = await tx.execute(
-        'SELECT id, cohort_id FROM improvement_proposals WHERE id = ? AND organization_id = ? LIMIT 1 FOR SHARE',
+        'SELECT id, cohort_id, status FROM improvement_proposals WHERE id = ? AND organization_id = ? LIMIT 1 FOR SHARE',
         [proposalId, organizationId],
       );
       return rows?.[0] ?? null;
+    },
+
+    /** Learners who can read a newly published item: those of the cohort, or all of the organization. */
+    async findOutcomeReaderUserIds(tx, { organizationId, cohortId = null }) {
+      const [rows] = await tx.execute(
+        `SELECT om.user_id FROM org_memberships om
+           JOIN membership_roles mr ON mr.org_membership_id = om.id AND mr.status = 'active' AND mr.role_code = 'learner'
+          WHERE om.organization_id = ? AND om.status = 'active'
+            AND (? IS NULL OR om.id IN (SELECT org_membership_id FROM cohort_memberships WHERE cohort_id = ? AND status = 'active'))`,
+        [organizationId, cohortId, cohortId],
+      );
+      return rows ?? [];
     },
 
     async listYswdItems(tx, {
@@ -567,6 +656,7 @@ export function createEducationRepository() {
       }
 
       const sql = `SELECT id, organization_id, cohort_id, improvement_proposal_id,
+                (SELECT c.name FROM cohorts c WHERE c.id = you_said_we_did_items.cohort_id) AS cohort_name,
                 summary_headline, status, action_or_reason,
                 published_at, updated_at
          FROM you_said_we_did_items
@@ -773,6 +863,43 @@ export function createEducationRepository() {
       );
     },
 
+    async restoreUnit(tx, { id, organizationId }) {
+      await tx.execute(
+        `UPDATE education_units SET status = 'active', updated_at = UTC_TIMESTAMP(3) WHERE id = ? AND organization_id = ?`,
+        [id, organizationId],
+      );
+    },
+
+    async listOpenProgramsOfUnit(tx, { organizationId, unitId }) {
+      const [rows] = await tx.execute(
+        `SELECT id, name FROM programs WHERE organization_id = ? AND education_unit_id = ? AND status <> 'archived' ORDER BY name FOR SHARE`,
+        [organizationId, unitId],
+      );
+      return rows ?? [];
+    },
+
+    async listOpenCohortsOfProgram(tx, { organizationId, programId }) {
+      const [rows] = await tx.execute(
+        `SELECT id, name FROM cohorts WHERE organization_id = ? AND program_id = ? AND status <> 'archived' ORDER BY name FOR SHARE`,
+        [organizationId, programId],
+      );
+      return rows ?? [];
+    },
+
+    async restoreProgram(tx, { id, organizationId }) {
+      await tx.execute(
+        `UPDATE programs SET status = 'active', updated_at = UTC_TIMESTAMP(3) WHERE id = ? AND organization_id = ?`,
+        [id, organizationId],
+      );
+    },
+
+    async restoreCohort(tx, { id, organizationId, status }) {
+      await tx.execute(
+        `UPDATE cohorts SET status = ?, updated_at = UTC_TIMESTAMP(3) WHERE id = ? AND organization_id = ?`,
+        [status, id, organizationId],
+      );
+    },
+
     // --- Academic Hierarchy: Programs ---
     async listPrograms(tx, { organizationId, statusFilter = null, unitFilter = null, query = {} }) {
       const conditions = ['organization_id = ?'];
@@ -916,7 +1043,7 @@ export function createEducationRepository() {
 
     async findCohortStatusForUpdate(tx, { id, organizationId }) {
       const [rows] = await tx.execute(
-        'SELECT id, organization_id, status FROM cohorts WHERE id = ? AND organization_id = ? LIMIT 1 FOR UPDATE',
+        'SELECT id, organization_id, name, status FROM cohorts WHERE id = ? AND organization_id = ? LIMIT 1 FOR UPDATE',
         [id, organizationId],
       );
       return rows?.[0] ?? null;

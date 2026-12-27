@@ -1,5 +1,5 @@
 export const DEFAULT_MODERATION_DRAFT = Object.freeze({
-  action: 'hide',
+  action: '',
   moderatorReason: '',
 });
 

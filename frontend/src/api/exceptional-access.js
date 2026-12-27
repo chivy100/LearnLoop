@@ -5,7 +5,7 @@ function dataOf(response) {
 }
 
 export function createExceptionalAccessApi(client) {
-  if (!client || typeof client.post !== 'function' || typeof client.patch !== 'function') {
+  if (!client || typeof client.post !== 'function' || typeof client.get !== 'function') {
     throw new TypeError('Exceptional access API requires the shared API client');
   }
   return Object.freeze({
@@ -13,9 +13,10 @@ export function createExceptionalAccessApi(client) {
       client
         .post(`/admin/support/cases/${encodeURIComponent(caseRef)}/exceptional-access`, body)
         .then(dataOf),
-    narrowAudience: (caseRef, body) =>
+    listRequests: ({ signal } = {}) => client.get('/admin/support/identity-requests', { signal }).then(dataOf),
+    declineRequest: (requestId, reason) =>
       client
-        .patch(`/admin/support/cases/${encodeURIComponent(caseRef)}/audience`, body)
+        .post(`/admin/support/identity-requests/${encodeURIComponent(requestId)}/decline`, { reason })
         .then(dataOf),
   });
 }

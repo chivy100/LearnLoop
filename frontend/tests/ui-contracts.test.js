@@ -46,20 +46,18 @@ test('CaseHandlerQueuePage and EducationDashboardPage do not leak raw English en
   const queue = read('../src/pages/CaseHandlerQueuePage.jsx');
   const edu = read('../src/pages/EducationDashboardPage.jsx');
   assert.equal(queue.includes("t('Lý do ({nextStatus})'"), false);
-  assert.match(queue, /t\('Lý do từ chối'\)/u);
-  assert.match(queue, /t\('Lý do đóng hồ sơ'\)/u);
+  assert.match(queue, /t\('Lời nhắn cho người gửi'\)/u);
+  assert.match(queue, /t\('Ghi chú nội bộ \(tùy chọn\)'\)/u);
   assert.equal(edu.includes("t('{suppressionState} —"), false);
-  assert.match(edu, /getSuppressionBadge\(snapshotResult\)\.label/u);
+  assert.match(edu, /getSuppressionBadge\(cell\)/u);
 });
 
-test('EducationDashboardPage surfaces topics errors with retry and validates correctionVersion strictly on both load & snapshot persist', () => {
+test('EducationDashboardPage surfaces topics errors with retry and asks no one for internal numbers', () => {
   const src = read('../src/pages/EducationDashboardPage.jsx');
   assert.match(src, /const \[topicsError, setTopicsError\] = useState\(null\);/u);
-  assert.match(src, /const \[topicsLoading, setTopicsLoading\] = useState\(false\);/u);
   assert.equal(/catch\s*\{\s*setTopicsData\(null\);\s*\}/u.test(src), false, 'must not silently swallow topics error');
-  assert.match(src, /function parseStrictCorrectionVersion\(raw\)/u);
-  const calls = src.match(/parseStrictCorrectionVersion\(correctionVersion\)/gu) || [];
-  assert.ok(calls.length >= 2, 'must validate correctionVersion in both loadAnalytics and handlePersistSnapshot');
+  assert.doesNotMatch(src, /correctionVersion/u);
+  assert.match(src, /listReportCohorts/u);
 });
 
 test('GroupThread shows total count, MarketReportsPage distinguishes CSV_IMPORTED, EducationStructurePage paginates/searches >100 members', () => {

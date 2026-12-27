@@ -46,23 +46,27 @@ test('watchlist mock supports owner-scoped CRUD for a role and rejects malformed
   await assert.rejects(api.get(`/me/market/watchlists/${created.id}`), (error) => error.response?.status === 404);
 });
 
-test('taxonomy mock denies non-admin writes and allows approved V1 role creation to Platform Admin', async () => {
-  const api = client(); await login(api);
-  await assert.rejects(api.post('/market/taxonomy/admin/roles', { code: 'cloud-ops', name: 'Cloud Ops', domainTrack: 'cloud_infrastructure' }), (error) => error.response?.status === 403);
+test('taxonomy mock has no direct write route and limits proposals to Platform Admins', async () => {
   const admin = client(); await login(admin, 'platform-admin@example.test');
-  const created = await admin.post('/market/taxonomy/admin/roles', { code: 'cloud-ops', name: 'Cloud Ops', domainTrack: 'cloud_infrastructure' });
-  assert.equal(created.data.data.code, 'cloud-ops');
-  await assert.rejects(admin.post('/market/taxonomy/admin/roles', { code: 'security', name: 'Security', domainTrack: 'cybersecurity_conditional' }), (error) => error.response?.status === 422);
-});
-
-test('taxonomy proposal review uses the canonical admin proposal route and remains Platform Admin-only', async () => {
-  const admin = client(); await login(admin, 'platform-admin@example.test');
-  const created = (await admin.post('/admin/market/taxonomy/proposals', { proposalKind: 'new_skill', proposedTerm: 'Cloud cost controls' })).data.data;
-  assert.equal(created.status, 'pending_human_review');
-  const listed = (await admin.get('/admin/market/taxonomy/proposals')).data.data;
-  assert.equal(listed.some((item) => item.id === created.id), true);
-  const reviewed = (await admin.post(`/admin/market/taxonomy/proposals/${created.id}/review`, { decision: 'reject' })).data.data;
-  assert.equal(reviewed.status, 'rejected');
+  await assert.rejects(admin.post('/market/taxonomy/admin/roles', { code: 'cloud-ops', name: 'Cloud Ops', domainTrack: 'cloud_infrastructure' }));
   const learner = client(); await login(learner);
   await assert.rejects(learner.get('/admin/market/taxonomy/proposals'), (error) => error.response?.status === 403);
+  await assert.rejects(learner.get('/market/taxonomy/admin'), (error) => error.response?.status === 403);
+});
+
+test('a taxonomy proposal changes the catalogue only when someone else approves it', async () => {
+  const admin = client(); await login(admin, 'platform-admin@example.test');
+  const skillNames = async () => (await admin.get('/market/taxonomy/admin')).data.data.skills.map((item) => item.name);
+  const own = (await admin.post('/admin/market/taxonomy/proposals', { proposalKind: 'new_skill', proposedTerm: 'Cloud cost controls' })).data.data;
+  assert.equal(own.status, 'pending_human_review');
+  await assert.rejects(admin.post(`/admin/market/taxonomy/proposals/${own.id}/review`, { decision: 'approve' }), (error) => error.response?.data?.error?.code === 'RECUSAL_REQUIRED');
+  assert.equal((await skillNames()).includes('Cloud cost controls'), false);
+  assert.equal((await admin.post(`/admin/market/taxonomy/proposals/${own.id}/withdraw`, {})).data.data.status, 'withdrawn');
+
+  await assert.rejects(admin.post('/admin/market/taxonomy/proposals/900/review', { decision: 'reject' }), (error) => error.response?.status === 422);
+  await admin.post('/admin/market/taxonomy/proposals/900/review', { decision: 'approve' });
+  assert.equal((await skillNames()).includes('Docker'), true);
+  await assert.rejects(admin.post('/admin/market/taxonomy/proposals', { proposalKind: 'new_skill', proposedTerm: 'docker' }), (error) => error.response?.data?.error?.code === 'TAXONOMY_TERM_EXISTS');
+  const history = (await admin.get('/admin/market/taxonomy/proposals?view=decided')).data.data;
+  assert.deepEqual(history.map((item) => item.status).sort(), ['approved', 'withdrawn']);
 });

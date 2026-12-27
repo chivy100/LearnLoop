@@ -184,11 +184,9 @@ test('regressions: alias DELETE dispatches, support-cases is not double-wrapped,
     data: data === undefined ? undefined : JSON.stringify(data),
   });
 
-  // 1. Market DELETE /market/taxonomy/admin/aliases/:id
+  // 1. The catalogue has no direct delete route any more; changes go through proposals.
   await call('post', '/auth/login', { email: 'platform-admin@example.test', password: 'pw' });
-  const createdAlias = (await call('post', '/market/taxonomy/admin/aliases', { canonicalSkillId: '1', alias: 'JS' })).data.data;
-  const deletedAlias = (await call('delete', `/market/taxonomy/admin/aliases/${createdAlias.id}`)).data.data;
-  assert.deepEqual(deletedAlias, { id: createdAlias.id, deleted: true });
+  await assert.rejects(call('delete', '/market/taxonomy/admin/aliases/1'));
 
   // 2. Support GET /orgs/:orgId/support-cases envelope (data array + top-level pagination)
   await call('post', '/auth/login', { email: 'org-admin@example.test', password: 'pw' });

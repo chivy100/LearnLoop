@@ -1,3 +1,4 @@
+import { wordsKey } from '../../../shared/text-key.js';
 import crypto from 'node:crypto';
 
 export const FINGERPRINT_VERSION = 'v1-cross-source';
@@ -76,13 +77,7 @@ export function buildMatchText(title, tags, rawHtml) {
 }
 
 export function normalizeTextKey(value) {
-  if (typeof value !== 'string') return '';
-  return value
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, ' ')
-    .trim();
+  return typeof value === 'string' ? wordsKey(value) : '';
 }
 
 /**

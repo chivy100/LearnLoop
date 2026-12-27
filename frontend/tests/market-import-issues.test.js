@@ -42,7 +42,7 @@ test('an incomplete duplicate comparison says so', () => {
     contentComparisonComplete: false,
     errors: [{ code: 'DUPLICATE_EXISTING', field: 'external_ref', message: 'This source URL already exists; some mapped content could not be compared and existing data was not changed' }],
   }]);
-  assert.match(issue.message, /không so sánh được/u);
+  assert.match(issue.message, /không được đem ra so sánh/u);
   assert.equal(issue.code, 'DUPLICATE_EXISTING');
 });
 

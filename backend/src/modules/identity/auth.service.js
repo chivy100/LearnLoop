@@ -5,8 +5,10 @@ import {
   hashOpaqueTokenSha256,
 } from '../../shared/security/opaque-token.js';
 import {
+  createPasswordChangeBodySchema,
   createPasswordResetConfirmBodySchema,
   loginBodySchema,
+  passwordChangeStructuralSchema,
   parseStrictDto,
   passwordResetConfirmStructuralSchema,
   passwordResetRequestBodySchema,
@@ -233,6 +235,23 @@ export function createAuthService({
     return { accepted: true };
   }
 
+  /** A fresh session for this device: what is stored, and the one value that only the cookie carries. */
+  function newSession({ userAgent, ip, currentNow }) {
+    const rawRefreshToken = generateOpaqueRefreshToken();
+    const absTtlMs = config.REFRESH_ABSOLUTE_TTL_SECONDS * 1000;
+    const maxAgeMs = Math.min(config.REFRESH_IDLE_TTL_SECONDS * 1000, absTtlMs);
+    return {
+      rawRefreshToken,
+      maxAgeMs,
+      tokenFamilyId: randomUUID(),
+      refreshTokenHash: hashOpaqueTokenSha256(rawRefreshToken),
+      idleExpiresAt: new Date(currentNow.getTime() + maxAgeMs),
+      absoluteExpiresAt: new Date(currentNow.getTime() + absTtlMs),
+      userAgentSummary: sanitizeUserAgentSummary(userAgent),
+      ipPrefix: summarizeIpPrefix(ip),
+    };
+  }
+
   async function login({ payload, userAgent, ip, requestId }) {
     const dto = parseStrictDto(loginBodySchema, payload);
     const currentNow = now();
@@ -293,29 +312,17 @@ export function createAuthService({
       });
     }
 
-    const tokenFamilyId = randomUUID();
-    const rawRefreshToken = generateOpaqueRefreshToken();
-    const refreshTokenHash = hashOpaqueTokenSha256(rawRefreshToken);
-    const idleTtlMs = config.REFRESH_IDLE_TTL_SECONDS * 1000;
-    const absTtlMs = config.REFRESH_ABSOLUTE_TTL_SECONDS * 1000;
-    const idleExpiresAt = new Date(currentNow.getTime() + Math.min(idleTtlMs, absTtlMs));
-    const absoluteExpiresAt = new Date(currentNow.getTime() + absTtlMs);
-
+    const { rawRefreshToken, maxAgeMs, ...session } = newSession({ userAgent, ip, currentNow });
     const sessionResult = await authRepository.createLoginSession({
       userId: candidate.id,
-      tokenFamilyId,
-      refreshTokenHash,
-      idleExpiresAt,
-      absoluteExpiresAt,
-      userAgentSummary: sanitizeUserAgentSummary(userAgent),
-      ipPrefix: summarizeIpPrefix(ip),
+      ...session,
       requestId,
       now: currentNow,
     });
 
     const jwtResult = await jwtService.issueAccessToken({
       userPublicId: sessionResult.user.publicId,
-      tokenFamilyId,
+      tokenFamilyId: session.tokenFamilyId,
       tokenVersion: sessionResult.user.tokenVersion,
     });
 
@@ -335,7 +342,7 @@ export function createAuthService({
       },
       refreshCookie: {
         rawRefreshToken,
-        maxAgeMs: Math.min(idleTtlMs, absTtlMs),
+        maxAgeMs,
       },
     };
   }
@@ -531,6 +538,54 @@ export function createAuthService({
     return { passwordReset: confirmed.passwordReset };
   }
 
+  /** A signed-in person changes their own password. The old one is asked for, and every other device is signed out. */
+  async function changePassword({ authContext, payload, userAgent, ip, requestId }) {
+    if (!authContext?.userId) throw new AppError({ statusCode: 401, code: 'UNAUTHORIZED', message: 'Authentication required' });
+    const { currentPassword } = parseStrictDto(passwordChangeStructuralSchema, payload);
+    const account = await authRepository.findPasswordContext(authContext.userId);
+    if (!account || account.status !== 'active') throw new AppError({ statusCode: 401, code: 'SESSION_REVOKED', message: 'User account is not active' });
+
+    // Both Argon2id runs happen outside the transaction, like sign-in.
+    const matches = isArgon2idPhcHash(account.passwordHash) && await verifyPasswordHash({ encodedHash: account.passwordHash, rawPassword: currentPassword });
+    if (!matches) {
+      await authRepository.recordPasswordChangeRefused({ userId: authContext.userId, userPublicId: account.publicId, requestId });
+      throw new AppError({ statusCode: 401, code: 'STEP_UP_REQUIRED', message: 'The current password is not correct' });
+    }
+    const owner = { email: account.emailNormalized, displayName: account.displayName };
+    const { newPassword } = parseStrictDto(createPasswordChangeBodySchema(owner), payload);
+    if (newPassword === currentPassword) {
+      throw new AppError({ statusCode: 422, code: 'PASSWORD_UNCHANGED', message: 'The new password is the same as the current one', details: [{ field: 'newPassword', issue: 'PASSWORD_UNCHANGED' }] });
+    }
+    const newPasswordHash = await hashNewPassword(newPassword, owner);
+
+    const currentNow = now();
+    const { rawRefreshToken, maxAgeMs, ...session } = newSession({ userAgent, ip, currentNow });
+    const changed = await authRepository.changePassword({
+      userId: authContext.userId,
+      expectedTokenVersion: authContext.tokenVersion,
+      verifiedPasswordHash: account.passwordHash,
+      newPasswordHash,
+      ...session,
+      requestId,
+      now: currentNow,
+      ...(outbox && { afterChange: (tx, { userId }) => outbox.enqueueInTransaction(tx, { userId, kind: 'password_changed', now: currentNow }) }),
+    });
+    if (outbox) void dispatcher?.kick();
+    else if (mailer.mode !== 'disabled' && typeof mailer.sendPasswordChangedEmail === 'function') {
+      await deliverNeutrally(() => mailer.sendPasswordChangedEmail({ toEmail: account.emailNormalized, publicActionRef: requestId || account.publicId }), requestId, 'AUTH_PASSWORD_CHANGED_DELIVERY_FAILED');
+    }
+
+    const jwtResult = await jwtService.issueAccessToken({
+      userPublicId: changed.userPublicId,
+      tokenFamilyId: session.tokenFamilyId,
+      tokenVersion: changed.tokenVersion,
+    });
+    return {
+      responseBody: { passwordChanged: true, accessToken: jwtResult.accessToken, tokenType: 'Bearer', expiresIn: jwtResult.expiresInSeconds },
+      refreshCookie: { rawRefreshToken, maxAgeMs },
+    };
+  }
+
   async function getMyContexts({ authContext }) {
     if (!authContext || !authContext.userPublicId) {
       throw new AppError({
@@ -540,10 +595,6 @@ export function createAuthService({
       });
     }
     return authRepository.getLiveUserContextsByPublicId(authContext.userPublicId);
-  }
-
-  async function markRolesSeen({ authContext, seenUntil }) {
-    return authRepository.markRolesSeen({ userId: authContext.userId, seenUntil: new Date(seenUntil) });
   }
 
   return Object.freeze({
@@ -556,7 +607,7 @@ export function createAuthService({
     logoutAll,
     requestPasswordReset,
     confirmPasswordReset,
+    changePassword,
     getMyContexts,
-    markRolesSeen,
   });
 }

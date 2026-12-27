@@ -21,11 +21,11 @@ test('Moderation queue drafts are isolated by reportId', () => {
     moderatorReason: 'Harassment in thread',
   });
   assert.deepEqual(getModerationDraft(drafts, 102), {
-    action: 'hide',
+    action: '',
     moderatorReason: 'Off-topic spam',
   });
   assert.deepEqual(getModerationDraft(drafts, 103), DEFAULT_MODERATION_DRAFT);
-  assert.deepEqual(DEFAULT_MODERATION_DRAFT, { action: 'hide', moderatorReason: '' });
+  assert.deepEqual(DEFAULT_MODERATION_DRAFT, { action: '', moderatorReason: '' });
 });
 
 test('Clearing a submitted report draft preserves other cards unsaved drafts', () => {

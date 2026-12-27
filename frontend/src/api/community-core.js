@@ -34,6 +34,25 @@ export function createCommunityApi(client) {
       )),
     transferOwnership: async (groupId, memberPublicId) =>
       dataOf(await client.post(`/community/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(memberPublicId)}/ownership`, { charterAcknowledged: true })),
+    decideOwnerOffer: async (groupId, decision) =>
+      dataOf(await client.post(`/community/groups/${encodeURIComponent(groupId)}/ownership-offer/decision`, { decision })),
+    restoreGroup: async (groupId, options = {}) =>
+      dataOf(await client.post(`/community/groups/${encodeURIComponent(groupId)}/restore`, { charterAcknowledged: true, ...options })),
+    /** `action` is remove or block; the reason stays with the group's owner, its moderators and the audit log. */
+    endMembership: async (groupId, memberPublicId, action, reason) =>
+      dataOf(await client.post(`/community/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(memberPublicId)}/${action}`, { reason })),
+    unblockMember: async (groupId, memberPublicId) =>
+      dataOf(await client.post(`/community/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(memberPublicId)}/unblock`)),
+    listBlockedMembers: async (groupId, { signal } = {}) => {
+      const payload = dataOf(await client.get(`/community/groups/${encodeURIComponent(groupId)}/blocked-members`, { signal, params: { limit: 100 } }));
+      return Array.isArray(payload) ? payload : payload?.items ?? [];
+    },
+    /** `type` is post or comment. */
+    editContent: async (groupId, type, id, payload) =>
+      dataOf(await client.patch(`/community/groups/${encodeURIComponent(groupId)}/${type}s/${encodeURIComponent(id)}`, payload)),
+    deleteContent: async (groupId, type, id) => {
+      await client.delete(`/community/groups/${encodeURIComponent(groupId)}/${type}s/${encodeURIComponent(id)}`);
+    },
     archiveGroup: async (groupId) =>
       dataOf(await client.post(`/community/groups/${encodeURIComponent(groupId)}/archive`, { charterAcknowledged: true })),
     listJoinRequests: async (groupId, { signal } = {}) => {

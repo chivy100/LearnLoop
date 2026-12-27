@@ -1,21 +1,24 @@
+import { UNSEEN_FEEDBACK_UPDATE } from '../notifications/notification.repository.js';
 import { runListQuery } from '../../shared/list-query.js';
 
-// The class a learner's organization check-in or feedback counts towards: the active class they
-// joined most recently in that organization, or NULL when they are in none. Parameters: user, organization.
-export const ACTIVE_COHORT_SQL = `(SELECT cm.cohort_id
-   FROM cohort_memberships cm
-   JOIN cohorts c ON c.id = cm.cohort_id
-  WHERE cm.user_id = ? AND c.organization_id = ? AND cm.status = 'active' AND c.status = 'active'
-  ORDER BY cm.enrolled_at DESC, cm.id DESC
-  LIMIT 1)`;
 
 // A sender who closes a case before anyone took it has withdrawn it; sender steps have no recorded user.
 const WITHDRAWN = `EXISTS (SELECT 1 FROM case_status_history h WHERE h.support_case_id = sc.id AND h.to_status = 'closed'
                 AND h.changed_by_user_id IS NULL AND h.from_status IN ('received', 'classified')) AS withdrawn`;
 
+// The sender said the answer did not settle it, and no new answer has been given since.
+const REOPENED = `(sc.status = 'in_progress' AND EXISTS (SELECT 1 FROM case_status_history h WHERE h.support_case_id = sc.id
+                AND h.from_status = 'responded' AND h.to_status = 'in_progress'))`;
+
+// An identity request is answered once an approved access to that case has happened after it.
+const IDENTITY_REQUEST_STATUS = `CASE WHEN r.declined_at IS NOT NULL THEN 'declined'
+                WHEN EXISTS (SELECT 1 FROM support_identity_disclosures d
+                              WHERE d.support_case_id = r.support_case_id AND d.disclosed_at >= r.created_at) THEN 'completed'
+                ELSE 'pending' END`;
+
 /**
  * Persistence layer for support cases, organization feedback submissions,
- * recipient lookup, exceptional access checks/audience narrowing, and shared
+ * recipient lookup, exceptional access checks, identity access requests, and shared
  * authorization scope lookups. All queries are parameterized and execute inside
  * the caller's transaction or connection.
  */
@@ -133,7 +136,7 @@ export function createSupportRepository() {
     async insertFeedbackSubmission(tx, {
       publicId,
       organizationId,
-      actorUserId,
+      cohortId,
       targetRecipientUserId,
       audienceScope,
       topic,
@@ -144,12 +147,11 @@ export function createSupportRepository() {
         `INSERT INTO feedback_submissions
                (public_id, organization_id, cohort_id, study_group_id, target_recipient_user_id,
                 audience_scope, topic, body, display_period_bucket, created_at, updated_at)
-             VALUES (?, ?, ${ACTIVE_COHORT_SQL}, NULL, ?, ?, ?, ?, ?, UTC_DATE(), UTC_DATE())`,
+             VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, UTC_DATE(), UTC_DATE())`,
         [
           publicId,
           organizationId,
-          actorUserId,
-          organizationId,
+          cohortId,
           targetRecipientUserId,
           audienceScope,
           topic,
@@ -186,8 +188,8 @@ export function createSupportRepository() {
 
     async insertInitialCaseStatusHistory(tx, { supportCaseId }) {
       await tx.execute(
-        `INSERT INTO case_status_history (support_case_id, from_status, to_status, changed_by_user_id, actor_role_label, reason_text, created_at)
-             VALUES (?, NULL, 'received', NULL, 'learner', NULL, UTC_DATE())`,
+        `INSERT INTO case_status_history (support_case_id, from_status, to_status, changed_by_user_id, actor_role_label, reason_text, created_at, updated_at)
+             VALUES (?, NULL, 'received', NULL, 'learner', NULL, UTC_DATE(), UTC_DATE())`,
         [supportCaseId],
       );
     },
@@ -200,6 +202,7 @@ export function createSupportRepository() {
       verifiedEmailOnly = false,
       roleCodes = null,
       term = '',
+      priorityCohortId = null,
       limit,
     }) {
       const conditions = ['om.organization_id = ?', "om.status = 'active'", "u.status = 'active'"];
@@ -219,12 +222,35 @@ export function createSupportRepository() {
         conditions.push('u.display_name LIKE ?');
         params.push(`%${term.replace(/[\\%_]/gu, '\\$&')}%`);
       }
+      // Staff of the chosen class come first, so they are never cut off by the limit.
       const [rows] = await tx.execute(
-        `SELECT u.id, u.public_id, u.display_name
+        `SELECT u.id, u.public_id, u.display_name,
+                    EXISTS (SELECT 1 FROM instructor_assignments ia
+                             WHERE ia.user_id = u.id AND ia.organization_id = om.organization_id
+                               AND ia.cohort_id = ? AND ia.status = 'active') AS inCohort
                FROM org_memberships om JOIN users u ON u.id = om.user_id
               WHERE ${conditions.join(' AND ')}
-              ORDER BY u.display_name ASC, u.id ASC LIMIT ${limit}`,
-        params,
+              ORDER BY inCohort DESC, u.display_name ASC, u.id ASC LIMIT ${limit}`,
+        [priorityCohortId, ...params],
+      );
+      return rows;
+    },
+
+    // --- Classes a learner may count a check-in or feedback towards ---
+
+    async listLearningCohorts(tx, { userId, organizationId = null }) {
+      const [rows] = await tx.execute(
+        `SELECT CAST(c.id AS CHAR) AS cohortId, c.name AS cohortName,
+                o.public_id AS organizationPublicId, o.name AS organizationName
+           FROM cohort_memberships cm
+           JOIN cohorts c ON c.id = cm.cohort_id AND c.status = 'active'
+           JOIN organizations o ON o.id = c.organization_id AND o.status = 'approved'
+           JOIN org_memberships om ON om.id = cm.org_membership_id AND om.status = 'active'
+          WHERE cm.user_id = ? AND cm.status = 'active'${organizationId === null ? '' : ' AND c.organization_id = ?'}
+            AND EXISTS (SELECT 1 FROM membership_roles mr WHERE mr.org_membership_id = om.id
+                          AND mr.status = 'active' AND mr.role_code = 'learner')
+          ORDER BY o.name ASC, cm.enrolled_at DESC, cm.id DESC`,
+        organizationId === null ? [userId] : [userId, organizationId],
       );
       return rows;
     },
@@ -263,7 +289,7 @@ export function createSupportRepository() {
       }
       params.push(isAdmin ? 1 : 0, userId, userId);
       const select = `SELECT sc.id, sc.created_at AS createdAt, sc.case_ref AS caseRef, sc.status, fs.topic, fs.body,
-              fs.display_period_bucket AS displayPeriodBucket, ${WITHDRAWN},
+              fs.display_period_bucket AS displayPeriodBucket, ${WITHDRAWN}, ${REOPENED} AS reopened,
               hu.public_id AS assignedHandlerPublicId, hu.display_name AS assignedHandlerDisplayName
             FROM support_cases sc
             JOIN feedback_submissions fs ON fs.id = sc.feedback_id
@@ -299,7 +325,7 @@ export function createSupportRepository() {
     async findHandlerCaseDetail(tx, { caseRef, organizationId }) {
       const [rows] = await tx.execute(
         `SELECT sc.id, sc.case_ref AS caseRef, sc.status, fs.topic, fs.body,
-              fs.display_period_bucket AS displayPeriodBucket,
+              fs.display_period_bucket AS displayPeriodBucket, ${WITHDRAWN}, ${REOPENED} AS reopened,
               sc.assigned_handler_user_id AS assignedHandlerUserId, fs.target_recipient_user_id AS targetRecipientUserId,
               hu.public_id AS assignedHandlerPublicId, hu.display_name AS assignedHandlerDisplayName
             FROM support_cases sc
@@ -315,7 +341,7 @@ export function createSupportRepository() {
     async listCaseHistoryForHandler(tx, supportCaseId) {
       const [rows] = await tx.execute(
         `SELECT h.from_status AS fromStatus, h.to_status AS toStatus, h.actor_role_label AS actorRole,
-              h.reason_text AS reason, DATE_FORMAT(h.created_at, '%Y-%m') AS displayPeriodBucket,
+              h.reason_text AS reason, h.internal_note AS internalNote, DATE_FORMAT(h.created_at, '%Y-%m') AS displayPeriodBucket,
               IF(h.changed_by_user_id IS NULL, NULL, h.created_at) AS changedAt,
               CASE WHEN u.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE u.display_name END AS actorName
             FROM case_status_history h LEFT JOIN users u ON u.id = h.changed_by_user_id
@@ -329,7 +355,7 @@ export function createSupportRepository() {
       const [rows] = await tx.execute(
         `SELECT responder_type AS responderType, body,
               DATE_FORMAT(created_at, '%Y-%m') AS displayPeriodBucket
-            FROM case_responses WHERE support_case_id = ? ORDER BY created_at ASC, id ASC`,
+            FROM case_responses WHERE support_case_id = ? ORDER BY id ASC`,
         [supportCaseId],
       );
       return rows;
@@ -376,12 +402,13 @@ export function createSupportRepository() {
       toStatus,
       changedByUserId,
       actorRoleLabel,
-      reasonText,
+      reasonText = null,
+      internalNote = null,
     }) {
       await tx.execute(
-        `INSERT INTO case_status_history (support_case_id, from_status, to_status, changed_by_user_id, actor_role_label, reason_text, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))`,
-        [supportCaseId, fromStatus, toStatus, changedByUserId, actorRoleLabel, reasonText],
+        `INSERT INTO case_status_history (support_case_id, from_status, to_status, changed_by_user_id, actor_role_label, reason_text, internal_note, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))`,
+        [supportCaseId, fromStatus, toStatus, changedByUserId, actorRoleLabel, reasonText, internalNote],
       );
     },
 
@@ -399,20 +426,13 @@ export function createSupportRepository() {
       );
     },
 
-    async insertRespondedCaseStatusHistory(tx, { supportCaseId, changedByUserId, actorRoleLabel }) {
-      await tx.execute(
-        `INSERT INTO case_status_history (support_case_id, from_status, to_status, changed_by_user_id, actor_role_label, reason_text, created_at)
-            VALUES (?, 'in_progress', 'responded', ?, ?, NULL, UTC_TIMESTAMP(3))`,
-        [supportCaseId, changedByUserId, actorRoleLabel],
-      );
-    },
-
     // --- Sender feedback case queries ---
 
     async listSenderCases(tx, { senderRef, list = null }) {
       const select = `SELECT sc.id, sc.case_ref AS caseRef, sc.status, fs.topic, fs.body,
               fs.created_at AS submittedAt, sc.sender_rating AS rating,
               (sc.assigned_handler_user_id IS NOT NULL) AS isAssigned, ${WITHDRAWN},
+              ${UNSEEN_FEEDBACK_UPDATE} AS hasUpdate,
               (SELECT MAX(d.sender_visible_at) FROM support_identity_disclosures d
                 WHERE d.support_case_id = sc.id) AS identityAccessedAt
             FROM feedback_sender_refs fsr
@@ -428,6 +448,18 @@ export function createSupportRepository() {
       return { rows, pagination: null };
     },
 
+    /** Remembers how far the sender has looked. Bound to their pseudonymous reference; nothing else is written. */
+    async markSenderCasesSeen(tx, { senderRef, caseRefs }) {
+      await tx.execute(
+        `UPDATE feedback_sender_refs fsr JOIN support_cases sc ON sc.feedback_id = fsr.feedback_id
+            SET fsr.seen_history_id = (SELECT MAX(h.id) FROM case_status_history h WHERE h.support_case_id = sc.id),
+                fsr.seen_disclosures = (SELECT COUNT(*) FROM support_identity_disclosures d
+                                         WHERE d.support_case_id = sc.id AND d.sender_visible_at IS NOT NULL)
+          WHERE fsr.sender_ref = ? AND sc.case_ref IN (${caseRefs.map(() => '?').join(', ')})`,
+        [senderRef, ...caseRefs],
+      );
+    },
+
     async listCaseHistoryForSender(tx, supportCaseId) {
       const [rows] = await tx.execute(
         `SELECT from_status AS fromStatus, to_status AS toStatus, actor_role_label AS actorRole,
@@ -440,7 +472,7 @@ export function createSupportRepository() {
     async listCaseResponsesForSender(tx, supportCaseId) {
       const [rows] = await tx.execute(
         `SELECT responder_type AS responderType, body, created_at AS createdAt
-                FROM case_responses WHERE support_case_id = ? ORDER BY created_at ASC, id ASC`,
+                FROM case_responses WHERE support_case_id = ? ORDER BY id ASC`,
         [supportCaseId],
       );
       return rows;
@@ -482,8 +514,8 @@ export function createSupportRepository() {
 
     async insertSenderCaseStatusHistory(tx, { supportCaseId, fromStatus, toStatus, reasonText }) {
       await tx.execute(
-        `INSERT INTO case_status_history (support_case_id, from_status, to_status, changed_by_user_id, actor_role_label, reason_text, created_at)
-            VALUES (?, ?, ?, NULL, 'learner', ?, UTC_DATE())`,
+        `INSERT INTO case_status_history (support_case_id, from_status, to_status, changed_by_user_id, actor_role_label, reason_text, created_at, updated_at)
+            VALUES (?, ?, ?, NULL, 'learner', ?, UTC_DATE(), UTC_DATE())`,
         [supportCaseId, fromStatus, toStatus, reasonText],
       );
     },
@@ -511,24 +543,89 @@ export function createSupportRepository() {
       return rows[0]?.id ?? null;
     },
 
-    async lockCaseAudienceForUpdate(tx, caseRef) {
+    async findCaseOrganizationIdByRef(tx, caseRef) {
+      const [rows] = await tx.execute('SELECT organization_id AS organizationId FROM support_cases WHERE case_ref = ?', [caseRef]);
+      return rows[0]?.organizationId ?? null;
+    },
+
+    // What the sender adds is kept to the day, like every other sender step.
+    async insertSenderCaseResponse(tx, { supportCaseId, body }) {
+      await tx.execute(
+        "INSERT INTO case_responses (support_case_id, responder_type, responder_user_id, body, created_at, updated_at) VALUES (?, 'sender_masked', NULL, ?, UTC_DATE(), UTC_DATE())",
+        [supportCaseId, body],
+      );
+    },
+
+    // --- Identity access requests ---
+
+    async findLatestIdentityRequest(tx, supportCaseId) {
       const [rows] = await tx.execute(
-        `SELECT sc.id, sc.case_ref, sc.feedback_id, sc.organization_id,
-                    fs.audience_scope, fs.target_recipient_user_id
-             FROM support_cases sc
-             JOIN feedback_submissions fs ON fs.id = sc.feedback_id
-             WHERE sc.case_ref = ?
-             FOR UPDATE`,
-        [caseRef],
+        `SELECT CAST(r.id AS CHAR) AS id, ${IDENTITY_REQUEST_STATUS} AS status, r.reason_text AS reason,
+                r.decline_reason AS declineReason, r.created_at AS createdAt
+           FROM support_identity_requests r WHERE r.support_case_id = ? ORDER BY r.id DESC LIMIT 1`,
+        [supportCaseId],
       );
       return rows[0] ?? null;
     },
 
-    async updateFeedbackAudienceScope(tx, { feedbackId, audienceScope }) {
-      await tx.execute(
-        'UPDATE feedback_submissions SET audience_scope = ? WHERE id = ?',
-        [audienceScope, feedbackId],
+    async insertIdentityRequest(tx, { supportCaseId, organizationId, requestedByUserId, reasonText }) {
+      const [result] = await tx.execute(
+        'INSERT INTO support_identity_requests (support_case_id, organization_id, requested_by_user_id, reason_text) VALUES (?, ?, ?, ?)',
+        [supportCaseId, organizationId, requestedByUserId, reasonText],
       );
+      return String(result.insertId);
+    },
+
+    /** For Platform Admins: who asked, for which case and why. Never what the feedback says. */
+    async listIdentityRequests(tx) {
+      const [rows] = await tx.execute(
+        `SELECT CAST(r.id AS CHAR) AS id, ${IDENTITY_REQUEST_STATUS} AS status, sc.case_ref AS caseRef,
+                o.name AS organizationName, u.display_name AS requesterName, r.reason_text AS reason,
+                r.decline_reason AS declineReason, r.created_at AS createdAt
+           FROM support_identity_requests r
+           JOIN support_cases sc ON sc.id = r.support_case_id
+           JOIN organizations o ON o.id = r.organization_id
+           JOIN users u ON u.id = r.requested_by_user_id
+          ORDER BY r.id DESC LIMIT 100`,
+      );
+      return rows;
+    },
+
+    async lockIdentityRequest(tx, requestId) {
+      const [rows] = await tx.execute(
+        `SELECT r.id, r.organization_id AS organizationId, r.requested_by_user_id AS requestedByUserId, sc.case_ref AS caseRef,
+                ${IDENTITY_REQUEST_STATUS} AS status
+           FROM support_identity_requests r JOIN support_cases sc ON sc.id = r.support_case_id
+          WHERE r.id = ? FOR UPDATE`,
+        [requestId],
+      );
+      return rows[0] ?? null;
+    },
+
+    async declineIdentityRequest(tx, { requestId, userId, reasonText }) {
+      await tx.execute(
+        `UPDATE support_identity_requests
+            SET declined_by_user_id = ?, decline_reason = ?, declined_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3)
+          WHERE id = ?`,
+        [userId, reasonText, requestId],
+      );
+    },
+
+    async listPendingIdentityRequesters(tx, caseRef) {
+      const [rows] = await tx.execute(
+        `SELECT r.requested_by_user_id AS userId, r.organization_id AS organizationId
+           FROM support_identity_requests r JOIN support_cases sc ON sc.id = r.support_case_id
+          WHERE sc.case_ref = ? AND ${IDENTITY_REQUEST_STATUS} = 'pending'`,
+        [caseRef],
+      );
+      return rows;
+    },
+
+    async listPlatformAdminIds(tx) {
+      const [rows] = await tx.execute(
+        "SELECT user_id AS userId FROM platform_role_grants WHERE role_code = 'platform_admin' AND status = 'active'",
+      );
+      return rows.map((row) => String(row.userId));
     },
   });
 }

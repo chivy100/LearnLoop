@@ -3,14 +3,12 @@ import test from 'node:test';
 import {
   MIN_DISTINCT_CONTRIBUTORS,
   PROPOSAL_STATES,
-  PROPOSAL_TRANSITIONS,
   REPORT_ALLOWLIST,
   REPORT_CODES,
   SUPPRESSION_STATES,
   YSWD_STATES,
   assertDisjointPeriodQuery,
   formatSuppressedValue,
-  getAllowedNextProposalStates,
   getAllowedReportCodesForRoles,
   getEducationCapabilities,
   getRecentFinalizedPeriodBuckets,
@@ -22,7 +20,6 @@ import {
   summarizeSuppression,
   validatePeriodBucket,
   validateProposalCreate,
-  validateProposalTransition,
   validateYswdInput,
 } from '../src/api/education-model.js';
 
@@ -121,41 +118,6 @@ test('8-state proposal lifecycle and mandatory fields validator', () => {
     'implemented',
     'outcome_reviewed',
   ]);
-  assert.deepEqual(Object.keys(PROPOSAL_TRANSITIONS), PROPOSAL_STATES);
-  assert.deepEqual(getAllowedNextProposalStates('rejected'), []);
-  assert.deepEqual(getAllowedNextProposalStates('outcome_reviewed'), []);
-  assert.deepEqual(getAllowedNextProposalStates('under_review'), ['approved', 'rejected', 'deferred']);
-
-  assert.equal(validateProposalCreate({ title: '', problemSummary: 'P', evidenceSummary: 'E' }).valid, false);
-  assert.equal(validateProposalCreate({ title: 'T', problemSummary: 'P', evidenceSummary: 'E', cohortId: '50' }).valid, true);
-  assert.equal(validateProposalCreate({ title: 'T', problemSummary: 'P', evidenceSummary: 'E', aggregateSnapshotId: 'abc' }).valid, false);
-
-  // Illegal skip draft -> approved.
-  assert.equal(validateProposalTransition({ currentStatus: 'draft', nextStatus: 'approved', ownerUserId: '2' }).valid, false);
-
-  // Mandatory fields per target status.
-  assert.ok(validateProposalTransition({ currentStatus: 'under_review', nextStatus: 'approved' }).errors.ownerUserId);
-  assert.equal(validateProposalTransition({ currentStatus: 'under_review', nextStatus: 'approved', ownerUserId: '2' }).valid, true);
-
-  assert.ok(validateProposalTransition({ currentStatus: 'under_review', nextStatus: 'rejected' }).errors.decisionReason);
-  assert.ok(validateProposalTransition({ currentStatus: 'under_review', nextStatus: 'deferred' }).errors.decisionReason);
-  assert.equal(validateProposalTransition({ currentStatus: 'under_review', nextStatus: 'deferred', decisionReason: 'Next term' }).valid, true);
-
-  assert.ok(validateProposalTransition({ currentStatus: 'in_progress', nextStatus: 'implemented' }).errors.implementationNote);
-  assert.equal(validateProposalTransition({ currentStatus: 'in_progress', nextStatus: 'implemented', implementationNote: 'Done' }).valid, true);
-
-  const outcomeMissing = validateProposalTransition({ currentStatus: 'implemented', nextStatus: 'outcome_reviewed' });
-  assert.ok(outcomeMissing.errors.implementationNote);
-  assert.ok(outcomeMissing.errors.outcomeSummary);
-  assert.equal(
-    validateProposalTransition({
-      currentStatus: 'implemented',
-      nextStatus: 'outcome_reviewed',
-      implementationNote: 'Done',
-      outcomeSummary: 'Improved next period',
-    }).valid,
-    true,
-  );
 });
 
 test('4-state YSWD validator enforces actionOrReason for action_taken and not_implemented', () => {

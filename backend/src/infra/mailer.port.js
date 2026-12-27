@@ -21,6 +21,13 @@ export function createDisabledMailer() {
         message: 'Mail transport is disabled in current environment configuration',
       });
     },
+    async sendPasswordChangedEmail() {
+      throw new AppError({
+        statusCode: 503,
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Mail transport is disabled in current environment configuration',
+      });
+    },
   });
 }
 
@@ -80,5 +87,6 @@ export function createInMemoryTestMailer({ logger, testDeliverySink = null } = {
     },
     sendVerificationEmail: (msg) => dispatch('email_verification', msg),
     sendPasswordResetEmail: (msg) => dispatch('password_reset', msg),
+    sendPasswordChangedEmail: (msg) => dispatch('password_changed', msg),
   });
 }

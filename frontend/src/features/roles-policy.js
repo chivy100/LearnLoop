@@ -1,6 +1,13 @@
 // Mirrors backend/src/modules/trust-governance/role-policy.js; tests/role-policy.test.js keeps them equal.
 export const ORG_ROLES = Object.freeze(['learner', 'instructor', 'mentor', 'employer', 'org_admin']);
 
+const INTERNAL_ORG_ROLES = Object.freeze(['learner', 'instructor', 'mentor', 'org_admin']);
+
+/** Someone inside the organization; an employer is an outside partner. */
+export function hasInternalOrgRole(roles = []) {
+  return roles.some((role) => INTERNAL_ORG_ROLES.includes(String(role).toLowerCase()));
+}
+
 export function isAllowedOrgRoleSet(roles = []) {
   const set = new Set(roles);
   if (set.size <= 1) return true;

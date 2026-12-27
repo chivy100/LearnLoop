@@ -280,7 +280,7 @@ test('[GATED MYSQL INTEGRATION] Support workflows: withdrawal race & org_admin r
 
     const [historyRows] = await exec(
       gatewayA,
-      'SELECT from_status, to_status, changed_by_user_id, actor_role_label, reason_text FROM case_status_history WHERE support_case_id = ? ORDER BY id ASC',
+      'SELECT from_status, to_status, changed_by_user_id, actor_role_label, reason_text, internal_note FROM case_status_history WHERE support_case_id = ? ORDER BY id ASC',
       [supportCase.id],
     );
     assert.equal(historyRows.length, 2);
@@ -288,6 +288,8 @@ test('[GATED MYSQL INTEGRATION] Support workflows: withdrawal race & org_admin r
     assert.equal(historyRows[1].to_status, 'assigned');
     assert.equal(String(historyRows[1].changed_by_user_id), orgAdmin.id);
     assert.equal(historyRows[1].actor_role_label, 'org_admin');
-    assert.equal(historyRows[1].reason_text, 'Reassigning for specialized mentoring');
+    // Why a case moved between staff is for staff; the sender's copy of the history has no such text.
+    assert.equal(historyRows[1].internal_note, 'Reassigning for specialized mentoring');
+    assert.equal(historyRows[1].reason_text, null);
   });
 });

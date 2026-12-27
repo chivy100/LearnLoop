@@ -39,6 +39,9 @@ export function createEvidenceService({
       if (!ownedSkill) {
         throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Skill was not found' });
       }
+      if (ownedSkill.archived_at) {
+        throw new AppError({ statusCode: 409, code: 'CONFLICT', message: 'Restore this archived skill before changing it' });
+      }
 
       const insertId = await repository.insertEvidence(tx, {
         ownerUserId: authContext.userId,
@@ -54,7 +57,8 @@ export function createEvidenceService({
       if (!row) {
         throw new AppError({ statusCode: 500, code: 'INTERNAL_ERROR', message: 'Evidence could not be loaded after creation' });
       }
-      return mapEvidence(row);
+      const duplicate = await repository.hasOtherEvidenceWithUrl(tx, { ownerUserId: authContext.userId, evidenceUrl: dto.evidenceUrl, evidenceId: insertId });
+      return { ...mapEvidence(row), warnings: duplicate ? ['DUPLICATE_EVIDENCE_LINK'] : [] };
     });
   }
 

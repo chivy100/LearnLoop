@@ -11,14 +11,14 @@ const PLACEHOLDER_WORKSPACE_MAP = new Map([
   ['sample college', t('Đơn vị đào tạo minh họa')],
   ['sample organization admin context', t('Tổ chức quản trị minh họa')],
   ['demo tech academy (active)', t('Học viện Công nghệ (Minh họa)')],
-  ['demo tech academy (suspended)', t('Học viện Công nghệ (Tạm ngừng)')],
+  ['demo tech academy (suspended)', t('Học viện Công nghệ (Đang tạm khóa)')],
 ]);
 
 /**
  * User-facing provenance labels (never exposes internal enums/technical tokens).
  */
 export const PROVENANCE_LABELS = Object.freeze({
-  LIVE_BACKEND_DATABASE: t('Dữ liệu trực tiếp'),
+  LIVE_BACKEND_DATABASE: t('Dữ liệu thực tế'),
   SYNTHETIC_DEMO_DATABASE: t('Dữ liệu minh họa'),
   CSV_IMPORTED: t('Dữ liệu nhập từ tệp'),
   MOCK_FIXTURE: t('Dữ liệu mẫu phát triển'),
@@ -110,4 +110,17 @@ export function isBackendConnectionError(error) {
   const hasCanonicalCode = Boolean(error.response?.data?.error?.code);
   const hasErrorPayload = Boolean(error.response?.data?.error);
   return (status === 500 || status === 502 || status === 503 || status === 504) && !hasCanonicalCode && !hasErrorPayload;
+}
+
+// Refusals that a reload can clear up; every other one is final until somebody changes the access.
+const RETRYABLE_REFUSALS = new Set(['ROLE_CONTEXT_STALE', 'CSRF_HEADER_MISSING', 'CSRF_ORIGIN_MISMATCH']);
+
+/** True when asking again gives the same answer: the person has no access, or the item is not there. */
+export function isFinalRefusal(error) {
+  return [403, 404, 410].includes(error?.response?.status) && !RETRYABLE_REFUSALS.has(error.response.data?.error?.code);
+}
+
+/** True when what was sent has to change first, so neither trying again nor leaving the page helps. */
+export function isInputRefusal(error) {
+  return [400, 422].includes(error?.response?.status) || /^DUPLICATE_|_EXISTS$/u.test(error?.response?.data?.error?.code ?? '');
 }

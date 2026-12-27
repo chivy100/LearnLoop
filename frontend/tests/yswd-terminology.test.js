@@ -7,11 +7,9 @@ import { ERROR_MESSAGES_VI, GLOSSARY_VI, localizeValidationMessage } from '../sr
 import {
   PROPOSAL_STATES,
   PROPOSAL_STATE_LABELS,
-  PROPOSAL_TRANSITIONS,
   YSWD_STATES,
   YSWD_STATE_LABELS,
   validateProposalCreate,
-  validateProposalTransition,
   validateYswdInput,
 } from '../src/api/education-model.js';
 
@@ -47,13 +45,13 @@ test('all four statuses have the approved Vietnamese labels and API values are u
   assert.deepEqual({ ...YSWD_STATE_LABELS }, {
     received: 'Đã tiếp nhận',
     under_review: 'Đang xem xét',
-    action_taken: 'Đã xử lý',
-    not_implemented: 'Chưa triển khai',
+    action_taken: 'Đã thực hiện',
+    not_implemented: 'Chưa thực hiện',
   });
 });
 
 // The proposals page is split into two boards; the contracts cover all of them.
-const readProposalsUi = async () => (await Promise.all(['pages/ImprovementProposalsPage.jsx', 'features/proposals/ProposalBoard.jsx', 'features/proposals/YswdBoard.jsx', 'features/proposals/proposals-shared.jsx']
+const readProposalsUi = async () => (await Promise.all(['pages/ImprovementProposalsPage.jsx', 'pages/OutcomesPage.jsx', 'features/proposals/ProposalBoard.jsx', 'features/proposals/YswdBoard.jsx', 'features/proposals/proposals-shared.jsx']
   .map((file) => fs.readFile(path.join(SRC, file), 'utf8')))).join('\n');
 
 test('every YSWD validation message is Vietnamese', () => {
@@ -72,8 +70,8 @@ test('every YSWD validation message is Vietnamese', () => {
     'Vui lòng nhập tiêu đề tóm tắt.',
     'Tiêu đề tóm tắt tối đa 200 ký tự.',
     `Vui lòng chọn trạng thái hợp lệ cho mục ${GLOSSARY_VI.yswd}.`,
-    'Vui lòng nhập hành động hoặc lý do khi trạng thái là "Đã xử lý".',
-    'Vui lòng nhập hành động hoặc lý do khi trạng thái là "Chưa triển khai".',
+    'Vui lòng nhập hành động hoặc lý do khi trạng thái là "Đã thực hiện".',
+    'Vui lòng nhập hành động hoặc lý do khi trạng thái là "Chưa thực hiện".',
     'Hành động hoặc lý do tối đa 2000 ký tự.',
     'Mã nhóm so sánh phải là số nguyên dương.',
     'Mã đề xuất liên kết phải là số nguyên dương.',
@@ -86,7 +84,7 @@ test('the YSWD board never prints a raw status and pages take the name from the 
   const proposals = await readProposalsUi();
   assert.ok(!proposals.includes('|| item.status}'));
   assert.doesNotMatch(proposals, /Đã hành động|Không triển khai/);
-  for (const file of ['pages/ImprovementProposalsPage.jsx', 'pages/EducationDashboardPage.jsx', 'pages/HelpReplayPage.jsx', 'components/AppShell.jsx']) {
+  for (const file of ['pages/ImprovementProposalsPage.jsx', 'pages/OutcomesPage.jsx', 'pages/EducationDashboardPage.jsx', 'pages/HelpReplayPage.jsx', 'components/AppShell.jsx']) {
     const text = await read(file);
     assert.ok(!text.includes(GLOSSARY_VI.yswd), `${file} must use GLOSSARY_VI.yswd`);
     assert.ok(text.includes('GLOSSARY_VI.yswd'), file);
@@ -111,22 +109,13 @@ test('every proposal status the backend accepts has its Vietnamese label', async
 // Field names the product keeps in English (Cohort, Snapshot) may appear; sentences may not.
 const ENGLISH = /\b(is|must|required|cannot|select|unknown|draft|review|approved|rejected|deferred|progress|implemented|outcome)\b|_/i;
 
-test('proposal validation messages are Vietnamese for every status and transition', () => {
+test('proposal validation messages are Vietnamese', () => {
   const long = 'a'.repeat(2001);
   const messages = [
     ...Object.values(validateProposalCreate({}).errors),
     ...Object.values(validateProposalCreate({ title: long, problemSummary: long, evidenceSummary: long, cohortId: 'x', aggregateSnapshotId: 'x', ownerUserId: 'x' }).errors),
-    ...Object.values(validateProposalTransition({ currentStatus: 'nope', nextStatus: 'nope', ownerUserId: 'x', decisionReason: long, implementationNote: long, outcomeSummary: long }).errors),
   ];
-  for (const currentStatus of PROPOSAL_STATES) {
-    for (const nextStatus of PROPOSAL_STATES) {
-      messages.push(...Object.values(validateProposalTransition({ currentStatus, nextStatus }).errors));
-    }
-    for (const nextStatus of PROPOSAL_TRANSITIONS[currentStatus]) {
-      assert.equal(validateProposalTransition({ currentStatus, nextStatus }).errors.status, undefined);
-    }
-  }
-  assert.ok(messages.length > 40);
+  assert.ok(messages.length >= 8);
   for (const message of messages) assert.doesNotMatch(message, ENGLISH);
   assert.ok(ERROR_MESSAGES_VI.SUPPRESSED_COHORT_CANNOT_LINK);
 });

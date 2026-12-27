@@ -53,8 +53,8 @@ export default function ProfileSection({
             bioVisibility: shown('bioVisibility'),
           }))}
         >
-          {field('headline', t('Tiêu đề giới thiệu'))}
-          {field('bio', t('Giới thiệu bản thân'), 'textarea')}
+          {field('headline', t('Tiêu đề giới thiệu'), 'text', false, { maxLength: 200 })}
+          {field('bio', t('Giới thiệu bản thân'), 'textarea', false, { maxLength: 1500 })}
           {visibilityField('headlineVisibility', t('Phạm vi hiển thị tiêu đề'))}
           {visibilityField('bioVisibility', t('Phạm vi hiển thị phần giới thiệu'))}
           <p className="fine-print">{t('Công khai trong cộng đồng nghĩa là thành viên chung nhóm học tập với bạn xem được.')}</p>

@@ -8,6 +8,7 @@ import {
   COMMUNITY_CLOSURE_PARTICIPANT_NAME,
   createCommunityClosureParticipant,
 } from '../../src/modules/community/community-closure.participant.js';
+import { confirmClosure, withClosureRequest } from '../helpers/closure-request.js';
 
 const ADMIN_ID = '1';
 const ADMIN_PUBLIC_ID = '11111111-1111-4111-8111-111111111111';
@@ -58,7 +59,7 @@ function createBaseState() {
   };
 }
 
-function createFakeDbGateway(initialState, { failAudit = false, failParticipantAction = null } = {}) {
+function createFakeDbGateway(initialState, { failAudit = false, failParticipantAction = null, closureRequest = {} } = {}) {
   let state = structuredClone(initialState);
   let txCount = 0;
 
@@ -221,7 +222,7 @@ function createFakeDbGateway(initialState, { failAudit = false, failParticipantA
     async withTransaction(fn) {
       txCount += 1;
       const working = structuredClone(state);
-      const result = await fn(makeExecutor(working));
+      const result = await fn({ execute: withClosureRequest(makeExecutor(working).execute, { targetUserId: TARGET_ID, ...closureRequest }) });
       state = working;
       return result;
     },
@@ -252,14 +253,8 @@ const adminAuth = { userId: ADMIN_ID, tokenVersion: 1 };
 const ownerAuth = { userId: TARGET_ID, tokenVersion: 1 };
 
 test('1. closes non-group user cleanly and keeps generic audit_logs.reason_text null', async () => {
-  const { dbGateway, service } = buildComposed(createBaseState());
-  const res = await service.changeStatus({
-    authContext: adminAuth,
-    targetUserPublicId: TARGET_PUBLIC_ID,
-    status: 'disabled_pseudonymized',
-    reason: 'User support ticket #42 confidential note',
-    stepUpPassword: 'valid-password',
-  });
+  const { dbGateway, service } = buildComposed(createBaseState(), { closureRequest: { reason: 'User support ticket #42 confidential note' } });
+  const res = await confirmClosure(service, adminAuth);
   assert.equal(res.statusCode, 200);
   assert.equal(dbGateway.getTxCount(), 1);
   const after = dbGateway.getState();
@@ -294,15 +289,8 @@ test('3. sole owner with eligible members succeeds when Platform Admin designate
     { id: '1', study_group_id: GROUP_A_ID, user_id: TARGET_ID, role_code: 'group_owner', status: 'active' },
     { id: '2', study_group_id: GROUP_A_ID, user_id: MEMBER_ID, role_code: 'member', status: 'active' },
   );
-  const { dbGateway, service } = buildComposed(state);
-  await service.changeStatus({
-    authContext: adminAuth,
-    targetUserPublicId: TARGET_PUBLIC_ID,
-    status: 'disabled_pseudonymized',
-    reason: 'Admin closure with handoff',
-    stepUpPassword: 'valid-password',
-    communityOwnerSuccessors: [{ groupPublicId: GROUP_A_PUBLIC_ID, successorUserPublicId: MEMBER_PUBLIC_ID }],
-  });
+  const { dbGateway, service } = buildComposed(state, { closureRequest: { reason: 'Admin closure with handoff', successors: [{ groupPublicId: GROUP_A_PUBLIC_ID, successorUserPublicId: MEMBER_PUBLIC_ID }] } });
+  await confirmClosure(service, adminAuth);
   assert.equal(dbGateway.getTxCount(), 1);
   const after = dbGateway.getState();
   assert.equal(after.groupMemberships.find((m) => m.user_id === MEMBER_ID).role_code, 'group_owner');
@@ -322,16 +310,9 @@ test('4. invalid successor returns 422 INVALID_GROUP_OWNER_SUCCESSOR and rolls b
     { id: '2', study_group_id: GROUP_A_ID, user_id: INELIGIBLE_ID, role_code: 'member', status: 'active' },
     { id: '3', study_group_id: GROUP_A_ID, user_id: MEMBER_ID, role_code: 'member', status: 'active' },
   );
-  const { dbGateway, service } = buildComposed(state);
+  const { dbGateway, service } = buildComposed(state, { closureRequest: { reason: 'Invalid successor test', successors: [{ groupPublicId: GROUP_A_PUBLIC_ID, successorUserPublicId: INELIGIBLE_PUBLIC_ID }] } });
   await assert.rejects(
-    () => service.changeStatus({
-      authContext: adminAuth,
-      targetUserPublicId: TARGET_PUBLIC_ID,
-      status: 'disabled_pseudonymized',
-      reason: 'Invalid successor test',
-      stepUpPassword: 'valid-password',
-      communityOwnerSuccessors: [{ groupPublicId: GROUP_A_PUBLIC_ID, successorUserPublicId: INELIGIBLE_PUBLIC_ID }],
-    }),
+    () => confirmClosure(service, adminAuth),
     (err) => err.statusCode === 422 && err.code === 'INVALID_GROUP_OWNER_SUCCESSOR',
   );
   const after = dbGateway.getState();
@@ -382,15 +363,8 @@ test('7. multi-group sole owner transfers one group and archives another in the 
     { id: '2', study_group_id: GROUP_A_ID, user_id: MEMBER_ID, role_code: 'member', status: 'active' },
     { id: '3', study_group_id: GROUP_B_ID, user_id: TARGET_ID, role_code: 'group_owner', status: 'active' },
   );
-  const { dbGateway, service } = buildComposed(state);
-  await service.changeStatus({
-    authContext: adminAuth,
-    targetUserPublicId: TARGET_PUBLIC_ID,
-    status: 'disabled_pseudonymized',
-    reason: 'Multi-group handoff',
-    stepUpPassword: 'valid-password',
-    communityOwnerSuccessors: [{ groupPublicId: GROUP_A_PUBLIC_ID, successorUserPublicId: MEMBER_PUBLIC_ID }],
-  });
+  const { dbGateway, service } = buildComposed(state, { closureRequest: { reason: 'Multi-group handoff', successors: [{ groupPublicId: GROUP_A_PUBLIC_ID, successorUserPublicId: MEMBER_PUBLIC_ID }] } });
+  await confirmClosure(service, adminAuth);
   assert.equal(dbGateway.getTxCount(), 1);
   const after = dbGateway.getState();
   assert.equal(after.studyGroups.find((g) => g.id === GROUP_A_ID).status, 'active');
@@ -406,20 +380,14 @@ test('8. participant failure rolls back entire closure and community transfer', 
     { id: '2', study_group_id: GROUP_A_ID, user_id: MEMBER_ID, role_code: 'member', status: 'active' },
   );
   const { dbGateway, service } = buildComposed(state, {
+    closureRequest: { reason: 'Rollback check', successors: [{ groupPublicId: GROUP_A_PUBLIC_ID, successorUserPublicId: MEMBER_PUBLIC_ID }] },
     extraParticipants: [{
       name: 'failing-test-participant',
       async execute() { throw new Error('BOOM_PARTICIPANT'); },
     }],
   });
   await assert.rejects(
-    () => service.changeStatus({
-      authContext: adminAuth,
-      targetUserPublicId: TARGET_PUBLIC_ID,
-      status: 'disabled_pseudonymized',
-      reason: 'Rollback check',
-      stepUpPassword: 'valid-password',
-      communityOwnerSuccessors: [{ groupPublicId: GROUP_A_PUBLIC_ID, successorUserPublicId: MEMBER_PUBLIC_ID }],
-    }),
+    () => confirmClosure(service, adminAuth),
     /BOOM_PARTICIPANT/,
   );
   const after = dbGateway.getState();

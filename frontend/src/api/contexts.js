@@ -1,12 +1,7 @@
 import { apiClient } from './client.js';
 
-export async function getMyContexts({ signal } = {}) {
-  const response = await apiClient.get('/me/contexts', { signal });
-  return response.data.data;
-}
-
-export async function markRolesSeen(seenUntil) {
-  const response = await apiClient.post('/me/contexts/roles-seen', { seenUntil });
+export async function getMyContexts({ signal, background = false } = {}) {
+  const response = await apiClient.get('/me/contexts', { signal, background });
   return response.data.data;
 }
 

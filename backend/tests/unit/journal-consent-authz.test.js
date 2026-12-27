@@ -9,6 +9,7 @@ import { createPersonalGrowthRouter } from '../../src/modules/growth/personal-gr
 import { createPersonalGrowthService } from '../../src/modules/growth/personal-growth.service.js';
 import { createAuthzTransactionCoordinator } from '../../src/modules/trust-governance/authz-tx.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
+import { createFakeNotifier } from '../helpers/fake-notifier.js';
 
 const ORG_A = '00000000-0000-4000-8000-00000000000a';
 const ORG_B = '00000000-0000-4000-8000-00000000000b';
@@ -73,8 +74,8 @@ function createJournalHarness({
         if (insertError) throw insertError;
         return [{ insertId: 92 }, []];
       }
-      if (sql.startsWith('SELECT id, status, org_scope_id FROM consent_records')) {
-        return [[{ id: 44, status: consentRowStatus, org_scope_id: 3 }], []];
+      if (sql.startsWith('SELECT id, status, org_scope_id, grantee_user_id, learning_journal_id FROM consent_records')) {
+        return [[{ id: 44, status: consentRowStatus, org_scope_id: 3, grantee_user_id: 9, learning_journal_id: 44 }], []];
       }
       if (sql.startsWith('UPDATE consent_records')) {
         return [{ affectedRows: 1 }, []];
@@ -133,6 +134,7 @@ function createJournalHarness({
           updated_at: '2026-12-21T00:00:00.000Z',
         }], []];
       }
+      if (sql.startsWith('SELECT id, archived_at FROM user_skills')) return [[{ id: 1, archived_at: null }], []];
       throw new Error(`Unexpected SQL: ${sql}`);
     },
   };
@@ -171,11 +173,13 @@ function createJournalHarness({
       return realCoordinator.runAuthorizedTransaction(args);
     },
   };
-  const service = createPersonalGrowthService({ dbGateway, coordinator, auditWriter });
+  const notifier = createFakeNotifier();
+  const service = createPersonalGrowthService({ dbGateway, coordinator, auditWriter, notifier });
   const authContext = { userId: actorId, userPublicId: `user-${actorId}`, tokenVersion: actorTokenVersion };
   return {
     service,
     authContext,
+    notifier,
     statements,
     auditEvents,
     coordinatorCalls,

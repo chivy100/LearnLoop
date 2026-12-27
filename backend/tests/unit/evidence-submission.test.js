@@ -48,7 +48,8 @@ test('inserts only under the authenticated owner and returns server-controlled r
       return callback({
         async execute(sql, params) {
           calls.push({ sql, params });
-          if (sql.startsWith('SELECT id FROM user_skills')) return [[{ id: 17 }], []];
+          if (sql.startsWith('SELECT id, archived_at FROM user_skills')) return [[{ id: 17, archived_at: null }], []];
+          if (sql.startsWith('SELECT id FROM skill_evidence')) return [[], []];
           if (sql.startsWith('INSERT INTO skill_evidence')) return [{ insertId: 31 }, []];
           return [[{
             id: 31,
@@ -75,7 +76,7 @@ test('inserts only under the authenticated owner and returns server-controlled r
   assert.equal(result.reviewStatus, 'unreviewed');
   assert.equal(calls[0].params[1], 9);
   assert.deepEqual(calls[1].params.slice(0, 2), [9, '17']);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
 });
 
 test('conceals another owner skill and does not attempt evidence insert', async () => {

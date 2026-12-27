@@ -3,6 +3,7 @@ import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
 import { parseOrgFeedbackSubmission } from './feedback-submission.schemas.js';
 import { createSupportRepository } from './support.repository.js';
+import { chooseCohortId } from './cohort-choice.js';
 
 function invalidRecipient() {
   return new AppError({ statusCode: 422, code: 'INVALID_FEEDBACK_RECIPIENT', message: 'The selected recipient is not available in this organization' });
@@ -151,10 +152,11 @@ export function createOrgFeedbackSubmissionService({
             || liveContext.recipient.public_id !== dto.targetRecipientPublicId
           ) throw invalidRecipient();
 
+          const cohorts = await repository.listLearningCohorts(tx, { userId: authContext.userId, organizationId: liveContext.orgScope.requestedOrgId });
           const feedbackId = await repository.insertFeedbackSubmission(tx, {
             publicId: feedbackPublicId,
             organizationId: liveContext.orgScope.requestedOrgId,
-            actorUserId: authContext.userId,
+            cohortId: chooseCohortId(cohorts, dto.cohortId),
             targetRecipientUserId: liveContext.recipient.id,
             audienceScope: dto.audienceScope,
             topic: dto.topic,

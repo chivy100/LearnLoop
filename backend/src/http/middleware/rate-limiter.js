@@ -603,6 +603,27 @@ export function createAuthRateLimiters({
     now,
   });
 
+  // Guessing the current password is limited exactly like the password asked for when closing an account.
+  const passwordChange = createApprovedPolicyLimiters({
+    trackedStores,
+    now,
+    maxEntries,
+    prefix: 'account-owner-password',
+    ipLimit: 10,
+    actorLimit: 5,
+    actorKey: (req) => {
+      const userId = req.auth?.userId;
+      if (typeof userId !== 'string' && typeof userId !== 'number' && typeof userId !== 'bigint') {
+        throw new AppError({ statusCode: 401, code: 'UNAUTHORIZED', message: 'Authentication is required' });
+      }
+      const normalized = String(userId);
+      if (!/^[1-9]\d{0,19}$/u.test(normalized)) {
+        throw new AppError({ statusCode: 401, code: 'UNAUTHORIZED', message: 'Authentication is required' });
+      }
+      return `account-owner-password:actor:${normalized}`;
+    },
+  });
+
   async function shutdown() {
     for (const store of trackedStores) {
       if (typeof store.shutdown === 'function') {
@@ -637,6 +658,8 @@ export function createAuthRateLimiters({
     platformAdminActorLimiter: platformAdmin.actor,
     accountClosureIpLimiter: accountClosure.ip,
     accountClosureActorLimiter: accountClosure.actor,
+    passwordChangeIpLimiter: passwordChange.ip,
+    passwordChangeActorLimiter: passwordChange.actor,
     trackedStores: Object.freeze([...trackedStores]),
     shutdown,
   });

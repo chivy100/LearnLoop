@@ -54,7 +54,7 @@ export const roadmapItemSchema = z.strictObject({
 export const roadmapItemPatchSchema = roadmapItemSchema.partial().refine((value) => Object.keys(value).length > 0, 'At least one item field is required.');
 export const reorderSchema = z.strictObject({ itemIds: z.array(id).min(1).max(200).refine((ids) => new Set(ids).size === ids.length, 'Item IDs must be unique.') });
 
-export const journalSchema = z.strictObject({ title: z.string().trim().min(1).max(180), body: z.string().min(1) });
+export const journalSchema = z.strictObject({ title: z.string().trim().min(1).max(180), body: z.string().refine((value) => value.trim().length > 0, 'Write something in the journal entry.') });
 export const journalPatchSchema = journalSchema.partial().refine((value) => Object.keys(value).length > 0, 'At least one journal field is required.');
 export const consentGrantSchema = z.strictObject({
   granteeUserId: id,
@@ -64,7 +64,8 @@ export const consentGrantSchema = z.strictObject({
 
 export const skillPatchSchema = z.strictObject({
   proficiencyLevel: z.enum(['beginner', 'intermediate', 'advanced']).optional(),
-}).refine((value) => Object.keys(value).length > 0, 'At least one skill field is required.');
+  archived: z.boolean().optional(),
+}).refine((value) => Object.keys(value).length === 1, 'Change the level or the archive state, one at a time.');
 export const skillCreateSchema = z.strictObject({ canonicalSkillId: id, proficiencyLevel: z.enum(['beginner', 'intermediate', 'advanced']).optional() });
 
 export const skillCheckSubmitSchema = z.strictObject({
@@ -84,7 +85,9 @@ export const evidencePatchSchema = z.strictObject({
   description: z.string().trim().max(1000).nullable().optional(),
   evidenceUrl: z.string().trim().min(1).max(500).optional(),
   completedOn: date.nullable().optional(),
+  archived: z.boolean().optional(),
 }).superRefine((value, context) => {
+  if (value.archived !== undefined && Object.keys(value).length > 1) context.addIssue({ code: 'custom', message: 'Change the archive state on its own.' });
   if (Object.keys(value).length === 0) {
     context.addIssue({ code: 'custom', message: 'At least one evidence field is required.' });
   }
@@ -114,7 +117,7 @@ export const gapAiExplainSchema = z.strictObject({
 });
 
 export const evidenceShareSchema = z.strictObject({ orgId: z.string().uuid() });
-export const evidenceReviewDecisionSchema = z.strictObject({ outcome: z.enum(['approved', 'needs_revision', 'rejected']), notes: z.string().trim().max(1000).nullable().optional() }).superRefine((value, context) => {
+export const evidenceReviewDecisionSchema = z.strictObject({ outcome: z.enum(['approved', 'needs_revision', 'rejected']), notes: z.string().trim().max(1000).nullable().optional(), reviewedLevel: z.enum(['beginner', 'intermediate', 'advanced']).optional() }).superRefine((value, context) => {
   if (['needs_revision', 'rejected'].includes(value.outcome) && !value.notes?.trim()) context.addIssue({ code: 'custom', path: ['notes'], message: 'A review note is required for this outcome.' });
 });
 

@@ -3,11 +3,12 @@ import { Card } from '../../components/ui/card.jsx';
 import { formatDay, t } from '../../i18n/locale.js';
 import { growthApi } from '../../api/growth.js';
 import Button from '../../components/ui/button.jsx';
+import RevealPanel from '../../components/ui/reveal-panel.jsx';
 import { SkeletonCardList } from '../../components/ui/skeleton.jsx';
 import EmptyState from '../../components/ui/empty-state.jsx';
 import { Compass, Trash2 } from 'lucide-react';
 import { MilestoneTimeline, ProgressRing } from '../../components/ui/data-viz.jsx';
-import { PRIORITY_LABELS, ROADMAP_STATUS_LABELS, swappedIds } from './growth-shared.js';
+import { earliestPlanDate, localToday, PRIORITY_LABELS, ROADMAP_STATUS_LABELS, swappedIds } from './growth-shared.js';
 
 // A goal linked earlier stays selectable even when the list of goals does not hold it.
 function GoalSelect({ goals, value, onChange }) {
@@ -43,17 +44,18 @@ export default function RoadmapSection({
   submit,
 }) {
   const [editing, setEditing] = useState(null);
+  const [editingItem, setEditingItem] = useState(null);
   return (
     <Card className="content-card">
       <h2>{t('Lộ trình học tập')}</h2>
       <form
-        className="mt-4 grid gap-3 rounded-xl border border-hairline bg-subtle p-4 sm:grid-cols-3"
+        className="mt-4 grid items-end gap-3 rounded-xl border border-hairline bg-subtle p-4 sm:grid-cols-3"
         onSubmit={(e) => submit(e, () => growthApi.createRoadmap({
           title: form.title,
           careerGoalId: form.careerGoalId || null,
         }), () => clearFields('title', 'careerGoalId'))}
       >
-        {field('title', t('Tên lộ trình'), 'text', true)}
+        {field('title', t('Tên lộ trình'), 'text', true, { maxLength: 160 })}
         <GoalSelect goals={goalOptions} value={form.careerGoalId ?? ''} onChange={(careerGoalId) => setForm({ ...form, careerGoalId })} />
         <div className="flex items-end">
           <Button type="submit" wide disabled={busy}>{t('Tạo lộ trình')}</Button>
@@ -79,20 +81,22 @@ export default function RoadmapSection({
               <li key={roadmap.id} className="rounded-xl border border-hairline bg-surface p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   {editing?.id === roadmap.id ? (
-                    <form
-                      className="grid w-full gap-3 rounded-lg bg-subtle p-3 sm:grid-cols-2"
-                      onSubmit={(e) => submit(e, () => growthApi.patchRoadmap(roadmap.id, { title: editing.title, careerGoalId: editing.careerGoalId || null }), () => setEditing(null))}
-                    >
-                      <label className="field">
-                        <span>{t('Tên lộ trình')}</span>
-                        <input name="roadmapTitle" required maxLength={160} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
-                      </label>
-                      <GoalSelect goals={goalOptions} value={editing.careerGoalId} onChange={(careerGoalId) => setEditing({ ...editing, careerGoalId })} />
-                      <div className="button-row sm:col-span-2">
-                        <Button type="submit" disabled={busy}>{t('Lưu')}</Button>
-                        <Button type="button" variant="secondary" onClick={() => setEditing(null)}>{t('Hủy')}</Button>
-                      </div>
-                    </form>
+                    <RevealPanel className="w-full">
+                      <form
+                        className="grid w-full items-end gap-3 rounded-lg bg-subtle p-3 sm:grid-cols-2"
+                        onSubmit={(e) => submit(e, () => growthApi.patchRoadmap(roadmap.id, { title: editing.title, careerGoalId: editing.careerGoalId || null }), () => setEditing(null))}
+                      >
+                        <label className="field">
+                          <span>{t('Tên lộ trình')}</span>
+                          <input name="roadmapTitle" required maxLength={160} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
+                        </label>
+                        <GoalSelect goals={goalOptions} value={editing.careerGoalId} onChange={(careerGoalId) => setEditing({ ...editing, careerGoalId })} />
+                        <div className="button-row sm:col-span-2">
+                          <Button type="submit" disabled={busy}>{t('Lưu')}</Button>
+                          <Button type="button" variant="secondary" onClick={() => setEditing(null)}>{t('Hủy')}</Button>
+                        </div>
+                      </form>
+                    </RevealPanel>
                   ) : (
                     <div>
                       <h3 className="text-base font-semibold text-ink">{roadmap.title}</h3>
@@ -141,11 +145,40 @@ export default function RoadmapSection({
                         status: item.status,
                         statusLabel: ROADMAP_STATUS_LABELS[item.status] || item.status,
                         meta: t('Độ ưu tiên: {value}{value2}', { value: PRIORITY_LABELS[item.priority] || item.priority || t('Trung bình'), value2: item.dueDate ? t(' · Hạn: {dueDate}', { dueDate: formatDay(item.dueDate) }) : '' }),
-                        action: (
+                        action: editingItem?.id === item.id ? (
+                          <form
+                            className="grid w-full items-end gap-3 sm:grid-cols-3"
+                            onSubmit={(e) => submit(e, () => growthApi.patchRoadmapItem(roadmap.id, item.id, {
+                              title: editingItem.title,
+                              priority: editingItem.priority,
+                              dueDate: editingItem.dueDate || null,
+                            }), () => setEditingItem(null), () => loadItemsForRoadmap(roadmap.id))}
+                          >
+                            <label className="field">
+                              <span>{t('Tên mốc học tập')}</span>
+                              <input name="roadmap_item_title" required maxLength={200} value={editingItem.title} onChange={(e) => setEditingItem({ ...editingItem, title: e.target.value })} />
+                            </label>
+                            <label className="field">
+                              <span>{t('Độ ưu tiên')}</span>
+                              <select name="roadmap_item_priority" value={editingItem.priority} onChange={(e) => setEditingItem({ ...editingItem, priority: e.target.value })}>
+                                {['low', 'medium', 'high'].map((value) => <option key={value} value={value}>{PRIORITY_LABELS[value]}</option>)}
+                              </select>
+                            </label>
+                            <label className="field">
+                              <span>{t('Hạn hoàn thành (tùy chọn)')}</span>
+                              <input name="roadmap_item_due" type="date" min={earliestPlanDate(item.dueDate)} value={editingItem.dueDate} onChange={(e) => setEditingItem({ ...editingItem, dueDate: e.target.value })} />
+                            </label>
+                            <div className="flex gap-2 sm:col-span-3">
+                              <Button type="submit" disabled={busy}>{t('Lưu')}</Button>
+                              <Button type="button" variant="quiet" onClick={() => setEditingItem(null)}>{t('Hủy')}</Button>
+                            </div>
+                          </form>
+                        ) : (
                           <div className="flex flex-wrap items-center gap-2">
                             <label className="text-xs text-muted inline-flex items-center gap-1.5">
                               <span>{t('Tiến độ')}</span>
                               <select
+                                className="min-h-11 rounded-xl border border-border bg-surface px-3 text-sm text-ink"
                                 name={`personal_growth_rm_${item.id}`}
                                 aria-label={t('Tiến độ cho {title}', { title: item.title })}
                                 value={item.status}
@@ -157,6 +190,9 @@ export default function RoadmapSection({
                                 ))}
                               </select>
                             </label>
+                            <Button variant="quiet" disabled={busy} onClick={() => setEditingItem({ id: item.id, title: item.title, priority: item.priority || 'medium', dueDate: item.dueDate?.slice(0, 10) ?? '' })}>
+                              {t('Sửa mốc')}
+                            </Button>
                             <Button variant="quiet" disabled={busy || index === 0} aria-label={t('Di chuyển {title} lên', { title: item.title })} onClick={() => submit({ preventDefault() {} }, () => growthApi.reorderRoadmapItems(roadmap.id, swappedIds(items, index, -1)), null, () => loadItemsForRoadmap(roadmap.id))}>
                               {t('Lên')}
                             </Button>
@@ -173,14 +209,14 @@ export default function RoadmapSection({
                     />
     
                     <form
-                      className="grid gap-3 border-t border-hairline pt-4 sm:grid-cols-3"
+                      className="grid items-end gap-3 border-t border-hairline pt-4 sm:grid-cols-3"
                       onSubmit={(e) => submit(e, () => growthApi.createRoadmapItem(roadmap.id, {
                         title: form.itemTitle,
                         priority: form.itemPriority || 'medium',
                         dueDate: form.itemDueDate || null,
                       }), () => clearFields('itemTitle', 'itemPriority', 'itemDueDate'), () => loadItemsForRoadmap(roadmap.id))}
                     >
-                      {field('itemTitle', t('Tên mốc học tập'), 'text', true)}
+                      {field('itemTitle', t('Tên mốc học tập'), 'text', true, { maxLength: 200 })}
                       <label className="field">
                         <span>{t('Độ ưu tiên')}</span>
                         <select name="personal_growth_f18" value={form.itemPriority ?? 'medium'} onChange={(e) => setForm({ ...form, itemPriority: e.target.value })}>
@@ -189,7 +225,7 @@ export default function RoadmapSection({
                           ))}
                         </select>
                       </label>
-                      {field('itemDueDate', t('Hạn hoàn thành'), 'date')}
+                      {field('itemDueDate', t('Hạn hoàn thành (tùy chọn)'), 'date', false, { min: localToday() })}
                       <div className="sm:col-span-3">
                         <Button type="submit" disabled={busy}>{t('Thêm mốc học tập')}</Button>
                       </div>

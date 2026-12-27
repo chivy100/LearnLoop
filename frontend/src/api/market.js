@@ -4,16 +4,8 @@ import { apiClient } from './client.js';
 const dataOf = (response) => response.data.data;
 export const marketApi = Object.freeze({
   taxonomy: async ({ includeDeprecated = false, signal } = {}) => dataOf(await apiClient.get('/market/taxonomy', { params: { includeDeprecated: String(includeDeprecated) }, signal })),
-  createRole: async (payload) => dataOf(await apiClient.post('/market/taxonomy/admin/roles', payload)),
-  updateRole: async (id, payload) => dataOf(await apiClient.patch(`/market/taxonomy/admin/roles/${encodeURIComponent(id)}`, payload)),
-  createSkill: async (payload) => dataOf(await apiClient.post('/market/taxonomy/admin/skills', payload)),
-  updateSkill: async (id, payload) => dataOf(await apiClient.patch(`/market/taxonomy/admin/skills/${encodeURIComponent(id)}`, payload)),
-  addAlias: async (payload) => dataOf(await apiClient.post('/market/taxonomy/admin/aliases', payload)),
-  deleteAlias: async (id) => dataOf(await apiClient.delete(`/market/taxonomy/admin/aliases/${encodeURIComponent(id)}`)),
-  addRequirement: async (payload) => dataOf(await apiClient.post('/market/taxonomy/admin/requirements', payload)),
-  deleteRequirement: async (payload) => dataOf(await apiClient.delete('/market/taxonomy/admin/requirements', { data: payload })),
-  deprecateTerm: async (kind, id, replacementId = null) => dataOf(await apiClient.post(`/market/taxonomy/admin/${kind}/${encodeURIComponent(id)}/deprecate`, { replacementId })),
-  pendingTaxonomyProposals: async ({ params } = {}) => listOf(await apiClient.get('/admin/market/taxonomy/proposals', { params })),
+  taxonomyAdmin: async () => dataOf(await apiClient.get('/market/taxonomy/admin', { params: { includeDeprecated: 'true' } })),
+  taxonomyProposals: async ({ view = 'pending', params } = {}) => listOf(await apiClient.get('/admin/market/taxonomy/proposals', { params: { ...params, view } })),
   createTaxonomyProposal: async (payload) => dataOf(await apiClient.post('/admin/market/taxonomy/proposals', payload)),
   suggestTaxonomyProposals: async (terms, { signal } = {}) => {
     const response = await apiClient.post('/admin/market/taxonomy/proposals/ai-suggest', { terms }, { signal });
@@ -22,6 +14,7 @@ export const marketApi = Object.freeze({
     return data && typeof data === 'object' ? { ...data, aiMeta } : data;
   },
   reviewTaxonomyProposal: async (id, payload) => dataOf(await apiClient.post(`/admin/market/taxonomy/proposals/${encodeURIComponent(id)}/review`, payload)),
+  withdrawTaxonomyProposal: async (id) => dataOf(await apiClient.post(`/admin/market/taxonomy/proposals/${encodeURIComponent(id)}/withdraw`, {})),
   searchJobs: async ({ signal, ...params } = {}) => {
     const response = await apiClient.get('/market/jobs', { params, signal });
     return { items: response.data.data, nextCursor: response.data.pagination?.nextCursor ?? null };

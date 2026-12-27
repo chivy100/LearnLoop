@@ -11,6 +11,7 @@ import { createAuthzTransactionCoordinator } from '../../src/modules/trust-gover
 import { createOrgAssignmentService } from '../../src/modules/trust-governance/org-assignment.service.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
 import { createAuditWriter } from '../../src/modules/trust-governance/audit-writer.js';
+import { createFakeNotifier } from '../helpers/fake-notifier.js';
 
 const ORG_PUBLIC_ID = '11111111-1111-4111-8111-111111111111';
 const REQUEST_ID = '22222222-2222-4222-8222-222222222222';
@@ -169,7 +170,12 @@ function createAssignmentHarness({ actorRoles = ['org_admin'], targetVerified = 
     if (normalized.startsWith('SELECT id FROM improvement_proposals')) return [[...state.proposals.filter((row) => String(row.organization_id) === String(params[0]) && String(row.owner_user_id) === String(params[1]))]];
     if (normalized.startsWith('SELECT id FROM cohort_memberships')) return [[...state.cohorts.filter((row) => String(row.org_membership_id) === String(params[0]))]];
     if (normalized.startsWith('SELECT id FROM instructor_assignments')) return [[...state.instructorAssignments.filter((row) => String(row.org_membership_id) === String(params[0]))]];
-    if (normalized.startsWith('SELECT gm.id FROM group_memberships')) return [[...state.groupMemberships.filter((row) => String(row.user_id) === String(params[0]))]];
+    if (normalized.startsWith('SELECT gm.id AS membership_id, gm.study_group_id, gm.user_id, gm.role_code, gm.status AS membership_status')) {
+      return [state.groupMemberships.filter((row) => String(row.user_id) === String(params[0])).map((row) => ({
+        membership_id: row.id, study_group_id: 70, user_id: row.user_id, role_code: 'member', membership_status: 'active', group_public_id: 'group-70', group_name: 'Nhóm', visibility: 'org_restricted', organization_id: 3, group_status: 'active',
+      }))];
+    }
+    if (normalized.startsWith('UPDATE group_owner_offers')) return [{ affectedRows: 0 }];
     if (normalized.startsWith('UPDATE membership_scoped_shares')) { for (const row of state.shares.filter((item) => String(item.org_membership_id) === String(params[0]))) row.share_status = 'revoked'; return [{ affectedRows: 1 }]; }
     if (normalized.startsWith('UPDATE consent_records')) { for (const row of state.consents.filter((item) => String(item.org_scope_id) === String(params[0]))) row.status = 'revoked'; return [{ affectedRows: 1 }]; }
     if (normalized.startsWith('UPDATE support_cases')) { for (const row of state.cases.filter((item) => String(item.organization_id) === String(params[0]) && String(item.assigned_handler_user_id) === String(params[1]))) row.assigned_handler_user_id = null; return [{ affectedRows: 1 }]; }
@@ -177,7 +183,7 @@ function createAssignmentHarness({ actorRoles = ['org_admin'], targetVerified = 
     if (normalized.startsWith('UPDATE improvement_proposals')) { for (const row of state.proposals.filter((item) => String(item.organization_id) === String(params[0]) && String(item.owner_user_id) === String(params[1]))) row.owner_user_id = null; return [{ affectedRows: 1 }]; }
     if (normalized.startsWith('UPDATE cohort_memberships')) { for (const row of state.cohorts.filter((item) => String(item.org_membership_id) === String(params[0]))) row.status = 'revoked'; return [{ affectedRows: 1 }]; }
     if (normalized.startsWith('UPDATE instructor_assignments')) { for (const row of state.instructorAssignments.filter((item) => String(item.org_membership_id) === String(params[0]))) row.status = 'revoked'; return [{ affectedRows: 1 }]; }
-    if (normalized.startsWith('UPDATE group_memberships')) { for (const row of state.groupMemberships.filter((item) => String(item.user_id) === String(params[0]))) row.status = 'removed'; return [{ affectedRows: 1 }]; }
+    if (normalized.startsWith('UPDATE group_memberships')) { for (const row of state.groupMemberships.filter((item) => String(item.id) === String(params[0]))) row.status = 'removed'; return [{ affectedRows: 1 }]; }
     if (normalized.startsWith('UPDATE org_memberships')) {
       if (normalized.includes("SET status = 'revoked'")) {
         const row = state.memberships.find((item) => String(item.id) === String(params[2]));
@@ -286,8 +292,9 @@ function createAssignmentHarness({ actorRoles = ['org_admin'], targetVerified = 
     auditWriter: auditWriter ?? createAuditWriter(),
     policyEvaluator: evaluateAuthorization,
   });
-  const service = createOrgAssignmentService({ dbGateway, coordinator });
-  return { state, dbGateway, service };
+  const notifier = createFakeNotifier();
+  const service = createOrgAssignmentService({ dbGateway, coordinator, notifier });
+  return { state, dbGateway, service, notifier };
 }
 
 const validPayload = {
@@ -568,6 +575,8 @@ test('[UNIT/MOCK] atomically revokes organization access while preserving accoun
     revokedOrgConsents: 1,
     unassignedCases: 1,
     returnedProposalsToQueue: 1,
+    transferredGroups: 0,
+    archivedGroups: 0,
   });
   assert.equal(state.memberships.find((row) => row.id === 20)?.status, 'revoked');
   assert.equal(state.memberships.find((row) => row.id === 20)?.permission_version, '4');
@@ -596,8 +605,10 @@ test('[UNIT/MOCK] atomically revokes organization access while preserving accoun
   assert.equal(targetUser?.token_version, '1');
   assert.equal(state.sql.some((entry) => /^(UPDATE|DELETE)\s+(FROM\s+)?(users|auth_sessions)\b/iu.test(entry.sql)), false);
   assert.equal(state.sql.some((entry) => entry.sql.startsWith('INSERT INTO case_status_history')), true);
-  const groupUpdate = state.sql.find((entry) => entry.sql.startsWith('UPDATE group_memberships'));
-  assert.match(groupUpdate.sql, /sg\.visibility\s*=\s*'org_restricted'/u);
+  // Only this organization's internal groups are left.
+  const groupLock = state.sql.find((entry) => entry.sql.startsWith('SELECT gm.id AS membership_id'));
+  assert.match(groupLock.sql, /sg\.organization_id\s*=\s*\?/u);
+  assert.deepEqual(groupLock.params.map(String), ['2', '3']);
   assert.equal(state.auditRows.length, 1);
   assert.equal(state.auditRows[0][3], 'ORG_MEMBER_MEMBERSHIP_REVOKED');
   const orgLock = state.sql.findIndex((entry) => entry.sql.endsWith('FOR UPDATE') && entry.sql.includes('FROM organizations'));

@@ -91,7 +91,7 @@ function sendSuccessStub(res, { statusCode = 200, data, requestId = 'unknown', n
   });
 }
 
-test('registerEducationRoutes mounts exactly 11 routes and omits', () => {
+test('registerEducationRoutes mounts exactly 15 routes and omits', () => {
   const router = createMockRouter();
   const services = createStubServices();
   const authenticate = (_req, _res, next) => next();
@@ -112,17 +112,21 @@ test('registerEducationRoutes mounts exactly 11 routes and omits', () => {
     'GET /:orgId/education/reports',
     'GET /:orgId/education/topics',
     'POST /:orgId/education/snapshots',
+    'GET /:orgId/education/snapshots',
+    'GET /:orgId/education/report-cohorts',
     'GET /:orgId/improvement-proposals',
     'GET /:orgId/improvement-proposals/:proposalId',
     'POST /:orgId/improvement-proposals',
     'POST /:orgId/improvement-proposals/:proposalId/reviews',
+    'POST /:orgId/improvement-proposals/:proposalId/progress',
+    'POST /:orgId/improvement-proposals/:proposalId/owner',
     'PATCH /:orgId/improvement-proposals/:proposalId',
     'GET /:orgId/you-said-we-did',
     'POST /:orgId/you-said-we-did',
     'PATCH /:orgId/you-said-we-did/:itemId',
   ]);
   // Verify no hierarchy/assignment CRUD endpoints are mounted.
-  assert.equal(registered.some((entry) => /programs|cohorts|assignments|hierarchy/i.test(entry)), false);
+  assert.equal(registered.some((entry) => /programs|education\/cohorts|assignments|hierarchy/i.test(entry)), false);
 });
 
 test('all routes enforce guard ordering, param/body forwarding, sendSuccess status/envelope, and error forwarding', async () => {

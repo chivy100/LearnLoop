@@ -1,8 +1,10 @@
 import { parseListQuery } from '../../shared/list-query.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { normalizeTokenVersionDecimal } from '../identity/jwt.service.js';
-import { isValidCalendarDateString } from '../../shared/date-helpers.js';
+import { isFutureCalendarDate, isPastCalendarDate, isValidCalendarDateString } from '../../shared/date-helpers.js';
+import { isInternalHost } from '../../shared/public-url.js';
 import { createGrowthRepository } from './growth.repository.js';
+import { createNotificationWriter } from '../notifications/notification.writer.js';
 import {
   parseCareerGoalCreateBody, parseCareerGoalPatchBody, parseJournalBody, parseJournalPatchBody,
   parseProfilePatchBody, parseRoadmapBody, parseRoadmapPatchBody, parseRoadmapItemBody, parseRoadmapItemPatchBody, parseReorderBody,
@@ -41,6 +43,14 @@ function dateOrNull(value) {
   if (!isValidCalendarDateString(value)) throw new AppError({ statusCode: 422, code: 'INVALID_CALENDAR_DATE', message: 'A real calendar date is required' });
   return value;
 }
+function invalidValue(code, field, message) {
+  return new AppError({ statusCode: 422, code, message, details: [{ field, issue: code, message }] });
+}
+// Only a value the person is changing now is judged, so records made before the rule can still be edited.
+function assertNotPast(value, current, field, at) {
+  if (value && value !== current && isPastCalendarDate(value, at)) throw invalidValue('DATE_IN_PAST', field, 'Choose today or a later date');
+}
+const ARCHIVED_SKILL = 'Restore this archived skill before changing it';
 function mapGoal(row) {
   return { id: String(row.id), canonicalRoleId: String(row.canonical_role_id), roleCode: row.role_code, roleName: row.role_name, currentLevel: row.current_level, targetDate: row.target_date, weeklyTimeBudget: row.weekly_time_budget_hours === null ? null : Number(row.weekly_time_budget_hours), isPrimary: Boolean(row.is_primary), status: row.status, createdAt: row.created_at, updatedAt: row.updated_at };
 }
@@ -54,7 +64,7 @@ function mapJournal(row) {
   return { id: String(row.id), title: row.title, body: row.body, isPrivate: Boolean(row.is_private), createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
-const SKILL_LIST = Object.freeze({ search: ['skill_name', 'skill_code'], sorts: { name: 'skill_name', level: 'proficiency_level', createdAt: 'created_at' }, filters: { proficiencyLevel: 'proficiency_level', verificationStatus: 'verification_status' }, defaultSort: 'name', defaultOrder: 'asc', tiebreak: 'id', ownsPaging: false });
+const SKILL_LIST = Object.freeze({ search: ['skill_name', 'skill_code'], sorts: { name: 'skill_name', level: 'proficiency_level', createdAt: 'created_at' }, filters: { proficiencyLevel: 'proficiency_level', verificationStatus: 'verification_status', archived: 'archive_state' }, defaultSort: 'name', defaultOrder: 'asc', tiebreak: 'id', ownsPaging: false });
 const REVIEW_LIST = Object.freeze({ search: ['title', 'skill_name', 'owner_display_name'], sorts: { createdAt: 'created_at', title: 'title' }, defaultSort: 'createdAt', defaultOrder: 'asc', tiebreak: 'evidence_id', ownsPaging: false });
 const GOAL_LIST = Object.freeze({ search: ['role_name', 'role_code'], sorts: { updatedAt: 'updated_at', targetDate: 'target_date', role: 'role_name' }, filters: { status: 'status' }, defaultSort: 'updatedAt', defaultOrder: 'desc', tiebreak: 'id', ownsPaging: false });
 const ROADMAP_LIST = Object.freeze({ search: ['title'], sorts: { updatedAt: 'updated_at', createdAt: 'created_at', title: 'title' }, defaultSort: 'updatedAt', defaultOrder: 'desc', tiebreak: 'id', ownsPaging: false });
@@ -68,6 +78,7 @@ export function createPersonalGrowthService({
   aiUc03Enabled = false,
   aiGapExplainer = null,
   repository = createGrowthRepository(),
+  notifier = createNotificationWriter(),
   now = () => new Date(),
 } = {}) {
   if (typeof dbGateway?.withTransaction !== 'function') throw new Error('Personal Growth service requires a transactional DbGateway');
@@ -159,6 +170,25 @@ export function createPersonalGrowthService({
     await auditWriter.record({ tx, ...input });
   }
 
+  // The reviewers of a learner's classes; the notice does not say whose evidence it is.
+  async function notifyReviewers(tx, { organizationId, membershipId, ownerUserId }) {
+    const reviewers = await repository.listAssignedReviewerIds(tx, { organizationId, ownerUserId, ownerMembershipId: membershipId });
+    await notifier.notify(tx, { event: 'EVIDENCE_WAITING', to: reviewers, actorUserId: ownerUserId, organizationId, subjectRef: `org:${organizationId}` });
+  }
+
+  async function stopSharing(tx, { ownerUserId, userSkillId, evidenceId = null, requestId }) {
+    for (const share of await repository.listActiveSharesForOwnerScope(tx, { ownerUserId, userSkillId, evidenceId })) {
+      await repository.revokeShareById(tx, { shareId: share.id, ownerUserId });
+      if (!await repository.hasAnyActiveShareForEvidence(tx, share.skill_evidence_id)) {
+        await repository.settleUnsharedEvidence(tx, { evidenceId: share.skill_evidence_id, ownerUserId });
+      }
+      await recordGrowthAudit(tx, {
+        requestId, actorUserId: ownerUserId, organizationId: share.organization_id, actionCode: 'GROWTH_EVIDENCE_SHARE_REVOKED',
+        targetType: 'skill_evidence', targetRef: String(share.skill_evidence_id), outcome: 'success', reasonText: 'Owner archived shared evidence.',
+      });
+    }
+  }
+
   async function assertNonEmployerOwner(tx, userId) {
     const roles = await repository.findActiveUserRoleCodes(tx, userId);
     if (roles.includes('employer') && !hasInternalOrgRole(roles)) throw forbidden();
@@ -167,7 +197,7 @@ export function createPersonalGrowthService({
   return Object.freeze({
     async getPublicProfile({ authContext, publicUserRef }) {
       const viewerUserId = requireOwner(authContext);
-      if (typeof publicUserRef !== 'string' || publicUserRef.length < 1 || publicUserRef.length > 64) throw notFound();
+      if (typeof publicUserRef !== 'string' || !/^[\x21-\x7e]{1,64}$/u.test(publicUserRef)) throw notFound();
       return dbGateway.withTransaction(async (tx) => {
         const target = await repository.findPublicProfileTarget(tx, publicUserRef, viewerUserId);
         if (!target) throw notFound();
@@ -204,7 +234,7 @@ export function createPersonalGrowthService({
       const list = parseListQuery(query, SKILL_LIST);
       const decoded = decodeCursor(cursor, (tuple) => tuple.length === 2 && isNonEmptySortString(tuple[0], 160) && isPositiveIdString(tuple[1]));
       return dbGateway.withTransaction(async (tx) => {
-        const toItem = (row) => ({ id: String(row.id), canonicalSkillId: String(row.canonical_skill_id), skillCode: row.skill_code, skillName: row.skill_name, skillStatus: row.skill_status, proficiencyLevel: row.proficiency_level, verificationStatus: row.verification_status, lastAssessedAt: row.last_assessed_at, lastVerifiedAt: row.last_verified_at, createdAt: row.created_at, updatedAt: row.updated_at });
+        const toItem = (row) => ({ id: String(row.id), canonicalSkillId: String(row.canonical_skill_id), skillCode: row.skill_code, skillName: row.skill_name, skillStatus: row.skill_status, proficiencyLevel: row.proficiency_level, verificationStatus: row.verification_status, lastAssessedAt: row.last_assessed_at, lastVerifiedAt: row.last_verified_at, verifiedLevel: row.verified_level ?? null, verifiedOrganizationName: row.verified_organization_name ?? null, archivedAt: row.archived_at ?? null, createdAt: row.created_at, updatedAt: row.updated_at });
         const found = await repository.listSkills(tx, { ownerUserId, decoded, limit, list });
         if (list) return { items: found.rows.map(toItem), pagination: found.pagination };
         const page = buildCursorPage(found.rows.map(toItem), limit, (item) => [item.skillName, item.id]);
@@ -259,6 +289,7 @@ export function createPersonalGrowthService({
             visibility: row.visibility,
             sharedOrganizationPublicIds: sharesByEvidence.get(String(row.id)) ?? [],
             reviewStatus: row.review_status,
+            archivedAt: row.withdrawn_at ?? null,
             latestReview,
             createdAt: row.created_at,
             updatedAt: row.updated_at,
@@ -314,21 +345,38 @@ export function createPersonalGrowthService({
         };
       }
     },
-    async updateEvidence({ authContext, userSkillId: rawSkillId, evidenceId: rawId, payload }) {
+    async updateEvidence({ authContext, userSkillId: rawSkillId, evidenceId: rawId, payload, requestId = null }) {
       const ownerUserId = requireOwner(authContext);
       const userSkillId = positiveId(rawSkillId);
       const evidenceId = positiveId(rawId);
       const dto = parseEvidencePatchBody(payload);
       return dbGateway.withTransaction(async (tx) => {
         await lockOwner(tx, authContext);
+        const skill = await repository.lockUserSkill(tx, userSkillId, ownerUserId);
         const current = await repository.lockEvidenceForUpdate(tx, { evidenceId, userSkillId, ownerUserId });
-        if (!current || current.status !== 'active' || current.redaction_state !== 'active') throw notFound();
-        if (!['unreviewed', 'needs_revision'].includes(current.review_status)) {
-          throw conflict('Only unreviewed or needs-revision evidence can be edited');
+        if (!skill || !current || current.redaction_state !== 'active') throw notFound();
+        if (skill.archived_at) throw conflict(ARCHIVED_SKILL);
+        if (dto.archived !== undefined) {
+          if (dto.archived) await stopSharing(tx, { ownerUserId, userSkillId, evidenceId, requestId });
+          await repository.setEvidenceArchived(tx, { evidenceId, ownerUserId, archived: dto.archived });
+        } else {
+          if (current.status !== 'active') throw notFound();
+          if (!['unreviewed', 'needs_revision'].includes(current.review_status)) {
+            throw conflict('Only unreviewed or needs-revision evidence can be edited');
+          }
+          if (dto.evidenceUrl !== undefined && dto.evidenceUrl !== current.evidence_url && isInternalHost(new URL(dto.evidenceUrl).hostname)) {
+            throw invalidValue('INTERNAL_URL', 'evidenceUrl', 'Links to a local or internal address are not supported');
+          }
+          if (dto.completedOn && dto.completedOn !== current.completed_on && isFutureCalendarDate(dto.completedOn, now())) {
+            throw invalidValue('DATE_IN_FUTURE', 'completedOn', 'The completion date cannot be in the future');
+          }
+          await repository.updateEvidenceFields(tx, { evidenceId, userSkillId, ownerUserId, dto });
         }
-        await repository.updateEvidenceFields(tx, { evidenceId, userSkillId, ownerUserId, dto });
         const row = await repository.findEvidenceAfterUpdate(tx, { evidenceId, userSkillId, ownerUserId });
+        const duplicate = dto.evidenceUrl !== undefined && dto.evidenceUrl !== current.evidence_url
+          && await repository.hasOtherEvidenceWithUrl(tx, { ownerUserId, evidenceUrl: dto.evidenceUrl, evidenceId });
         return {
+          warnings: duplicate ? ['DUPLICATE_EVIDENCE_LINK'] : [],
           id: String(row.id),
           userSkillId: String(row.user_skill_id),
           title: row.title,
@@ -352,7 +400,7 @@ export function createPersonalGrowthService({
         const current = await repository.lockEvidenceStateForDelete(tx, { evidenceId, userSkillId, ownerUserId });
         if (!current || current.status !== 'active' || current.redaction_state !== 'active') throw notFound();
         if (await repository.hasEvidenceReview(tx, evidenceId)) {
-          throw conflict('Reviewed evidence cannot be deleted; review history must be preserved');
+          throw conflict('Reviewed evidence cannot be deleted; archive it to keep its review history');
         }
         await repository.deleteEvidence(tx, { evidenceId, userSkillId, ownerUserId });
         return { id: evidenceId, userSkillId, deleted: true };
@@ -365,27 +413,35 @@ export function createPersonalGrowthService({
         const skill = await repository.findActiveCanonicalSkill(tx, dto.canonicalSkillId);
         if (!skill) throw new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message: 'Choose an active canonical skill' });
         const existing = await repository.lockExistingUserSkill(tx, ownerUserId, dto.canonicalSkillId);
+        if (existing?.archived_at) throw conflict('This skill is in your archived skills; restore it instead');
         if (existing) throw conflict('This skill is already in your profile');
         const insertId = await repository.insertUserSkill(tx, { ownerUserId, canonicalSkillId: dto.canonicalSkillId, proficiencyLevel: dto.proficiencyLevel ?? 'beginner' });
         return { id: String(insertId), canonicalSkillId: String(skill.id), skillCode: skill.code, skillName: skill.name, proficiencyLevel: dto.proficiencyLevel ?? 'beginner', verificationStatus: 'self_reported' };
       });
     },
-    async patchSkill({ authContext, skillId: rawId, payload }) {
+    async patchSkill({ authContext, skillId: rawId, payload, requestId = null }) {
       const ownerUserId = requireOwner(authContext); const skillId = positiveId(rawId); const dto = parseSkillPatchBody(payload);
       return dbGateway.withTransaction(async (tx) => {
         await lockOwner(tx, authContext);
-        const affectedRows = await repository.updateUserSkillProficiency(tx, { skillId, ownerUserId, proficiencyLevel: dto.proficiencyLevel });
-        if (!affectedRows) throw notFound();
+        const skill = await repository.lockUserSkill(tx, skillId, ownerUserId);
+        if (!skill) throw notFound();
+        if (dto.archived !== undefined) {
+          if (dto.archived) await stopSharing(tx, { ownerUserId, userSkillId: skillId, requestId });
+          await repository.setUserSkillArchived(tx, { skillId, ownerUserId, archived: dto.archived });
+        } else {
+          if (skill.archived_at) throw conflict(ARCHIVED_SKILL);
+          await repository.updateUserSkillProficiency(tx, { skillId, ownerUserId, proficiencyLevel: dto.proficiencyLevel });
+        }
         const row = await repository.findUserSkillWithCanonical(tx, skillId, ownerUserId);
-        return { id: String(row.id), canonicalSkillId: String(row.canonical_skill_id), skillCode: row.skill_code, skillName: row.skill_name, proficiencyLevel: row.proficiency_level, verificationStatus: row.verification_status };
+        return { id: String(row.id), canonicalSkillId: String(row.canonical_skill_id), skillCode: row.skill_code, skillName: row.skill_name, proficiencyLevel: row.proficiency_level, verificationStatus: row.verification_status, archived: dto.archived ?? Boolean(skill.archived_at) };
       });
     },
     async deleteSkill({ authContext, skillId: rawId }) {
       const ownerUserId = requireOwner(authContext); const skillId = positiveId(rawId);
       return dbGateway.withTransaction(async (tx) => {
         await lockOwner(tx, authContext);
-        if (await repository.hasSkillEvidenceForSkill(tx, skillId, ownerUserId)) throw conflict('Remove or withdraw evidence before deleting this skill');
-        if (await repository.hasSkillCheckAttemptsForSkill(tx, skillId, ownerUserId)) throw conflict('Skills with Skill Check attempt history cannot be deleted');
+        if (await repository.hasSkillEvidenceForSkill(tx, skillId, ownerUserId)) throw conflict('This skill has evidence; archive it instead of deleting it');
+        if (await repository.hasSkillCheckAttemptsForSkill(tx, skillId, ownerUserId)) throw conflict('This skill has self-assessment history; archive it instead of deleting it');
         let affectedRows;
         try {
           affectedRows = await repository.deleteUserSkill(tx, skillId, ownerUserId);
@@ -410,17 +466,20 @@ export function createPersonalGrowthService({
           const membershipId = liveContext.orgScope.membership.id;
           const evidence = await repository.lockEvidenceForShare(tx, { evidenceId, userSkillId, ownerUserId });
           if (!evidence || evidence.status !== 'active' || evidence.redaction_state !== 'active') throw notFound();
+          if ((await repository.findOwnedUserSkillId(tx, userSkillId, ownerUserId))?.archived_at) throw conflict(ARCHIVED_SKILL);
           if (!['unreviewed', 'needs_revision', 'pending_review'].includes(evidence.review_status)) throw conflict('This evidence cannot be resubmitted for review');
           const activeShare = await repository.lockActiveEvidenceShare(tx, { evidenceId, organizationId });
           if (activeShare) {
             if (evidence.review_status === 'needs_revision') {
               await repository.resubmitEvidenceForReview(tx, { evidenceId, ownerUserId });
+              await notifyReviewers(tx, { organizationId, membershipId, ownerUserId });
               return { evidenceId, shareId: String(activeShare.id), organizationPublicId: dto.orgId, reviewStatus: 'pending_review', visibility: 'shared_scoped', resubmitted: true };
             }
             throw conflict('This evidence is already shared with the organization');
           }
           const shareId = await repository.insertEvidenceShare(tx, { evidenceId, ownerUserId, membershipId, organizationId });
           await repository.markEvidencePendingReview(tx, { evidenceId, ownerUserId });
+          await notifyReviewers(tx, { organizationId, membershipId, ownerUserId });
           return { evidenceId, shareId: String(shareId), organizationPublicId: dto.orgId, reviewStatus: 'pending_review', visibility: 'shared_scoped', resubmitted: evidence.review_status === 'needs_revision' };
         },
         auditEvent: { requestId, actionCode: 'GROWTH_EVIDENCE_SHARED', targetType: 'skill_evidence', targetRef: evidenceId, outcome: 'success', reasonText: 'Owner shared or resubmitted evidence for assigned organizational review.' },
@@ -489,6 +548,7 @@ export function createPersonalGrowthService({
           if (!evidence) throw notFound();
           if (String(evidence.owner_user_id) === String(reviewerUserId)) throw new AppError({ statusCode: 403, code: 'SELF_VERIFY_FORBIDDEN', message: 'Evidence owners cannot review their own evidence' });
           if (evidence.review_status !== 'pending_review') throw conflict('Evidence is not awaiting review');
+          if (dto.reviewedLevel && dto.reviewedLevel !== evidence.proficiency_level) throw conflict('The learner changed the skill level; reload before deciding');
           if (!await repository.hasReviewerAssignment(tx, { organizationId, reviewerUserId, ownerUserId: evidence.owner_user_id, ownerMembershipId: evidence.org_membership_id, lock: true })) throw forbidden();
           await repository.insertEvidenceReview(tx, {
             evidenceId,
@@ -501,7 +561,8 @@ export function createPersonalGrowthService({
             notes: dto.notes ?? null,
           });
           await repository.updateEvidenceReviewStatus(tx, { evidenceId, outcome: dto.outcome });
-          if (dto.outcome === 'approved') await repository.markUserSkillVerified(tx, { userSkillId: evidence.user_skill_id, ownerUserId: evidence.owner_user_id });
+          if (dto.outcome === 'approved') await repository.markUserSkillVerified(tx, { userSkillId: evidence.user_skill_id, ownerUserId: evidence.owner_user_id, organizationId, reviewerUserId });
+          await notifier.notify(tx, { event: 'EVIDENCE_REVIEWED', to: evidence.owner_user_id, actorUserId: reviewerUserId, organizationId, subjectRef: evidenceId, params: { outcome: dto.outcome } });
           return { evidenceId, outcome: dto.outcome, reviewStatus: dto.outcome, verificationStatus: dto.outcome === 'approved' ? 'verified' : evidence.verification_status };
         },
         auditEvent: { requestId, actionCode: `GROWTH_EVIDENCE_${dto.outcome.toUpperCase()}`, targetType: 'skill_evidence', targetRef: evidenceId, outcome: 'success', reasonText: 'Authorized reviewer recorded an evidence review decision.' },
@@ -524,6 +585,7 @@ export function createPersonalGrowthService({
       const ownerUserId = requireOwner(authContext);
       const dto = parseCareerGoalCreateBody(payload);
       const targetDate = dateOrNull(dto.targetDate);
+      assertNotPast(targetDate, null, 'targetDate', now());
       return dbGateway.withTransaction(async (tx) => {
         await lockOwner(tx, authContext);
         const role = await repository.findActiveCanonicalRole(tx, dto.canonicalRoleId);
@@ -542,7 +604,8 @@ export function createPersonalGrowthService({
           status,
         });
         const row = await repository.findOwnerGoal(tx, ownerUserId, String(insertId));
-        return mapGoal(row);
+        const duplicate = status === 'active' && await repository.hasOtherActiveGoalForRole(tx, { ownerUserId, canonicalRoleId: dto.canonicalRoleId, goalId: insertId });
+        return { ...mapGoal(row), warnings: duplicate ? ['DUPLICATE_GOAL'] : [] };
       });
     },
     async patchGoal({ authContext, goalId: rawGoalId, payload }) {
@@ -554,6 +617,7 @@ export function createPersonalGrowthService({
         await lockOwner(tx, authContext);
         const current = await repository.findOwnerGoal(tx, ownerUserId, goalId, true);
         if (!current) throw notFound();
+        assertNotPast(dto.targetDate, current.target_date, 'targetDate', now());
         const willBeActivePrimary = (dto.status ?? current.status) === 'active' && (dto.isPrimary ?? Boolean(current.is_primary));
         if (willBeActivePrimary) await repository.clearPrimaryActiveGoals(tx, ownerUserId, goalId);
         await repository.updateCareerGoal(tx, { ownerUserId, goalId, dto });
@@ -564,7 +628,7 @@ export function createPersonalGrowthService({
       const ownerUserId = requireOwner(authContext); const goalId = positiveId(rawGoalId);
       return dbGateway.withTransaction(async (tx) => {
         await lockOwner(tx, authContext);
-        if (await repository.hasRoadmapForGoal(tx, goalId, ownerUserId)) throw conflict('Delete or detach roadmaps referencing this career goal before deleting it');
+        if (await repository.hasRoadmapForGoal(tx, goalId, ownerUserId)) throw conflict('A roadmap uses this goal; detach or delete the roadmap, or set the goal to archived');
         let affectedRows;
         try {
           affectedRows = await repository.deleteCareerGoal(tx, goalId, ownerUserId);
@@ -642,7 +706,7 @@ export function createPersonalGrowthService({
       });
     },
     async createRoadmapItem({ authContext, roadmapId: rawId, payload }) {
-      const ownerUserId = requireOwner(authContext); const roadmapId = positiveId(rawId); const dto = parseRoadmapItemBody(payload); dateOrNull(dto.dueDate);
+      const ownerUserId = requireOwner(authContext); const roadmapId = positiveId(rawId); const dto = parseRoadmapItemBody(payload); assertNotPast(dateOrNull(dto.dueDate), null, 'dueDate', now());
       return dbGateway.withTransaction(async (tx) => {
         await lockOwner(tx, authContext); if (!await repository.findOwnerRoadmap(tx, ownerUserId, roadmapId, true)) throw notFound();
         if (dto.canonicalSkillId) {
@@ -669,6 +733,11 @@ export function createPersonalGrowthService({
       const ownerUserId = requireOwner(authContext); const roadmapId = positiveId(rawRoadmapId); const itemId = positiveId(rawItemId); const dto = parseRoadmapItemPatchBody(payload); if (dto.dueDate !== undefined) dateOrNull(dto.dueDate);
       return dbGateway.withTransaction(async (tx) => {
         await lockOwner(tx, authContext); if (!await repository.findOwnerRoadmap(tx, ownerUserId, roadmapId, true)) throw notFound();
+        if (dto.dueDate) {
+          const current = await repository.findRoadmapItemById(tx, itemId, roadmapId);
+          if (!current) throw notFound();
+          assertNotPast(dto.dueDate, current.due_date, 'dueDate', now());
+        }
         const affectedRows = await repository.updateRoadmapItem(tx, { itemId, roadmapId, dto });
         if (!affectedRows) throw notFound();
         const row = await repository.findRoadmapItemById(tx, itemId, roadmapId);
@@ -730,8 +799,12 @@ export function createPersonalGrowthService({
       const ownerUserId = requireOwner(authContext); const journalId = positiveId(rawId);
       return dbGateway.withTransaction(async (tx) => {
         await lockOwner(tx, authContext);
+        const consents = await repository.listActiveJournalConsents(tx, journalId, ownerUserId);
         const affectedRows = await repository.deleteJournal(tx, journalId, ownerUserId);
         if (!affectedRows) throw notFound();
+        for (const consent of consents) {
+          await notifier.withdraw(tx, { event: 'JOURNAL_SHARED', to: consent.grantee_user_id, organizationId: consent.org_scope_id, subjectRef: journalId });
+        }
         return { id: journalId, deleted: true };
       });
     },
@@ -764,6 +837,7 @@ export function createPersonalGrowthService({
             organizationId,
             purpose: dto.purpose,
           });
+          await notifier.notify(tx, { event: 'JOURNAL_SHARED', to: dto.granteeUserId, actorUserId: ownerUserId, organizationId, subjectRef: journalId, params: { journalId: String(journalId) } });
           return {
             consentId: String(consentId),
             journalId,
@@ -801,6 +875,8 @@ export function createPersonalGrowthService({
         if (!consent) throw notFound();
         if (consent.status === 'active') {
           await repository.revokeConsentById(tx, consentId, ownerUserId);
+          // Taking a journal back is the owner's private choice: the notice goes away, no new one is sent.
+          await notifier.withdraw(tx, { event: 'JOURNAL_SHARED', to: consent.grantee_user_id, organizationId: consent.org_scope_id, subjectRef: consent.learning_journal_id });
           await recordGrowthAudit(tx, {
             requestId,
             actorUserId: ownerUserId,

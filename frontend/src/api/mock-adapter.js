@@ -58,7 +58,7 @@ const MOCK_EMPLOYER_CONTEXTS = Object.freeze([{
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ORG_TRANSITIONS = new Set(['draft:approved', 'approved:suspended', 'suspended:approved']);
-const USER_TRANSITIONS = new Set(['active:suspended', 'suspended:active', 'active:disabled_pseudonymized', 'suspended:disabled_pseudonymized']);
+const USER_TRANSITIONS = new Set(['active:suspended', 'suspended:active']);
 
 function response(config, status, data, extra = undefined) {
   const normalizedExtra = extra && typeof extra === 'object'
@@ -214,6 +214,10 @@ function makeSeedOrgs() {
 }
 
 export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = null } = {}) {
+  const mockNotifications = [
+    { id: '2', event: 'GROUP_COMMENT_RECEIVED', params: { groupId: 'mock-group-1', groupName: 'Sample Study Group', target: 'post' }, organization: null, createdAt: '2026-12-21T09:30:00.000Z', read: false },
+    { id: '1', event: 'EVIDENCE_REVIEWED', params: { outcome: 'approved' }, organization: { publicId: MOCK_ORG_ADMIN_CONTEXTS[0].organizationPublicId, name: MOCK_ORG_ADMIN_CONTEXTS[0].name }, createdAt: '2026-12-20T09:00:00.000Z', read: true },
+  ];
   let authenticated = false;
   let activeEmail = null;
   let accessTokenVersion = 0;
@@ -295,6 +299,18 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
     ));
   }
 
+  /** No sample account owns a group alone. */
+  function closurePreviewOf(target) {
+    const alone = (orgId) => !users.some((u) => u.userPublicId !== target.userPublicId && u.status === 'active' && u.emailVerified && u.orgAdminOf.includes(orgId));
+    return {
+      holdsPlatformAdmin: target.platformRoles.includes('platform_admin'),
+      groups: [],
+      organizations: orgs.filter((org) => target.orgAdminOf.includes(org.organizationPublicId)).map((org) => ({ organizationId: org.organizationPublicId, name: org.name, status: org.status, roles: ['org_admin'], onlyAdmin: alone(org.organizationPublicId) })),
+      contentKept: { posts: 0, comments: 0 },
+      waitingRequest: null,
+    };
+  }
+
   function toOrgDto(org) {
     return {
       organizationPublicId: org.organizationPublicId,
@@ -322,6 +338,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       id: '1',
       organizationId: 'mock-org-01',
       cohortId: '50',
+      cohortName: 'Lập trình Web K1',
       reportCatalogueCode: 'COHORT_PULSE_CONFIDENCE',
       periodBucketKey: '2026-11',
       suppressionState: 'visible',
@@ -335,6 +352,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       id: '1',
       organizationId: 'mock-org-01',
       cohortId: '50',
+      cohortName: 'Lập trình Web K1',
       aggregateSnapshotId: '1',
       ownerUserId: '2',
       title: 'Add guided SQL join lab hints',
@@ -353,6 +371,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       id: '1',
       organizationId: 'mock-org-01',
       cohortId: '50',
+      cohortName: 'Lập trình Web K1',
       improvementProposalId: '1',
       summaryHeadline: 'More worked examples for SQL joins',
       status: 'under_review',
@@ -468,6 +487,10 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       { id: '3', code: 'nodejs', name: 'Node.js', category: 'Backend', status: 'active' },
     ],
     aliases: [],
+    // One waiting proposal from another administrator, so that the review can be shown.
+    proposals: [
+      { id: '900', proposalKind: 'new_skill', proposedTerm: 'Docker', targetSkillId: null, targetRoleId: null, originType: 'manual', status: 'pending_human_review', change: { code: 'docker', category: 'DevOps' }, proposedByName: 'Demo second administrator', isOwn: false, createdAt: '2026-12-01T00:00:00.000Z' },
+    ],
     requirements: [
       { canonicalRoleId: '1', canonicalSkillId: '1', importanceTier: 'core_required', weightPct: 40 },
       { canonicalRoleId: '1', canonicalSkillId: '2', importanceTier: 'core_required', weightPct: 35 },
@@ -476,6 +499,52 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       { canonicalRoleId: '2', canonicalSkillId: '3', importanceTier: 'core_required', weightPct: 50 },
     ],
   };
+  function proposeTaxonomyChange(config, body) {
+    const kind = String(body?.proposalKind ?? '');
+    const term = String(body?.proposedTerm ?? '').trim();
+    const role = taxonomy.roles.find((item) => item.id === String(body?.targetRoleId));
+    const skill = taxonomy.skills.find((item) => item.id === String(body?.targetSkillId));
+    const alias = taxonomy.aliases.find((item) => item.id === String(body?.aliasId));
+    const sameName = (list) => list.find((item) => item.name.toLowerCase() === term.toLowerCase());
+    const entry = kind.endsWith('role') ? role : skill;
+    const valid = {
+      new_skill: term, new_role: term, alias_to_skill: term && skill, remove_alias: alias,
+      add_requirement: role && skill, remove_requirement: role && skill,
+      edit_role: role, edit_skill: skill, retire_role: role, retire_skill: skill, restore_role: role, restore_skill: skill,
+    }[kind];
+    if (!valid) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Check the taxonomy proposal fields.');
+    if (['new_skill', 'new_role', 'alias_to_skill'].includes(kind)) {
+      const existing = sameName(taxonomy.skills) ?? sameName(taxonomy.roles);
+      if (existing) return fail(axios, config, 409, 'TAXONOMY_TERM_EXISTS', 'That name is already in the catalogue', [{ field: 'proposedTerm', issue: taxonomy.roles.includes(existing) ? 'ROLE' : 'SKILL', message: existing.name }]);
+    }
+    const change = Object.fromEntries(['code', 'category', 'domainTrack', 'name', 'importanceTier', 'weightPct', 'aliasId', 'replacementId'].filter((key) => body[key] != null).map((key) => [key, body[key]]));
+    const item = {
+      id: String(Date.now() + taxonomy.proposals.length), proposalKind: kind,
+      proposedTerm: term || alias?.alias || (kind.endsWith('requirement') ? `${role.name} – ${skill.name}` : entry?.name),
+      targetRoleId: role?.id ?? null, targetSkillId: skill?.id ?? alias?.canonicalSkillId ?? null,
+      targetRoleName: role?.name ?? null, targetSkillName: skill?.name ?? null,
+      change, originType: 'manual', status: 'pending_human_review', isOwn: true, createdAt: new Date().toISOString(),
+    };
+    taxonomy.proposals.push(item);
+    return response(config, 201, item);
+  }
+
+  function applyTaxonomyChange({ proposalKind, proposedTerm, targetRoleId, targetSkillId, change }) {
+    const nextId = (list) => String(list.length + 101);
+    const code = () => change.code ?? proposedTerm.toLowerCase().replace(/[^a-z0-9]+/gu, '-');
+    if (proposalKind === 'new_skill') taxonomy.skills.push({ id: nextId(taxonomy.skills), code: code(), name: proposedTerm, category: change.category ?? null, status: 'active' });
+    if (proposalKind === 'new_role') taxonomy.roles.push({ id: nextId(taxonomy.roles), code: code(), name: proposedTerm, domainTrack: change.domainTrack ?? 'software_engineering', status: 'active' });
+    if (proposalKind === 'alias_to_skill') taxonomy.aliases.push({ id: nextId(taxonomy.aliases), canonicalSkillId: targetSkillId, alias: proposedTerm });
+    const onRole = proposalKind.endsWith('role');
+    const entry = (onRole ? taxonomy.roles : taxonomy.skills).find((item) => item.id === (onRole ? targetRoleId : targetSkillId));
+    if (proposalKind.startsWith('edit_')) Object.assign(entry, onRole ? { name: change.name, domainTrack: change.domainTrack } : { name: change.name, category: change.category ?? null });
+    if (proposalKind.startsWith('retire_')) entry.status = 'deprecated';
+    if (proposalKind.startsWith('restore_')) entry.status = 'active';
+    if (proposalKind === 'remove_alias') taxonomy.aliases = taxonomy.aliases.filter((item) => item.id !== String(change.aliasId));
+    if (proposalKind === 'add_requirement') taxonomy.requirements.push({ canonicalRoleId: targetRoleId, canonicalSkillId: targetSkillId, importanceTier: change.importanceTier, weightPct: Number(change.weightPct) });
+    if (proposalKind === 'remove_requirement') taxonomy.requirements = taxonomy.requirements.filter((item) => !(item.canonicalRoleId === targetRoleId && item.canonicalSkillId === targetSkillId));
+  }
+
   const watchlists = [];
   const jobs = [{ skillIds: ['1'], id: 'demo-job-1', title: 'Software Engineer (sample)', companyName: 'Demo employer', canonicalRole: { id: '1', code: 'software-engineer', name: 'Software Engineer' }, itDomain: 'SE', careerLevel: 'junior', geography: 'vn_eligible_remote', locationLabel: 'Remote for Vietnam', sourceName: 'LearnLoop synthetic fixture', sourceKind: 'synthetic', collectedAt: '2026-12-01T00:00:00.000Z', sourcePublishedAt: null, sourceUpdatedAt: null, freshnessStatus: 'unknown' }];
 
@@ -933,8 +1002,24 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
         orgContexts: [...contextsForActiveUser()],
       });
     }
-    if (method === 'post' && path === '/me/contexts/roles-seen') {
-      return authenticated ? response(config, 200, { seen: true }) : fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
+    if (path.startsWith('/me/notifications')) {
+      if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
+      const summary = () => {
+        const unread = mockNotifications.filter((item) => !item.read);
+        return { unread: unread.length, latestUnreadId: unread[0]?.id ?? null, feedbackUpdates: 0, casesWaiting: [] };
+      };
+      if (method === 'get' && path === '/me/notifications/summary') return response(config, 200, summary());
+      if (method === 'get' && path === '/me/notifications') {
+        const unreadOnly = String(config.params?.unread ?? url.searchParams.get('unread')) === 'true';
+        const result = response(config, 200, mockNotifications.filter((item) => !unreadOnly || !item.read).map((item) => ({ ...item })));
+        result.data.pagination = { limit: 20, hasMore: false, nextBefore: null };
+        return result;
+      }
+      if (method === 'post' && path === '/me/notifications/read') {
+        if (!Array.isArray(body?.ids) && !body?.upToId) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Choose the notices to mark.');
+        for (const item of mockNotifications) if (body.ids?.includes(item.id) || (body.upToId && Number(item.id) <= Number(body.upToId))) item.read = true;
+        return response(config, 200, summary());
+      }
     }
     if (method === 'post' && path === '/auth/register') {
       return response(config, 201, { accepted: true });
@@ -980,6 +1065,19 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
         platformRoles: matched ? [...matched.platformRoles] : (platformAdmin ? ['platform_admin'] : []),
         orgContexts: [...contextsForActiveUser()],
       });
+    }
+
+    if (method === 'get' && path === '/users/me/closure-preview') {
+      if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
+      const target = activeUserRecord();
+      return target ? response(config, 200, closurePreviewOf(target)) : fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'User account not found.');
+    }
+    if (method === 'post' && path === '/users/me/password') {
+      if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
+      if (!verifyMockPassword(body?.currentPassword)) return fail(axios, config, 401, 'STEP_UP_REQUIRED', 'Password confirmation is required.');
+      if (body.newPassword === body.currentPassword) return fail(axios, config, 422, 'PASSWORD_UNCHANGED', 'The new password is the same as the current one.');
+      // Sample accounts keep their password: the mock only shows how the screen behaves.
+      return response(config, 200, { passwordChanged: true, accessToken: 'mock-access-token-after-password-change', tokenType: 'Bearer', expiresIn: 900 });
     }
 
     if (method === 'post' && path === '/users/me/delete-request') {
@@ -1132,7 +1230,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       const count = (role) => users.filter((user) => user.status === 'active' && user.platformRoles.includes(role)).length;
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
       if (!platformAdmin) return fail(axios, config, 403, 'FORBIDDEN', 'Platform Admin access is required.');
-      return response(config, 200, { activeAdmins: count('platform_admin'), activeModerators: count('platform_moderator'), escalatedReportsWaiting: 0, escalatedReportsHigh: 0, escalatedReportsUnclaimed: 0, escalatedReportsOverdue: 0, requests: [], incidents: [] });
+      return response(config, 200, { activeAdmins: count('platform_admin'), activeModerators: count('platform_moderator'), escalatedReportsWaiting: 0, escalatedReportsHigh: 0, escalatedReportsUnclaimed: 0, escalatedReportsOverdue: 0, requests: [], closureRequests: [], incidents: [] });
     }
     if (method === 'get' && path === '/admin/users') {
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
@@ -1164,6 +1262,16 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
         filtered.slice(offset, offset + limit).map(toUserDto),
         { limit, offset, total: filtered.length },
       );
+    }
+
+    const adminClosureMatch = path.match(/^\/admin\/users\/([^/]+)\/(closure-preview|closure-requests)$/u);
+    if (adminClosureMatch) {
+      if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
+      if (!platformAdmin) return fail(axios, config, 403, 'FORBIDDEN', 'Platform Admin access is required.');
+      const target = users.find((user) => user.userPublicId === adminClosureMatch[1] && user.status !== 'disabled_pseudonymized');
+      if (!target) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'User account not found.');
+      if (method === 'get' && adminClosureMatch[2] === 'closure-preview') return response(config, 200, closurePreviewOf(target));
+      if (method === 'post' && adminClosureMatch[2] === 'closure-requests') return fail(axios, config, 409, 'QUORUM_UNAVAILABLE', 'Another active Platform Admin is needed to confirm this.');
     }
 
     // No sample account is the only owner of a group.
@@ -1210,7 +1318,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       const userId = adminUserStatusMatch[1];
       const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
       if (!UUID_PATTERN.test(userId)) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'User not found.');
-      if (!['active', 'suspended', 'disabled_pseudonymized'].includes(body?.status) || !reason || typeof body?.stepUpPassword !== 'string' || !body.stepUpPassword) {
+      if (!['active', 'suspended'].includes(body?.status) || !reason || typeof body?.stepUpPassword !== 'string' || !body.stepUpPassword) {
         return fail(axios, config, 422, 'VALIDATION_ERROR', 'Valid status, reason, and password are required.');
       }
       if (!verifyMockPassword(body.stepUpPassword)) {
@@ -1228,19 +1336,14 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
         return fail(axios, config, 409, 'LAST_ORG_ADMIN_PROTECTED', 'The last active Organization Admin cannot be suspended or closed.');
       }
       target.status = body.status;
-      if (body.status === 'disabled_pseudonymized') {
-        target.displayName = '[Deleted User]';
-        target.email = '[Deleted]';
-        target.orgAdminOf = [];
-        target.platformRoles = [];
-      }
-      return response(config, 200, { userId: target.userPublicId, status: target.status });
+      const incident = body.status === 'suspended' && target.platformRoles.includes('platform_admin');
+      return response(config, 200, { userId: target.userPublicId, status: target.status, ...(incident && { incidentCode: 'SC-20261221-SAMPLE' }) });
     }
 
     if (method === 'get' && path === '/platform-admin/audit-logs') {
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
       if (!platformAdmin) return fail(axios, config, 403, 'FORBIDDEN', 'Platform Admin access is required.');
-      const result = response(config, 200, [{ auditId: 'mock-audit-01', actionType: 'PLATFORM_ORG_STATUS_CHANGED', targetType: 'organization', outcome: 'success', createdAt: '2026-12-21T09:00:00.000Z' }]);
+      const result = response(config, 200, [{ auditId: 'mock-audit-01', actionType: 'PLATFORM_ORG_STATUS_CHANGED', actorKind: 'person', actorName: 'Sample Platform Admin', targetType: 'organization', targetName: 'Sample Learning Organization', organizationName: 'Sample Learning Organization', outcome: 'success', createdAt: '2026-12-21T09:00:00.000Z' }]);
       result.data.pagination = { limit: 20, offset: 0, total: 1 };
       return result;
     }
@@ -1248,7 +1351,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
     if (method === 'get' && orgAuditMatch) {
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
       if (!orgAdmin || orgAuditMatch[1] !== MOCK_ORG_ADMIN_CONTEXTS[0].organizationPublicId) return fail(axios, config, 403, 'FORBIDDEN', 'Organization Admin access is required.');
-      const result = response(config, 200, [{ auditId: 'mock-audit-02', actionType: 'ORG_MEMBER_DIRECT_ASSIGNMENT', targetType: 'organization_membership', outcome: 'success', createdAt: '2026-12-21T09:00:00.000Z' }]);
+      const result = response(config, 200, [{ auditId: 'mock-audit-02', actionType: 'ORG_MEMBER_DIRECT_ASSIGNMENT', actorKind: 'person', actorName: 'Sample Org Admin', targetType: 'org_membership', targetName: 'Sample Learner', outcome: 'success', createdAt: '2026-12-21T09:00:00.000Z' }]);
       result.data.pagination = { limit: 20, offset: 0, total: 1 };
       return result;
     }
@@ -1283,6 +1386,10 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
       return response(config, 200, { membershipStatus: 'revoked' });
     }
+    // The sample organization has no internal study group that needs an owner.
+    if (method === 'get' && /^\/orgs\/[^/]+\/(?:members\/[^/]+\/group-successors|ownerless-groups)$/u.test(path)) {
+      return authenticated ? response(config, 200, []) : fail(axios, config, 401, 'UNAUTHORIZED', 'Sign in first.');
+    }
     const orgRoleUpdateMatch = path.match(/^\/orgs\/([^/]+)\/members\/([1-9]\d*)\/roles$/u);
     if (method === 'patch' && orgRoleUpdateMatch) {
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
@@ -1307,7 +1414,9 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
     }
     if (method === 'get' && path === '/community/groups/mine') {
       return authenticated
-        ? response(config, 200, communityGroups.filter((group) => joinedCommunityGroupIds.has(group.publicId)))
+        ? response(config, 200, communityGroups
+          .filter((group) => joinedCommunityGroupIds.has(group.publicId) && (url.searchParams.get('managed') !== '1' || ['group_owner', 'group_moderator'].includes(group.viewerRoleCode)))
+          .map((group) => ({ status: 'active', organizationName: null, waitingJoinCount: 0, waitingReportCount: contentReports.filter((item) => item.groupId === group.publicId && ['open', 'under_review'].includes(item.status)).length, ...group, roleCode: group.viewerRoleCode ?? 'member', membershipStatus: 'active' })))
         : fail(axios, config, 401, 'UNAUTHORIZED', 'Sign in to view your groups.');
     }
     if (method === 'post' && path === '/community/groups') {
@@ -1340,13 +1449,17 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       return response(config, 200, { publicId: member.publicId, roleCode: member.roleCode });
     }
     if (communityGroupMatch && communityGroupMatch[2] === 'posts' && method === 'get') {
-      const posts = (communityPosts.get(communityGroupMatch[1]) || []).map((post) => ({
+      const shown = (item) => !['hidden_by_mod', 'removed_by_mod', 'deleted_by_author'].includes(item.visibilityStatus);
+      const isMine = (item) => authenticated && item.authorDisplayName === MOCK_USER.displayName;
+      const posts = (communityPosts.get(communityGroupMatch[1]) || []).filter(shown).map((post) => ({
         ...post,
+        isMine: isMine(post),
         reactionCounts: { ...post.reactionCounts },
         viewerReaction: viewerReactionOf('post', post.id),
       }));
-      const comments = (communityComments.get(communityGroupMatch[1]) || []).map((comment) => ({
+      const comments = (communityComments.get(communityGroupMatch[1]) || []).filter(shown).map((comment) => ({
         ...comment,
+        isMine: isMine(comment),
         reactionCounts: { ...comment.reactionCounts },
         viewerReaction: viewerReactionOf('comment', comment.id),
       }));
@@ -1359,6 +1472,53 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       const post = { id: nextCommunityId++, groupPublicId: communityGroupMatch[1], postType: body.postType, title: body.title, body: body.body, authorDisplayName: MOCK_USER.displayName, visibilityStatus: 'visible', reactionCounts: { like: 0, helpful: 0, insightful: 0, thanks: 0 } };
       posts.unshift(post); communityPosts.set(communityGroupMatch[1], posts);
       return response(config, 201, post);
+    }
+    const ownContentMatch = path.match(/^\/community\/groups\/([^/]+)\/(post|comment)s\/(\d+)$/u);
+    if (ownContentMatch && ['patch', 'delete'].includes(method)) {
+      if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Sign in to change your content.');
+      const [, groupId, targetType, targetId] = ownContentMatch;
+      const item = findCommunityItem(groupId, targetType, targetId);
+      if (!item || item.authorDisplayName !== MOCK_USER.displayName) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'Community resource not found.');
+      if (contentReports.some((report) => report.targetType === targetType && report.targetId === item.id && ['open', 'under_review', 'escalated'].includes(report.status))) return fail(axios, config, 409, 'CONTENT_UNDER_REVIEW', 'This content has an open report.');
+      if (method === 'delete') {
+        item.visibilityStatus = 'deleted_by_author';
+        return { data: null, status: 204, statusText: 'No Content', headers: {}, config };
+      }
+      if (body?.charterAcknowledged !== true || !String(body?.body || '').trim()) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Read the Community Charter before continuing.');
+      Object.assign(item, { body: body.body, ...(targetType === 'post' ? { title: body.title } : {}), editedAt: '2026-12-27T09:00:00.000Z' });
+      return response(config, 200, { id: item.id, edited: true });
+    }
+    const groupStatusMatch = path.match(/^\/community\/groups\/([^/]+)\/(archive|restore|ownership-offer\/decision)$/u);
+    if (method === 'post' && groupStatusMatch) {
+      const group = communityGroups.find((item) => item.publicId === groupStatusMatch[1]);
+      if (!authenticated || group?.viewerRoleCode !== 'group_owner') return fail(axios, config, 403, 'FORBIDDEN', 'Only this group’s owner can do this.');
+      if (groupStatusMatch[2] === 'archive') group.status = 'archived';
+      else if (groupStatusMatch[2] === 'restore') group.status = 'active';
+      else delete group.ownerOffer;
+      return response(config, 200, { publicId: group.publicId, status: group.status ?? 'active' });
+    }
+    const groupMemberMatch = path.match(/^\/community\/groups\/([^/]+)\/(?:blocked-members|members\/([^/]+)\/(ownership|remove|block|unblock))$/u);
+    if (groupMemberMatch) {
+      const [, groupId, memberId, action] = groupMemberMatch;
+      const group = communityGroups.find((item) => item.publicId === groupId);
+      if (!authenticated || group?.viewerRoleCode !== 'group_owner') return fail(axios, config, 403, 'FORBIDDEN', 'Only the people who run this group can do this.');
+      group.blocked ??= [];
+      if (!action) return response(config, 200, group.blocked.map(({ publicId, displayName, reason }) => ({ publicId, displayName, reason, blockedAt: '2026-12-27T09:00:00.000Z' })));
+      const roster = communityMembers.get(groupId) || [];
+      if (action === 'unblock') {
+        group.blocked = group.blocked.filter((item) => item.publicId !== memberId);
+        return response(config, 200, { userPublicId: memberId, membershipStatus: 'removed' });
+      }
+      const member = roster.find((item) => item.publicId === memberId);
+      if (!member) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'Member not found.');
+      if (action === 'ownership') {
+        group.ownerOffer = { toMe: false, createdAt: '2026-12-27T09:00:00.000Z', to: { publicId: member.publicId, displayName: member.displayName } };
+        return response(config, 201, { userPublicId: memberId, status: 'pending' });
+      }
+      if (!String(body?.reason || '').trim()) return fail(axios, config, 422, 'VALIDATION_ERROR', 'A reason is required.');
+      communityMembers.set(groupId, roster.filter((item) => item !== member));
+      if (action === 'block') group.blocked.push({ ...member, reason: body.reason });
+      return response(config, 200, { userPublicId: memberId, membershipStatus: action === 'block' ? 'blocked' : 'removed' });
     }
     if (method === 'post' && /^\/community\/groups\/[^/]+\/join$/u.test(path)) {
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Sign in to join a group.');
@@ -1395,6 +1555,18 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       const params = new URLSearchParams(config.url.split('?')[1] || '');
       const limit = Math.min(Number(params.get('limit')) || 20, 100);
       const offset = Math.max(Number(params.get('offset')) || 0, 0);
+      const view = url.searchParams.get('view') ?? '';
+      if (view === 'deleted') {
+        const deleted = [['post', communityPosts], ['comment', communityComments]].flatMap(([targetType, store]) => (store.get(groupQueueMatch[1]) || [])
+          .filter((item) => item.visibilityStatus === 'deleted_by_author')
+          .map((item) => ({ contentKey: `${targetType}-${item.id}`, targetType, targetId: item.id, contentTitle: item.title ?? '', contentBody: item.body, visibilityStatus: item.visibilityStatus, authorDisplayName: item.authorDisplayName, deletedAt: '2026-12-27T09:00:00.000Z' })));
+        return response(config, 200, { items: deleted, pagination: { limit, offset: 0, hasMore: false } });
+      }
+      if (view === 'history') {
+        const decided = contentReports.filter((item) => item.groupId === groupQueueMatch[1] && item.decision)
+          .map(({ groupId, ...item }) => ({ ...item, groupPublicId: groupId, decidedAt: '2026-12-27T09:00:00.000Z', decidedByName: MOCK_USER.displayName, decidedByPlatform: false, authorDisplayName: MOCK_USER.displayName, visibilityStatus: findCommunityItem(groupId, item.targetType, item.targetId)?.visibilityStatus ?? 'visible', contentBody: findCommunityItem(groupId, item.targetType, item.targetId)?.body ?? '' }));
+        return response(config, 200, { items: decided, pagination: { limit, offset: 0, hasMore: false } });
+      }
       const allItems = contentReports.filter((item) => item.groupId === groupQueueMatch[1] && ['open', 'under_review'].includes(item.status)).map(({ reportId, groupId, targetType, targetId, reasonCategory, details, status }) => ({ reportId, groupPublicId: groupId, targetType, targetId, reasonCategory, details, status, contentBody: (targetType === 'post' ? communityPosts.get(groupId) : communityComments.get(groupId))?.find((item) => item.id === targetId)?.body || '', authorDisplayName: MOCK_USER.displayName, visibilityStatus: 'visible' }));
       const items = allItems.slice(offset, offset + limit);
       return response(config, 200, { items, pagination: { limit, offset, hasMore: offset + items.length < allItems.length } });
@@ -1416,6 +1588,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       const report = contentReports.find((item) => item.reportId === Number(groupActionMatch[2]) && item.groupId === groupActionMatch[1]);
       if (!report) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'Report not found.');
       if (!['hide', 'remove', 'restore', 'warn', 'dismiss', 'escalate'].includes(body?.action) || !String(body?.moderatorReason || '').trim()) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Choose an action and provide a moderator reason.');
+      Object.assign(report, { decision: { hide: 'hide_content', remove: 'remove_content', restore: 'restore_content', warn: 'warn_author', dismiss: 'dismiss_report', escalate: 'escalate_to_platform' }[body.action], decisionReason: body.moderatorReason });
       report.status = body.action === 'escalate' ? 'escalated' : body.action === 'dismiss' ? 'dismissed' : 'resolved';
       const rows = report.targetType === 'post' ? communityPosts.get(report.groupId) : communityComments.get(report.groupId);
       const target = rows?.find((item) => item.id === report.targetId);
@@ -1498,9 +1671,11 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       if (!item) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'Feedback case not found.');
       if (body?.action === 'verify' && item.status !== 'responded') return fail(axios, config, 409, 'INVALID_STATE_TRANSITION', 'Only a responded case can be verified.');
       if (body?.action === 'close' && (!['received', 'classified', 'assigned', 'in_progress', 'responded'].includes(item.status) || !String(body.reason || '').trim())) return fail(axios, config, 422, 'VALIDATION_ERROR', 'A reason is required to close this case.');
-      if (!['verify', 'close'].includes(body?.action)) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Choose a supported case action.');
+      if (body?.action === 'reopen' && (item.status !== 'responded' || !String(body.message || '').trim())) return fail(axios, config, 409, 'INVALID_STATE_TRANSITION', 'Only an answered case can be continued, with a message.');
+      if (!['verify', 'close', 'reopen'].includes(body?.action)) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Choose a supported case action.');
       const previousStatus = item.status;
-      item.status = body.action === 'verify' ? 'verified' : 'closed'; item.withdrawn = body.action === 'close' && ['received', 'classified'].includes(previousStatus); item.rating = body?.rating ?? null;
+      if (body.action === 'reopen') item.responses.push({ responderType: 'sender_masked', body: String(body.message), createdAt: new Date().toISOString() });
+      item.status = { verify: 'verified', close: 'closed', reopen: 'in_progress' }[body.action]; item.withdrawn = body.action === 'close' && ['received', 'classified'].includes(previousStatus); item.rating = body?.rating ?? null;
       item.history.push({ fromStatus: previousStatus, toStatus: item.status, actorRole: 'learner', reason: body?.reason || null, displayPeriodBucket: new Date().toISOString().slice(0, 7) });
       return response(config, 200, { caseRef: item.caseRef, status: item.status, ...(body.action === 'verify' ? { rating: item.rating } : {}) });
     }
@@ -1559,9 +1734,13 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
       return fail(axios, config, 403, 'FORBIDDEN', 'Only an active Platform Admin can access exceptional support controls.');
     }
-    if (/^\/admin\/support\/cases\/[^/]+\/audience$/u.test(path) && method === 'patch') {
+    if (path === '/admin/support/identity-requests' && method === 'get') {
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
-      return fail(axios, config, 403, 'FORBIDDEN', 'Only an active Platform Admin can narrow feedback audience scope.');
+      return fail(axios, config, 403, 'FORBIDDEN', 'Only an active Platform Admin can see identity access requests.');
+    }
+    if (path === '/me/learning-cohorts' && method === 'get') {
+      if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
+      return response(config, 200, []);
     }
 
     // Education Intelligence mock routes (development sample data only)
@@ -1594,6 +1773,23 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       };
       mockSnapshots.push(snap);
       return response(config, 201, snap);
+    }
+    if (method === 'get' && /^\/orgs\/[^/]+\/education\/snapshots$/.test(path)) {
+      return response(config, 200, mockSnapshots.map((snap) => ({
+        id: String(snap.id), cohortId: snap.cohortId ? String(snap.cohortId) : null, cohortName: null, reportCode: snap.reportCode, periodBucket: snap.periodBucket,
+        savedAt: null, contributors: snap.metricsPayload?.responseCount ?? 10, metrics: snap.metricsPayload ?? null,
+      })));
+    }
+    if (method === 'get' && /^\/orgs\/[^/]+\/education\/report-cohorts$/.test(path)) {
+      return response(config, 200, []);
+    }
+    const proposalActionMatch = /^\/orgs\/[^/]+\/improvement-proposals\/([^/]+)\/(progress|owner)$/.exec(path);
+    if (method === 'post' && proposalActionMatch) {
+      const found = mockProposals.find((p) => p.id === decodeURIComponent(proposalActionMatch[1]));
+      if (!found) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'Improvement proposal not found.');
+      if (proposalActionMatch[2] === 'owner') found.ownerUserId = String(body?.ownerUserId ?? '');
+      found.updatedAt = new Date().toISOString();
+      return response(config, 200, found);
     }
     const proposalsListMatch = /^\/orgs\/([^/]+)\/improvement-proposals$/.exec(path);
     if (method === 'get' && proposalsListMatch && activeEmail === 'employer@example.test') {
@@ -1687,14 +1883,22 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       return response(config, 200, found);
     }
 
-    if (method === 'get' && path === '/market/taxonomy') {
-      return response(config, 200, taxonomy);
+    if (method === 'get' && (path === '/market/taxonomy' || path === '/market/taxonomy/admin')) {
+      if (path.endsWith('/admin')) {
+        if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
+        if (!platformAdmin) return fail(axios, config, 403, 'FORBIDDEN', 'Platform Admin access is required.');
+      }
+      const { proposals, ...catalog } = taxonomy;
+      return response(config, 200, catalog);
     }
     if (path.startsWith('/admin/market/taxonomy/proposals')) {
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
       if (!platformAdmin) return fail(axios, config, 403, 'FORBIDDEN', 'Platform Admin access is required.');
       const proposalPath = path.replace(/^\/admin\/market\/taxonomy\/proposals/u, '') || '/';
-      if (method === 'get' && proposalPath === '/') return response(config, 200, taxonomy.proposals || []);
+      if (method === 'get' && proposalPath === '/') {
+        const decided = (config.params?.view ?? url.searchParams.get('view')) === 'decided';
+        return response(config, 200, taxonomy.proposals.filter((item) => (item.status !== 'pending_human_review') === decided));
+      }
       if (method === 'post' && proposalPath === '/ai-suggest') {
         if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 || !Array.isArray(body.terms)) {
           return fail(axios, config, 422, 'VALIDATION_ERROR', 'Provide only a terms array with 1 to 50 unique entries.');
@@ -1754,52 +1958,23 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
           suggestions,
         }, { meta: { ai: { mode: 'mock_deterministic', provider: 'mock_deterministic', model: 'taxonomy-suggest-v1' } } });
       }
-      if (method === 'post' && proposalPath === '/') {
-        if (!['alias_to_skill', 'new_skill', 'new_role'].includes(body?.proposalKind) || !String(body?.proposedTerm || '').trim() || body.proposalKind === 'alias_to_skill' && !taxonomy.skills.some((item) => item.id === String(body.targetSkillId))) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Check the taxonomy proposal fields.');
-        taxonomy.proposals ||= []; const item = { id: String(Date.now()), proposalKind: body.proposalKind, proposedTerm: String(body.proposedTerm).trim(), targetSkillId: body.targetSkillId ? String(body.targetSkillId) : null, targetRoleId: null, originType: 'manual', status: 'pending_human_review' }; taxonomy.proposals.push(item); return response(config, 201, item);
+      if (method === 'post' && proposalPath === '/') return proposeTaxonomyChange(config, body);
+      if (method === 'post' && /^\/[^/]+\/(review|withdraw)$/u.test(proposalPath)) {
+        const [, id, action] = proposalPath.match(/^\/([^/]+)\/(review|withdraw)$/u);
+        const item = taxonomy.proposals.find((entry) => entry.id === id);
+        if (!item || item.status !== 'pending_human_review') return fail(axios, config, 409, 'TAXONOMY_PROPOSAL_ALREADY_REVIEWED', 'Proposal is no longer pending.');
+        if (action === 'withdraw') {
+          if (!item.isOwn) return fail(axios, config, 403, 'FORBIDDEN', 'Only the person who sent a proposal can withdraw it.');
+          item.status = 'withdrawn';
+          return response(config, 200, item);
+        }
+        if (item.isOwn) return fail(axios, config, 403, 'RECUSAL_REQUIRED', 'A proposal must be reviewed by a different Platform Admin.');
+        if (!['approve', 'reject'].includes(body?.decision) || body.decision === 'reject' && !body.reviewNote) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Check the taxonomy review fields.');
+        item.status = body.decision === 'approve' ? 'approved' : 'rejected';
+        item.reviewNote = body.reviewNote ?? null;
+        if (item.status === 'approved') applyTaxonomyChange(item);
+        return response(config, 200, item);
       }
-      if (method === 'post' && /^\/[^/]+\/review$/u.test(proposalPath)) {
-        const [, id] = proposalPath.match(/^\/([^/]+)\/review$/u); const item = (taxonomy.proposals || []).find((entry) => entry.id === id); if (!item || item.status !== 'pending_human_review') return fail(axios, config, 409, 'TAXONOMY_PROPOSAL_ALREADY_REVIEWED', 'Proposal is no longer pending.');
-        if (!['approve', 'reject'].includes(body?.decision) || item.proposalKind === 'new_role' && body?.decision === 'approve' && !['software_engineering', 'ai_data', 'cloud_infrastructure'].includes(body.domainTrack)) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Check the taxonomy review fields.');
-        item.status = body.decision === 'approve' ? 'approved' : 'rejected'; return response(config, 200, item);
-      }
-    }
-    if (path.startsWith('/market/taxonomy/admin/')) {
-      if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
-      if (!platformAdmin) return fail(axios, config, 403, 'FORBIDDEN', 'Platform Admin access is required.');
-      const kind = path.split('/').at(-1);
-      if (method === 'post' && kind === 'roles') {
-        if (!body?.code || !body?.name || !['software_engineering', 'ai_data', 'cloud_infrastructure'].includes(body?.domainTrack)) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Check the role fields.');
-        if (taxonomy.roles.some((item) => item.code === body.code)) return fail(axios, config, 409, 'TAXONOMY_CONFLICT', 'That canonical code already exists.');
-        const item = { ...body, id: String(taxonomy.roles.length + 1), status: 'active' }; taxonomy.roles.push(item); return response(config, 201, item);
-      }
-      if (method === 'patch' && path.includes('/roles/')) {
-        const id = path.split('/').at(-1); const item = taxonomy.roles.find((entry) => entry.id === id); if (!item) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'Role not found.');
-        if (!body?.name || !['software_engineering', 'ai_data', 'cloud_infrastructure'].includes(body?.domainTrack)) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Check the role fields.'); Object.assign(item, { name: body.name, domainTrack: body.domainTrack }); return response(config, 200, item);
-      }
-      if (method === 'post' && kind === 'skills') {
-        if (!body?.code || !body?.name) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Check the skill fields.');
-        if (taxonomy.skills.some((item) => item.code === body.code)) return fail(axios, config, 409, 'TAXONOMY_CONFLICT', 'That canonical code already exists.');
-        const item = { ...body, id: String(taxonomy.skills.length + 1), status: 'active' }; taxonomy.skills.push(item); return response(config, 201, item);
-      }
-      if (method === 'patch' && path.includes('/skills/')) {
-        const id = path.split('/').at(-1); const item = taxonomy.skills.find((entry) => entry.id === id); if (!item) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'Skill not found.');
-        if (!body?.name) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Check the skill fields.'); Object.assign(item, { name: body.name, category: body.category ?? null }); return response(config, 200, item);
-      }
-      if (method === 'post' && kind === 'aliases') {
-        if (!taxonomy.skills.some((item) => item.id === String(body?.canonicalSkillId))) return fail(axios, config, 422, 'INVALID_REFERENCE', 'Select an active canonical skill.');
-        const normalized = String(body?.alias || '').trim().normalize('NFKC').replace(/\s+/gu, ' ').toLowerCase();
-        if (!normalized || taxonomy.aliases.some((item) => item.normalized === normalized)) return fail(axios, config, 409, 'TAXONOMY_CONFLICT', 'That alias already exists.');
-        const item = { id: String(taxonomy.aliases.length + 1), canonicalSkillId: String(body.canonicalSkillId), alias: String(body.alias).trim(), normalized }; taxonomy.aliases.push(item); return response(config, 201, item);
-      }
-      if (method === 'delete' && /^\/market\/taxonomy\/admin\/aliases\/[^/]+$/u.test(path)) { const id = decodeURIComponent(path.split('/').at(-1)); const index = taxonomy.aliases.findIndex((item) => item.id === id); if (index < 0) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'Alias not found.'); taxonomy.aliases.splice(index, 1); return response(config, 200, { id, deleted: true }); }
-      if (method === 'post' && kind === 'requirements') {
-        if (!taxonomy.roles.some((item) => item.id === String(body?.canonicalRoleId)) || !taxonomy.skills.some((item) => item.id === String(body?.canonicalSkillId)) || Number(body?.weightPct) < 0 || Number(body?.weightPct) > 100) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Select an available role and skill with a valid weight.');
-        if (taxonomy.requirements.some((item) => item.canonicalRoleId === String(body.canonicalRoleId) && item.canonicalSkillId === String(body.canonicalSkillId))) return fail(axios, config, 409, 'TAXONOMY_CONFLICT', 'That requirement already exists.');
-        const item = { canonicalRoleId: String(body.canonicalRoleId), canonicalSkillId: String(body.canonicalSkillId), importanceTier: body.importanceTier || 'core_required', weightPct: Number(body.weightPct) }; taxonomy.requirements.push(item); return response(config, 201, item);
-      }
-      if (method === 'delete' && kind === 'requirements') { const index = taxonomy.requirements.findIndex((item) => item.canonicalRoleId === String(body?.canonicalRoleId) && item.canonicalSkillId === String(body?.canonicalSkillId)); if (index < 0) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'Requirement not found.'); taxonomy.requirements.splice(index, 1); return response(config, 200, { deleted: true }); }
-      if (method === 'post' && /\/(roles|skills)\/[^/]+\/deprecate$/u.test(path)) { const [, kindName, id] = path.match(/\/(roles|skills)\/([^/]+)\/deprecate$/u); const list = kindName === 'roles' ? taxonomy.roles : taxonomy.skills; const item = list.find((entry) => entry.id === id); if (!item) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'Taxonomy term not found.'); item.status = 'deprecated'; return response(config, 200, { id, status: 'deprecated' }); }
     }
     if (method === 'get' && path === '/market/jobs') {
       const q = String(config.params?.q ?? url.searchParams.get('q') ?? '').toLowerCase();
@@ -2789,7 +2964,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
         { key: 'tour.employer_taxonomy', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Từ điển vai trò và kỹ năng chuẩn', description: 'Tra cứu vai trò và kỹ năng chuẩn dùng chung trong toàn hệ thống.', roles: ['employer'], capability: 'market_insights', anchor: 'market.taxonomy', routePath: '/market/taxonomy' },
         { key: 'tour.employer_education', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Phân tích tổng hợp và kết quả công bố (chỉ đọc)', description: 'Xem các chỉ số tổng hợp được phép chia sẻ cho Nhà tuyển dụng.', roles: ['employer'], capability: 'education_analytics', anchor: 'education.analytics', routePath: '/orgs/:orgId/education/analytics' },
         { key: 'tour.platform_review', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Hàng đợi kiểm duyệt cộng đồng', description: 'Rà soát báo cáo vi phạm được chuyển cấp và xử lý theo quy ước cộng đồng.', roles: ['platform_admin', 'platform_moderator'], capability: 'platform_review', anchor: 'platform.review', routePath: '/platform-admin/moderation' },
-        { key: 'tour.platform_orgs_users', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Quản trị tổ chức', description: 'Duyệt hoặc tạm ngừng tổ chức mà không ảnh hưởng Không gian cá nhân.', roles: ['platform_admin'], capability: 'platform_admin', anchor: 'platform.orgs', routePath: '/platform-admin/orgs' },
+        { key: 'tour.platform_orgs_users', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Quản trị tổ chức', description: 'Duyệt, tạm khóa hoặc mở lại tổ chức mà không ảnh hưởng Không gian cá nhân.', roles: ['platform_admin'], capability: 'platform_admin', anchor: 'platform.orgs', routePath: '/platform-admin/orgs' },
         { key: 'tour.platform_users_audit', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Người dùng và nhật ký kiểm toán nền tảng', description: 'Quản lý trạng thái tài khoản, quyền điều phối và đối soát lịch sử thay đổi.', roles: ['platform_admin'], capability: 'platform_admin', anchor: 'platform.users', routePath: '/platform-admin/users' },
         { key: 'tour.platform_market_ops', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Thẩm định nguồn dữ liệu thị trường IT', description: 'Thẩm định 9 tiêu chí nguồn gốc trước khi kích hoạt nguồn tuyển dụng.', roles: ['platform_admin'], capability: 'platform_market_ops', anchor: 'platform.market_sources', routePath: '/platform-admin/market/sources' },
         { key: 'tour.platform_market_imports', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Nhập tệp CSV an toàn', description: 'Tải lên, xem trước lỗi và xác nhận có kiểm soát dữ liệu tuyển dụng.', roles: ['platform_admin'], capability: 'platform_market_ops', anchor: 'platform.market_imports', routePath: '/platform-admin/market/imports' },
@@ -2871,7 +3046,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
             { key: 'checklist.profile', kind: 'checklist', section: 'completion', sectionLabel: 'Hoàn tất thiết lập', title: 'Kiểm tra cài đặt tài khoản và giao diện', description: 'Chọn giao diện sáng, tối hoặc theo hệ thống và xác nhận thông tin hiển thị.', capability: 'account_settings', anchor: 'app.account', routePath: '/settings/account', optional: true, progressStatus: progress?.steps?.['checklist.profile'] || null },
           ]),
           ...(roleSet.has('learner') && contextType === 'personal' ? [
-            { key: 'hint.workspace', kind: 'hint', contextKey: 'workspace.home', title: 'Chuyển ngữ cảnh khi cần', description: 'Không gian tổ chức sẽ thay đổi bộ công cụ hiển thị. Không gian cá nhân luôn được tách biệt.', capability: 'workspace', anchor: 'app.context_switcher', routePath: '/app', dismissed: onboardingDismissals.has(hintKey) },
+            { key: 'hint.workspace', kind: 'hint', contextKey: 'workspace.home', title: 'Chuyển không gian làm việc khi cần', description: 'Không gian tổ chức sẽ thay đổi bộ công cụ hiển thị. Không gian cá nhân luôn được tách biệt.', capability: 'workspace', anchor: 'app.context_switcher', routePath: '/app', dismissed: onboardingDismissals.has(hintKey) },
           ] : []),
         ],
       });

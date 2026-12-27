@@ -1,11 +1,27 @@
 import { runListQuery, withPagination } from '../../shared/list-query.js';
 import { AppError } from '../../shared/errors/app-error.js';
+import { nameKey } from '../../shared/text-key.js';
 
 const requireTx = (tx) => { if (!tx || typeof tx.execute !== 'function') throw new TypeError('Taxonomy repository requires an active transaction'); };
 const roleDto = (r) => Object.freeze({ id: String(r.id), code: r.code, name: r.name, domainTrack: r.domain_track, status: r.status, replacedByRoleId: r.replaced_by_role_id == null ? null : String(r.replaced_by_role_id), createdAt: r.created_at, updatedAt: r.updated_at });
 const skillDto = (r) => Object.freeze({ id: String(r.id), code: r.code, name: r.name, category: r.category, status: r.status, replacedBySkillId: r.replaced_by_skill_id == null ? null : String(r.replaced_by_skill_id), createdAt: r.created_at, updatedAt: r.updated_at });
 const aliasDto = (r) => Object.freeze({ id: String(r.id), canonicalSkillId: String(r.canonical_skill_id), alias: r.alias_display, normalized: r.alias_normalized, createdAt: r.created_at });
-const proposalDto = (r) => Object.freeze({ id: String(r.id), proposalKind: r.proposal_kind, proposedTerm: r.proposed_term, targetSkillId: r.target_skill_id == null ? null : String(r.target_skill_id), targetRoleId: r.target_role_id == null ? null : String(r.target_role_id), originType: r.origin_type, status: r.status, reviewNote: r.review_note, createdAt: r.created_at, reviewedAt: r.reviewed_at });
+const json = (value) => (value == null ? {} : typeof value === 'object' ? value : JSON.parse(value));
+const text = (value) => (value == null ? null : String(value));
+const proposalDto = (r) => Object.freeze({
+  id: String(r.id), proposalKind: r.proposal_kind, proposedTerm: r.proposed_term, targetSkillId: text(r.target_skill_id), targetRoleId: text(r.target_role_id),
+  targetSkillName: r.target_skill_name ?? null, targetRoleName: r.target_role_name ?? null, change: json(r.change_json),
+  originType: r.origin_type, status: r.status, reviewNote: r.review_note, createdAt: r.created_at, reviewedAt: r.reviewed_at,
+  proposedByUserId: text(r.proposed_by_user_id), proposedByName: r.proposed_by_name ?? null, reviewedByName: r.reviewed_by_name ?? null,
+});
+const PROPOSAL_SELECT = `SELECT p.id, p.proposal_kind, p.proposed_term, p.target_skill_id, p.target_role_id, p.change_json, p.origin_type, p.status,
+    p.review_note, p.created_at, p.reviewed_at, p.proposed_by_user_id, proposer.display_name AS proposed_by_name,
+    reviewer.display_name AS reviewed_by_name, skill.name AS target_skill_name, role.name AS target_role_name
+  FROM taxonomy_proposals p
+  LEFT JOIN users proposer ON proposer.id = p.proposed_by_user_id
+  LEFT JOIN users reviewer ON reviewer.id = p.reviewed_by_user_id
+  LEFT JOIN canonical_skills skill ON skill.id = p.target_skill_id
+  LEFT JOIN canonical_roles role ON role.id = p.target_role_id`;
 
 export function createTaxonomyRepository({ dbGateway } = {}) {
   if (typeof dbGateway?.withTransaction !== 'function') throw new Error('Taxonomy requires a transaction-capable DbGateway');
@@ -49,11 +65,11 @@ export function createTaxonomyRepository({ dbGateway } = {}) {
       const [rows] = await tx.execute('SELECT id, code, name, category, status, replaced_by_skill_id, created_at, updated_at FROM canonical_skills WHERE id = ?', [id]); return skillDto(rows[0]);
     },
     async addAlias(tx, actorId, value) {
-      requireTx(tx); const normalized = value.alias.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLocaleLowerCase('en-US');
+      requireTx(tx); const normalized = nameKey(value.alias);
       const [matches] = await tx.execute('SELECT id FROM canonical_skills WHERE id = ? AND status = \'active\' LIMIT 1 FOR UPDATE', [value.canonicalSkillId]);
       if (!matches[0]) throw new AppError({ statusCode: 422, code: 'INVALID_REFERENCE', message: 'An active canonical skill is required' });
-      const [canonicalConflict] = await tx.execute('SELECT id FROM canonical_skills WHERE LOWER(name) = ? OR LOWER(code) = ? LIMIT 1 FOR UPDATE', [normalized, normalized]);
-      if (canonicalConflict[0]) throw new AppError({ statusCode: 409, code: 'TAXONOMY_CONFLICT', message: 'An alias cannot duplicate its canonical name or code' });
+      const [skills] = await tx.execute('SELECT name, code FROM canonical_skills FOR UPDATE');
+      if (skills.some((row) => nameKey(row.name) === normalized || nameKey(row.code) === normalized)) throw new AppError({ statusCode: 409, code: 'TAXONOMY_CONFLICT', message: 'An alias cannot duplicate a canonical name or code' });
       const [r] = await tx.execute('INSERT INTO skill_aliases (canonical_skill_id, alias_normalized, alias_display, created_by_user_id) VALUES (?, ?, ?, ?)', [value.canonicalSkillId, normalized, value.alias, actorId]);
       const [rows] = await tx.execute('SELECT id, canonical_skill_id, alias_normalized, alias_display, created_at FROM skill_aliases WHERE id = LAST_INSERT_ID()');
       if (r?.affectedRows !== 1 || !rows[0]) throw new AppError({ statusCode: 500, code: 'INTERNAL_ERROR', message: 'Skill alias could not be created' }); return aliasDto(rows[0]);
@@ -72,56 +88,49 @@ export function createTaxonomyRepository({ dbGateway } = {}) {
       if (result?.affectedRows !== 1) throw new AppError({ statusCode: 404, code: 'RESOURCE_NOT_FOUND', message: 'Role-skill requirement was not found' });
       return { canonicalRoleId: roleId, canonicalSkillId: skillId, deleted: true };
     },
-    async createProposal(tx, actorId, value) {
+    async lockPendingProposals(tx) {
       requireTx(tx);
-      const normalizedTerm = value.proposedTerm.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLocaleLowerCase('en-US');
-      const [pending] = await tx.execute(
-        "SELECT id, proposed_term FROM taxonomy_proposals WHERE status = 'pending_human_review' AND proposal_kind = ? FOR UPDATE",
-        [value.proposalKind],
-      );
-      const hasDuplicate = pending.some((row) => String(row.proposed_term ?? '').normalize('NFKC').trim().replace(/\s+/gu, ' ').toLocaleLowerCase('en-US') === normalizedTerm);
-      if (hasDuplicate) {
-        throw new AppError({ statusCode: 409, code: 'TAXONOMY_CONFLICT', message: 'A pending taxonomy proposal with this term already exists' });
-      }
-      const [result] = await tx.execute('INSERT INTO taxonomy_proposals (proposal_kind, proposed_term, target_skill_id, origin_type, proposed_by_user_id) VALUES (?, ?, ?, \'manual\', ?)', [value.proposalKind, value.proposedTerm, value.targetSkillId ?? null, actorId]);
-      const [rows] = await tx.execute('SELECT id, proposal_kind, proposed_term, target_skill_id, target_role_id, origin_type, status, review_note, created_at, reviewed_at FROM taxonomy_proposals WHERE id = LAST_INSERT_ID()');
-      if (result?.affectedRows !== 1 || !rows[0]) throw new AppError({ statusCode: 500, code: 'INTERNAL_ERROR', message: 'Taxonomy proposal could not be created' }); return proposalDto(rows[0]);
+      const [rows] = await tx.execute("SELECT id, proposal_kind, proposed_term, target_skill_id, target_role_id, change_json FROM taxonomy_proposals WHERE status = 'pending_human_review' FOR UPDATE");
+      return rows.map((row) => ({ id: String(row.id), proposalKind: row.proposal_kind, term: row.proposed_term, targetRoleId: text(row.target_role_id), targetSkillId: text(row.target_skill_id), change: json(row.change_json) }));
     },
-    async pendingProposals(tx, list = null) {
+    async insertProposal(tx, actorId, { proposalKind, term, targetRoleId, targetSkillId, change }) {
       requireTx(tx);
-      const select = "SELECT id, proposal_kind, proposed_term, target_skill_id, target_role_id, origin_type, status, review_note, created_at, reviewed_at FROM taxonomy_proposals WHERE status = 'pending_human_review'";
+      const [result] = await tx.execute("INSERT INTO taxonomy_proposals (proposal_kind, proposed_term, target_skill_id, target_role_id, change_json, origin_type, proposed_by_user_id) VALUES (?, ?, ?, ?, ?, 'manual', ?)", [proposalKind, term, targetSkillId, targetRoleId, JSON.stringify(change), actorId]);
+      if (result?.affectedRows !== 1) throw new AppError({ statusCode: 500, code: 'INTERNAL_ERROR', message: 'Taxonomy proposal could not be created' });
+      return this.findProposal(tx, String(result.insertId));
+    },
+    async findProposal(tx, id, { forUpdate = false } = {}) {
+      requireTx(tx);
+      // Lock the proposal row alone; the joined names are read without locks.
+      if (forUpdate) await tx.execute('SELECT id FROM taxonomy_proposals WHERE id = ? FOR UPDATE', [id]);
+      const [rows] = await tx.execute(`${PROPOSAL_SELECT} WHERE p.id = ?`, [id]);
+      return rows[0] ? proposalDto(rows[0]) : null;
+    },
+    async listProposals(tx, view, list = null) {
+      requireTx(tx);
+      const where = view === 'decided' ? "p.status <> 'pending_human_review'" : "p.status = 'pending_human_review'";
+      const select = `${PROPOSAL_SELECT} WHERE ${where}`;
       const found = list ? await runListQuery(tx, select, [], list) : null;
-      const rows = found ? found.rows : (await tx.execute(`${select} ORDER BY created_at ASC, id ASC`))[0];
+      const order = view === 'decided' ? 'ORDER BY p.reviewed_at DESC, p.id DESC LIMIT 100' : 'ORDER BY p.created_at ASC, p.id ASC';
+      const rows = found ? found.rows : (await tx.execute(`${select} ${order}`))[0];
       return withPagination(rows.map(proposalDto), found?.pagination);
     },
-    async reviewProposal(tx, actorId, id, decision) {
+    async closeProposal(tx, id, { status, reviewerId = null, reviewNote = null, targetRoleId = null, targetSkillId = null }) {
       requireTx(tx);
-      const [found] = await tx.execute('SELECT id, proposal_kind, proposed_term, target_skill_id, target_role_id, proposed_by_user_id, status FROM taxonomy_proposals WHERE id = ? LIMIT 1 FOR UPDATE', [id]);
-      const proposal = found[0];
-      if (!proposal) throw new AppError({ statusCode: 404, code: 'RESOURCE_NOT_FOUND', message: 'Taxonomy proposal was not found' });
-      if (proposal.status !== 'pending_human_review') throw new AppError({ statusCode: 409, code: 'TAXONOMY_PROPOSAL_ALREADY_REVIEWED', message: 'This taxonomy proposal is no longer pending' });
-      if (proposal.proposed_by_user_id != null && String(proposal.proposed_by_user_id) === String(actorId)) {
-        throw new AppError({ statusCode: 403, code: 'RECUSAL_REQUIRED', message: 'You cannot review or approve a taxonomy proposal that you created' });
-      }
-      let targetRoleId = proposal.target_role_id == null ? null : String(proposal.target_role_id);
-      let targetSkillId = proposal.target_skill_id == null ? null : String(proposal.target_skill_id);
-      if (decision.decision === 'approve') {
-        if (proposal.proposal_kind === 'alias_to_skill') {
-          const result = await this.addAlias(tx, actorId, { canonicalSkillId: targetSkillId, alias: proposal.proposed_term }); targetSkillId = result.canonicalSkillId;
-        } else {
-          const termCode = proposal.proposed_term.normalize('NFKD').replace(/[\u0300-\u036f]/gu, '').toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '').slice(0, 80).replace(/-$/u, '');
-          if (termCode.length < 2) throw new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message: 'Proposal term cannot produce a valid canonical code' });
-          if (proposal.proposal_kind === 'new_skill') {
-            const result = await this.createSkill(tx, { code: termCode, name: proposal.proposed_term, category: decision.category ?? null }); targetSkillId = result.id;
-          } else {
-            if (!decision.domainTrack) throw new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message: 'A V1 IT domain track is required to approve a role proposal' });
-            const result = await this.createRole(tx, { code: termCode, name: proposal.proposed_term, domainTrack: decision.domainTrack }); targetRoleId = result.id;
-          }
-        }
-      }
-      const [updated] = await tx.execute("UPDATE taxonomy_proposals SET status = ?, target_skill_id = ?, target_role_id = ?, reviewed_by_user_id = ?, review_note = ?, reviewed_at = UTC_TIMESTAMP(3) WHERE id = ? AND status = 'pending_human_review'", [decision.decision === 'approve' ? 'approved' : 'rejected', targetSkillId, targetRoleId, actorId, decision.reviewNote ?? null, id]);
+      const [updated] = await tx.execute("UPDATE taxonomy_proposals SET status = ?, target_skill_id = ?, target_role_id = ?, reviewed_by_user_id = ?, review_note = ?, reviewed_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3) WHERE id = ? AND status = 'pending_human_review'", [status, targetSkillId, targetRoleId, reviewerId, reviewNote, id]);
       if (updated?.affectedRows !== 1) throw new AppError({ statusCode: 409, code: 'TAXONOMY_PROPOSAL_ALREADY_REVIEWED', message: 'This taxonomy proposal changed during review' });
-      return { id, proposalKind: proposal.proposal_kind, status: decision.decision === 'approve' ? 'approved' : 'rejected', targetSkillId, targetRoleId };
+    },
+    async platformAdminIds(tx) {
+      requireTx(tx);
+      const [rows] = await tx.execute("SELECT DISTINCT u.id FROM users u JOIN platform_role_grants g ON g.user_id = u.id WHERE u.status = 'active' AND g.role_code = 'platform_admin' AND g.status = 'active'");
+      return rows.map((row) => String(row.id));
+    },
+    async restore(tx, kind, id) {
+      requireTx(tx);
+      const table = kind === 'role' ? 'canonical_roles' : 'canonical_skills';
+      const column = kind === 'role' ? 'replaced_by_role_id' : 'replaced_by_skill_id';
+      const [r] = await tx.execute(`UPDATE ${table} SET status = 'active', ${column} = NULL, updated_at = UTC_TIMESTAMP(3) WHERE id = ? AND status = 'deprecated'`, [id]);
+      if (r?.affectedRows !== 1) throw new AppError({ statusCode: 404, code: 'RESOURCE_NOT_FOUND', message: 'Retired entry was not found' });
     },
     async deprecate(tx, kind, id, replacementId) {
       requireTx(tx);

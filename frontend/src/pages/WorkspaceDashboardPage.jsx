@@ -70,7 +70,7 @@ export default function WorkspaceDashboardPage() {
 
       if (archetype === 'learner') {
         await Promise.all([
-          capture('skillsPage', growthApi.listSkills()),
+          capture('skillsPage', growthApi.listSkills({ params: { archived: 'no' } })),
           capture('goals', growthApi.listGoals()),
           capture('roadmapsPage', growthApi.listRoadmaps()),
           ...(noGapAnalysis ? [] : [capture('gap', growthApi.getGapAnalysis())]),
@@ -87,9 +87,9 @@ export default function WorkspaceDashboardPage() {
           else next[key] = fromList(list.items ?? list);
         };
         const goals = next.goals && { items: next.goals, pagination: next.goals.pagination };
-        count(next.skillsPage, 'skillsTotal', '/growth/skills', { sortBy: 'name' }, (items) => items.length);
-        count(next.skillsPage, 'skillsVerified', '/growth/skills', { verificationStatus: 'verified' }, (items) => items.filter((item) => item.verificationStatus === 'verified').length);
-        count(next.skillsPage, 'skillsAssessed', '/growth/skills', { verificationStatus: 'assessed' }, (items) => items.filter((item) => item.verificationStatus === 'assessed').length);
+        count(next.skillsPage, 'skillsTotal', '/growth/skills', { sortBy: 'name', archived: 'no' }, (items) => items.length);
+        count(next.skillsPage, 'skillsVerified', '/growth/skills', { verificationStatus: 'verified', archived: 'no' }, (items) => items.filter((item) => item.verificationStatus === 'verified').length);
+        count(next.skillsPage, 'skillsAssessed', '/growth/skills', { verificationStatus: 'assessed', archived: 'no' }, (items) => items.filter((item) => item.verificationStatus === 'assessed').length);
         count(goals, 'goalsTotal', '/growth/career-goals', { sortBy: 'updatedAt' }, (items) => items.length);
         count(goals, 'goalsActive', '/growth/career-goals', { status: 'active' }, (items) => items.filter((item) => item.status === 'active').length);
         count(next.roadmapsPage, 'roadmapsTotal', '/growth/roadmaps', { sortBy: 'updatedAt' }, (items) => items.length);

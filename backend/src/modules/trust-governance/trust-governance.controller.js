@@ -1,7 +1,10 @@
 import { sendSuccess } from '../../http/error-handler.js';
 import {
   accountStatusBodySchema,
+  closureDecisionBodySchema,
+  closureRequestBodySchema,
   closureSuccessorQuerySchema,
+  successorQuerySchema,
   createOrgBodySchema,
   incidentReviewBodySchema,
   moderatorBodySchema,
@@ -100,6 +103,24 @@ export function createOrgAssignmentController({ orgAssignmentService, now = () =
       };
     },
 
+    async listMemberGroupSuccessors(req, res) {
+      const { q } = parsePlatformSchema(successorQuerySchema, req.query);
+      const result = await orgAssignmentService.listGroupSuccessors({ authContext: req.auth, organizationPublicId: req.params.orgId, membershipId: req.params.membershipId ?? null, search: q });
+      return sendSuccess(res, { data: result.items, requestId: req.requestId, now });
+    },
+
+    async listOwnerlessGroups(req, res) {
+      const { q } = parsePlatformSchema(successorQuerySchema, req.query);
+      const result = await orgAssignmentService.listOwnerlessGroups({ authContext: req.auth, organizationPublicId: req.params.orgId, search: q });
+      return sendSuccess(res, { data: result.items, requestId: req.requestId, now });
+    },
+
+    async assignGroupOwner(req, res) {
+      const groupPublicId = requireUuidParam(req.params.groupId, 'Study group');
+      const result = await orgAssignmentService.assignGroupOwner({ authContext: req.auth, organizationPublicId: req.params.orgId, groupPublicId, payload: req.body, requestId: req.requestId });
+      return sendSuccess(res, { statusCode: result.statusCode, data: result.data, requestId: req.requestId, now });
+    },
+
     async revokeMember(req, res) {
       const result = await orgAssignmentService.revokeMember({
         authContext: req.auth,
@@ -147,8 +168,8 @@ export function createPlatformAdminController({
 
     async listClosureSuccessors(req, res) {
       const userPublicId = requireUuidParam(req.params.userId, 'User');
-      const { q } = parsePlatformSchema(closureSuccessorQuerySchema, req.query);
-      const result = await platformAdminReadService.listClosureSuccessors({ authContext: req.auth, userPublicId, search: q });
+      const { q, organizationId = null } = parsePlatformSchema(closureSuccessorQuerySchema, req.query);
+      const result = await platformAdminReadService.listClosureSuccessors({ authContext: req.auth, userPublicId, organizationPublicId: organizationId, search: q });
       return sendSuccess(res, { data: result.items, requestId: req.requestId, now });
     },
 
@@ -189,6 +210,7 @@ export function createPlatformAdminController({
         targetUserPublicId: body.userId,
         reason: body.reason,
         stepUpPassword: body.stepUpPassword,
+        communityOwnerSuccessors: body.communityOwnerSuccessors,
         requestId: req.requestId,
       });
       return sendSuccess(res, { statusCode: result.statusCode, data: result.data, requestId: req.requestId, now });
@@ -230,6 +252,25 @@ export function createPlatformAdminController({
         stepUpPassword: body.stepUpPassword,
         requestId: req.requestId,
       });
+      return sendSuccess(res, { statusCode: result.statusCode, data: result.data, requestId: req.requestId, now });
+    },
+
+    async previewAccountClosure(req, res) {
+      const targetUserPublicId = requireUuidParam(req.params.userId, 'User');
+      return sendSuccess(res, { data: await accountLifecycleService.previewClosure({ authContext: req.auth, targetUserPublicId }), requestId: req.requestId, now });
+    },
+
+    async requestAccountClosure(req, res) {
+      const targetUserPublicId = requireUuidParam(req.params.userId, 'User');
+      const body = parsePlatformSchema(closureRequestBodySchema, req.body);
+      const result = await accountLifecycleService.requestClosure({ authContext: req.auth, targetUserPublicId, ...body, requestId: req.requestId });
+      return sendSuccess(res, { statusCode: result.statusCode, data: result.data, requestId: req.requestId, now });
+    },
+
+    async decideAccountClosure(req, res) {
+      const requestPublicId = requireUuidParam(req.params.id, 'Request');
+      const body = parsePlatformSchema(closureDecisionBodySchema, req.body);
+      const result = await accountLifecycleService.decideClosure({ authContext: req.auth, requestPublicId, ...body, requestId: req.requestId });
       return sendSuccess(res, { statusCode: result.statusCode, data: result.data, requestId: req.requestId, now });
     },
 

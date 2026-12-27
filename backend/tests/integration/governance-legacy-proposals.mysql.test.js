@@ -35,7 +35,8 @@ test('[GATED MYSQL INTEGRATION] proposal approval separates author, beneficiary 
   };
   const author = await staff('author');
   const owner = await staff('owner');
-  const [r1, r2, r3] = [await staff('r1'), await staff('r2', 'instructor'), await staff('r3')];
+  const [r1, r2, r3] = [await staff('r1'), await staff('r2'), await staff('r3')];
+  const outsider = await staff('outsider', 'instructor');
   const learner = await staff('learner', 'learner');
 
   const call = (name, who, extra) => service[name]({ authContext: who.auth, organizationId: orgPublicId, ...extra });
@@ -75,6 +76,8 @@ test('[GATED MYSQL INTEGRATION] proposal approval separates author, beneficiary 
       await refuses(review(author, id), 'RECUSAL_REQUIRED');
       await refuses(review(owner, id), 'RECUSAL_REQUIRED');
       await refuses(review(learner, id), 'FORBIDDEN');
+      // An instructor only decides about the cohorts they teach; this proposal is for the whole organization.
+      await refuses(review(outsider, id), 'FORBIDDEN');
       assert.equal((await review(r3, id, 'recuse')).approvingReviews, 0);
       await refuses(review(r3, id), 'ALREADY_DECIDED');
     });
@@ -116,12 +119,14 @@ test('[GATED MYSQL INTEGRATION] proposal approval separates author, beneficiary 
 
     await t.test('an older approved proposal keeps its history', async () => {
       const unknown = await legacy('approved');
-      assert.equal((await move(r1, unknown, 'in_progress')).status, 'in_progress');
+      await refuses(move(r1, unknown, 'in_progress'), 'PROPOSAL_OWNER_ONLY');
+      assert.equal((await move(owner, unknown, 'in_progress')).status, 'in_progress');
       assert.equal((await row(unknown)).created_by_user_id, null);
       const known = await create(author);
       await move(author, known, 'under_review');
       await move(r1, known, 'approved');
-      assert.equal((await move(author, known, 'in_progress')).status, 'in_progress');
+      await refuses(move(author, known, 'in_progress'), 'PROPOSAL_OWNER_ONLY');
+      assert.equal((await move(owner, known, 'in_progress')).status, 'in_progress');
     });
   })();
 });

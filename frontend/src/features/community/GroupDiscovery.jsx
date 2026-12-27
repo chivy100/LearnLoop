@@ -7,24 +7,33 @@ import Button from '../../components/ui/button.jsx';
 import { cleanSyntheticTitle, getInitials } from '../../components/ui/display-hygiene.js';
 import { Link } from 'react-router-dom';
 import { communityApi } from '../../api/community.js';
-import { VISIBILITY_META } from './community-shared.js';
+import { GROUP_ROLE_LABELS, VISIBILITY_META, visibilityLabel } from './community-shared.js';
 
 export default function GroupDiscovery({
   activeTopic,
   busy,
   filteredGroups,
   groups,
+  scope,
   searchQuery,
   setActiveTopic,
   setCreateGroupOpen,
   setNotice,
+  setScope,
   setSearchQuery,
   status,
   submit,
   topics,
 }) {
+  const own = scope !== 'all';
+  const emptyTitle = groups.length > 0 || searchQuery.trim() || activeTopic !== 'all'
+    ? t('Không tìm thấy nhóm phù hợp')
+    : { all: t('Chưa có nhóm học tập công khai'), mine: t('Bạn chưa tham gia nhóm nào'), managed: t('Bạn chưa quản lý nhóm nào') }[scope];
   return (
     <div className="grid gap-5">
+      {status === 'authenticated' && (
+        <Tabs label={t('Chọn danh sách nhóm')} value={scope} onChange={setScope} items={[['all', t('Tất cả')], ['mine', t('Nhóm của tôi')], ['managed', t('Tôi quản lý')]]} />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs
           label={t('Lọc theo chủ đề')}
@@ -50,8 +59,8 @@ export default function GroupDiscovery({
       {filteredGroups.length === 0 ? (
         <EmptyState
           icon={UsersRound}
-          title={groups.length === 0 ? t('Chưa có nhóm học tập công khai') : t('Không tìm thấy nhóm phù hợp')}
-          description={groups.length === 0 ? t('Hãy tạo nhóm đầu tiên để bắt đầu trao đổi cùng cộng đồng IT.') : t('Thử thay đổi từ khóa hoặc chọn lại chủ đề khác.')}
+          title={emptyTitle}
+          description={own ? t('Mở mục "Tất cả" để tìm nhóm, hoặc tạo nhóm của riêng bạn.') : groups.length === 0 ? t('Hãy tạo nhóm đầu tiên để bắt đầu trao đổi cùng cộng đồng IT.') : t('Thử thay đổi từ khóa hoặc chọn lại chủ đề khác.')}
           action={
             status === 'authenticated' && (
               <Button type="button" variant="primary" onClick={() => setCreateGroupOpen(true)}>
@@ -68,7 +77,12 @@ export default function GroupDiscovery({
             const VisIcon = vis.icon;
             const cleanName = cleanSyntheticTitle(item.name);
             const cleanDesc = cleanSyntheticTitle(item.description);
-            const joined = Boolean(item.viewerRoleCode || (item.membershipStatus === 'active' && item.roleCode));
+            const role = item.viewerRoleCode || (item.membershipStatus === 'active' ? item.roleCode : null);
+            const joined = Boolean(role);
+            const waiting = [
+              item.waitingJoinCount > 0 && t('{total} yêu cầu tham gia chờ duyệt', { total: item.waitingJoinCount }),
+              item.waitingReportCount > 0 && t('{total} báo cáo chờ xử lý', { total: item.waitingReportCount }),
+            ].filter(Boolean);
             const pending = item.membershipStatus === 'pending';
             const canOpen = item.visibility === 'public' || joined;
             return (
@@ -81,13 +95,15 @@ export default function GroupDiscovery({
                       <p className="text-xs font-medium text-teal-700 mt-0.5">{item.topic}</p>
                     </div>
                   </div>
-                  <span className="status-pill shrink-0 inline-flex items-center gap-1">
-                    <VisIcon size={11} aria-hidden="true" />
-                    <span>{vis.label}</span>
+                  <span className="status-pill inline-flex min-w-0 items-center gap-1">
+                    <VisIcon size={11} className="shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 break-words">{visibilityLabel(item)}</span>
                   </span>
                 </div>
 
                 {cleanDesc && <p className="text-sm text-text-secondary leading-relaxed line-clamp-2">{cleanDesc}</p>}
+                {item.status === 'archived' && <p className="text-sm text-muted">{t('Đã lưu trữ, chỉ đọc')}</p>}
+                {waiting.length > 0 && <p className="text-sm font-semibold text-ink">{waiting.join(' · ')}</p>}
 
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3">
                   {canOpen ? (
@@ -99,9 +115,11 @@ export default function GroupDiscovery({
                   )}
                   {status === 'authenticated' && (
                     joined ? (
-                      <span className="status-pill status-verified_active">{t('Đã tham gia')}</span>
+                      <span className="status-pill status-verified_active">{GROUP_ROLE_LABELS[role]}</span>
                     ) : pending ? (
                       <span className="status-pill">{t('Đang chờ duyệt')}</span>
+                    ) : item.membershipStatus === 'blocked' ? (
+                      <span className="text-sm text-muted">{t('Bạn không tham gia được nhóm này')}</span>
                     ) : (
                       <Button
                         variant="secondary"

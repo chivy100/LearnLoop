@@ -9,6 +9,7 @@ import { runDemoSeed } from '../../../db/seeds/demo/seed-demo.js';
 import { runShowcaseSeed } from '../../../db/seeds/demo/seed-showcase.js';
 import * as content from '../../../db/seeds/demo/showcase-content.js';
 import { AppError } from '../../src/shared/errors/app-error.js';
+import { createFakeNotifier } from '../helpers/fake-notifier.js';
 
 const ORG_UUID = '11111111-1111-4111-8111-111111111111';
 const GROUP_UUID = '22222222-2222-4222-8222-222222222222';
@@ -170,7 +171,9 @@ test('org_admin reassigns handler with eligibility validation, history preservat
   } = {}) => {
     const writes = [];
     const seenAuthz = [];
+    const notifier = createFakeNotifier();
     const service = createSupportCaseService({
+      notifier,
       senderRef: createSenderRefFactory('k'.repeat(43)),
       repository: {
         async listHandlerCases() { return { rows: [], pagination: null }; },
@@ -206,7 +209,7 @@ test('org_admin reassigns handler with eligibility validation, history preservat
         },
       },
     });
-    return { service, writes, seenAuthz };
+    return { service, writes, seenAuthz, notifier };
   };
 
   // Happy path: assigned -> assigned with new eligible mentor.
@@ -229,7 +232,9 @@ test('org_admin reassigns handler with eligibility validation, history preservat
   assert.equal(ok.writes.length, 2);
   assert.equal(ok.writes[1][1].fromStatus, 'assigned');
   assert.equal(ok.writes[1][1].toStatus, 'assigned');
-  assert.equal(ok.writes[1][1].reasonText, 'Balancing workload');
+  // Why staff moved a case is a note between staff, never part of what the sender reads.
+  assert.equal(ok.writes[1][1].internalNote, 'Balancing workload');
+  assert.equal(ok.writes[1][1].reasonText, undefined);
 
   // Non-org_admin forbidden.
   const instructor = makeHandlerService({ callerRoles: ['instructor'] });

@@ -133,6 +133,17 @@ export function createGrowthRepository() {
       return rows.length > 0;
     },
 
+    async listAssignedReviewerIds(tx, { organizationId, ownerUserId, ownerMembershipId }) {
+      const [rows] = await tx.execute(
+        `SELECT DISTINCT ia.user_id AS userId FROM cohort_memberships cm
+       JOIN cohorts c ON c.id = cm.cohort_id
+       JOIN instructor_assignments ia ON ia.cohort_id = cm.cohort_id AND ia.organization_id = c.organization_id
+       WHERE c.organization_id = ? AND cm.user_id = ? AND cm.org_membership_id = ? AND cm.status = 'active' AND ia.status = 'active'`,
+        [organizationId, ownerUserId, ownerMembershipId],
+      );
+      return rows.map((row) => row.userId);
+    },
+
     // --- Market demand ---
     async countRolePostings(tx, roleId, sourceKind) {
       const [totals] = await tx.execute(`SELECT COUNT(*) AS total ${ROLE_POSTINGS}`, [roleId, sourceKind]);
@@ -154,7 +165,7 @@ export function createGrowthRepository() {
     // --- Evidence submission service ---
     async findOwnedUserSkillId(tx, userSkillId, ownerUserId) {
       const [rows] = await tx.execute(
-        'SELECT id FROM user_skills WHERE id = ? AND owner_user_id = ? LIMIT 1',
+        'SELECT id, archived_at FROM user_skills WHERE id = ? AND owner_user_id = ? LIMIT 1',
         [userSkillId, ownerUserId],
       );
       return rows?.[0] ?? null;
@@ -203,7 +214,7 @@ export function createGrowthRepository() {
     async findSkillCheckUserSkill(tx, userSkillId, ownerUserId) {
       const [rows] = await tx.execute(
         `SELECT us.id, us.canonical_skill_id, cs.code AS skill_code, cs.name AS skill_name,
-                  us.proficiency_level, us.verification_status, us.last_assessed_at
+                  us.proficiency_level, us.verification_status, us.last_assessed_at, us.archived_at
              FROM user_skills us
              JOIN canonical_skills cs ON cs.id = us.canonical_skill_id
             WHERE us.id = ? AND us.owner_user_id = ? LIMIT 1`,
@@ -243,7 +254,7 @@ export function createGrowthRepository() {
 
     async lockUserSkillWithCode(tx, userSkillId, ownerUserId) {
       const [rows] = await tx.execute(
-        `SELECT us.id, us.verification_status, cs.code AS skill_code
+        `SELECT us.id, us.verification_status, us.archived_at, cs.code AS skill_code
              FROM user_skills us
              JOIN canonical_skills cs ON cs.id = us.canonical_skill_id
             WHERE us.id = ? AND us.owner_user_id = ? LIMIT 1 FOR UPDATE`,
@@ -379,8 +390,11 @@ export function createGrowthRepository() {
       params.push(limit + 1);
       const select = `SELECT us.id, us.canonical_skill_id, cs.code AS skill_code, cs.name AS skill_name, cs.status AS skill_status,
                   us.proficiency_level, us.verification_status, us.last_assessed_at, us.last_verified_at,
+                  us.verified_level, org.name AS verified_organization_name, us.archived_at,
+                  IF(us.archived_at IS NULL, 'no', 'yes') AS archive_state,
                   us.created_at, us.updated_at
              FROM user_skills us JOIN canonical_skills cs ON cs.id = us.canonical_skill_id
+             LEFT JOIN organizations org ON org.id = us.verified_organization_id
             WHERE us.owner_user_id = ?${cursorClause}`;
       if (list) return runListQuery(tx, select, params.slice(0, -1), list);
       const [rows] = await tx.execute(`${select}\n            ORDER BY cs.name ASC, us.id ASC LIMIT ?`, params);
@@ -393,9 +407,9 @@ export function createGrowthRepository() {
       if (decoded) params.push(decoded[0], decoded[0], decoded[1]);
       params.push(limit + 1);
       const [rows] = await tx.execute(
-        `SELECT id, title, evidence_type, description, evidence_url, completed_on, visibility, review_status, created_at, updated_at
+        `SELECT id, title, evidence_type, description, evidence_url, completed_on, visibility, review_status, withdrawn_at, created_at, updated_at
              FROM skill_evidence
-            WHERE user_skill_id = ? AND owner_user_id = ? AND status = 'active' AND redaction_state = 'active'${cursorClause}
+            WHERE user_skill_id = ? AND owner_user_id = ? AND redaction_state = 'active'${cursorClause}
             ORDER BY updated_at DESC, id DESC LIMIT ?`,
         params,
       );
@@ -437,7 +451,7 @@ export function createGrowthRepository() {
 
     async lockExistingUserSkill(tx, ownerUserId, canonicalSkillId) {
       const [rows] = await tx.execute(
-        'SELECT id, proficiency_level, verification_status FROM user_skills WHERE owner_user_id = ? AND canonical_skill_id = ? FOR UPDATE',
+        'SELECT id, proficiency_level, verification_status, archived_at FROM user_skills WHERE owner_user_id = ? AND canonical_skill_id = ? FOR UPDATE',
         [ownerUserId, canonicalSkillId],
       );
       return rows[0] ?? null;
@@ -451,12 +465,80 @@ export function createGrowthRepository() {
       return result.insertId;
     },
 
+    async lockUserSkill(tx, skillId, ownerUserId) {
+      const [rows] = await tx.execute(
+        'SELECT id, archived_at FROM user_skills WHERE id = ? AND owner_user_id = ? FOR UPDATE',
+        [skillId, ownerUserId],
+      );
+      return rows[0] ?? null;
+    },
+
+    // A verification covers the level that was reviewed; any other level is the learner's own claim.
     async updateUserSkillProficiency(tx, { skillId, ownerUserId, proficiencyLevel }) {
       const [result] = await tx.execute(
-        'UPDATE user_skills SET proficiency_level = ?, updated_at = UTC_TIMESTAMP(3) WHERE id = ? AND owner_user_id = ?',
-        [proficiencyLevel, skillId, ownerUserId],
+        `UPDATE user_skills us
+            SET us.verification_status = CASE
+                  WHEN us.verified_level = ? THEN 'verified'
+                  WHEN EXISTS (SELECT 1 FROM skill_check_attempts a WHERE a.user_skill_id = us.id AND a.passed = 1) THEN 'assessed'
+                  ELSE 'self_reported' END,
+                us.proficiency_level = ?, us.updated_at = UTC_TIMESTAMP(3)
+          WHERE us.id = ? AND us.owner_user_id = ?`,
+        [proficiencyLevel, proficiencyLevel, skillId, ownerUserId],
       );
       return result.affectedRows;
+    },
+
+    async setUserSkillArchived(tx, { skillId, ownerUserId, archived }) {
+      await tx.execute(
+        `UPDATE user_skills SET archived_at = ${archived ? 'UTC_TIMESTAMP(3)' : 'NULL'}, updated_at = UTC_TIMESTAMP(3) WHERE id = ? AND owner_user_id = ?`,
+        [skillId, ownerUserId],
+      );
+    },
+
+    async listActiveSharesForOwnerScope(tx, { ownerUserId, userSkillId, evidenceId = null }) {
+      const [rows] = await tx.execute(
+        `SELECT share.id, share.organization_id, share.skill_evidence_id FROM membership_scoped_shares share
+           JOIN skill_evidence se ON se.id = share.skill_evidence_id AND se.owner_user_id = share.owner_user_id
+          WHERE share.owner_user_id = ? AND se.user_skill_id = ?${evidenceId ? ' AND se.id = ?' : ''} AND share.share_status = 'active' FOR UPDATE`,
+        evidenceId ? [ownerUserId, userSkillId, evidenceId] : [ownerUserId, userSkillId],
+      );
+      return rows;
+    },
+
+    // Nothing that is put away stays in anyone's review queue; a waiting one goes back to its last outcome.
+    async settleUnsharedEvidence(tx, { evidenceId, ownerUserId }) {
+      await tx.execute(
+        `UPDATE skill_evidence se
+            SET se.visibility = 'private',
+                se.review_status = IF(se.review_status = 'pending_review', COALESCE((SELECT r.assessment_outcome FROM skill_evidence_reviews r
+                  WHERE r.skill_evidence_id = se.id ORDER BY r.reviewed_at DESC, r.id DESC LIMIT 1), 'unreviewed'), se.review_status),
+                se.updated_at = UTC_TIMESTAMP(3)
+          WHERE se.id = ? AND se.owner_user_id = ?`,
+        [evidenceId, ownerUserId],
+      );
+    },
+
+    async setEvidenceArchived(tx, { evidenceId, ownerUserId, archived }) {
+      await tx.execute(
+        `UPDATE skill_evidence SET status = ?, withdrawn_at = ${archived ? 'UTC_TIMESTAMP(3)' : 'NULL'}, updated_at = UTC_TIMESTAMP(3) WHERE id = ? AND owner_user_id = ?`,
+        [archived ? 'withdrawn' : 'active', evidenceId, ownerUserId],
+      );
+    },
+
+    async hasOtherEvidenceWithUrl(tx, { ownerUserId, evidenceUrl, evidenceId }) {
+      const [rows] = await tx.execute(
+        "SELECT id FROM skill_evidence WHERE owner_user_id = ? AND evidence_url = ? AND status = 'active' AND id <> ? LIMIT 1",
+        [ownerUserId, evidenceUrl, evidenceId],
+      );
+      return Boolean(rows[0]);
+    },
+
+    async hasOtherActiveGoalForRole(tx, { ownerUserId, canonicalRoleId, goalId }) {
+      const [rows] = await tx.execute(
+        "SELECT id FROM career_goals WHERE owner_user_id = ? AND canonical_role_id = ? AND status = 'active' AND id <> ? LIMIT 1",
+        [ownerUserId, canonicalRoleId, goalId],
+      );
+      return Boolean(rows[0]);
     },
 
     async findUserSkillWithCanonical(tx, skillId, ownerUserId) {
@@ -519,7 +601,7 @@ export function createGrowthRepository() {
                   EXISTS(SELECT 1 FROM skill_check_attempts sca WHERE sca.user_skill_id = us.id AND sca.owner_user_id = us.owner_user_id AND sca.passed = 1) AS has_assessment,
                   EXISTS(SELECT 1 FROM skill_evidence se WHERE se.user_skill_id = us.id AND se.owner_user_id = us.owner_user_id AND se.status = 'active' AND se.redaction_state = 'active') AS has_evidence,
                   EXISTS(SELECT 1 FROM skill_evidence se JOIN skill_evidence_reviews ser ON ser.skill_evidence_id = se.id AND ser.owner_user_id = se.owner_user_id WHERE se.user_skill_id = us.id AND us.owner_user_id = ? AND se.status = 'active' AND se.redaction_state = 'active' AND ser.assessment_outcome = 'approved') AS has_approved_evidence
-             FROM user_skills us WHERE us.owner_user_id = ?`,
+             FROM user_skills us WHERE us.owner_user_id = ? AND us.archived_at IS NULL`,
         [ownerUserId, ownerUserId],
       );
       return rows;
@@ -704,7 +786,7 @@ export function createGrowthRepository() {
     async lockEvidenceForReviewDecision(tx, { evidenceId, organizationId }) {
       const [rows] = await tx.execute(
         `SELECT se.id, se.user_skill_id, se.owner_user_id, se.review_status, se.status, se.redaction_state, se.evidence_url,
-                    share.org_membership_id, us.verification_status
+                    share.org_membership_id, us.verification_status, us.proficiency_level
                FROM skill_evidence se
                JOIN membership_scoped_shares share ON share.skill_evidence_id = se.id AND share.owner_user_id = se.owner_user_id
                JOIN user_skills us ON us.id = se.user_skill_id AND us.owner_user_id = se.owner_user_id
@@ -740,10 +822,10 @@ export function createGrowthRepository() {
       );
     },
 
-    async markUserSkillVerified(tx, { userSkillId, ownerUserId }) {
+    async markUserSkillVerified(tx, { userSkillId, ownerUserId, organizationId, reviewerUserId }) {
       await tx.execute(
-        "UPDATE user_skills SET verification_status = 'verified', last_verified_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3) WHERE id = ? AND owner_user_id = ?",
-        [userSkillId, ownerUserId],
+        "UPDATE user_skills SET verification_status = 'verified', verified_level = proficiency_level, verified_organization_id = ?, verified_by_user_id = ?, last_verified_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3) WHERE id = ? AND owner_user_id = ?",
+        [organizationId, reviewerUserId, userSkillId, ownerUserId],
       );
     },
 
@@ -1031,6 +1113,14 @@ export function createGrowthRepository() {
       return result.affectedRows;
     },
 
+    async listActiveJournalConsents(tx, journalId, ownerUserId) {
+      const [rows] = await tx.execute(
+        "SELECT org_scope_id, grantee_user_id FROM consent_records WHERE learning_journal_id = ? AND owner_user_id = ? AND status = 'active'",
+        [journalId, ownerUserId],
+      );
+      return rows;
+    },
+
     async deleteJournal(tx, journalId, ownerUserId) {
       const [result] = await tx.execute(
         'DELETE FROM learning_journals WHERE id = ? AND owner_user_id = ?',
@@ -1097,7 +1187,7 @@ export function createGrowthRepository() {
 
     async lockConsentForRevoke(tx, consentId, ownerUserId) {
       const [rows] = await tx.execute(
-        'SELECT id, status, org_scope_id FROM consent_records WHERE id = ? AND owner_user_id = ? LIMIT 1 FOR UPDATE',
+        'SELECT id, status, org_scope_id, grantee_user_id, learning_journal_id FROM consent_records WHERE id = ? AND owner_user_id = ? LIMIT 1 FOR UPDATE',
         [consentId, ownerUserId],
       );
       return rows[0] ?? null;

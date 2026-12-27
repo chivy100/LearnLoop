@@ -39,3 +39,12 @@ test('every action the audit API can return has a Vietnamese label and exact sco
     assert.match(page, new RegExp(`\\b${code}: t\\(`), code);
   }
 });
+
+test('every kind of subject an organization or platform event has is labelled', () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const page = read('../src/pages/AuditLogViewerPage.jsx');
+  const repository = read('../../backend/src/modules/trust-governance/trust-governance.repository.js');
+  const named = [...repository.matchAll(/^ {2}WHEN '([a-z_]+)' THEN \(SELECT/gmu)].map((match) => match[1]);
+  assert.ok(named.length > 15);
+  for (const type of [...named, 'support_case', 'skill_evidence', 'consent_record', 'aggregate_snapshot', 'auth_session']) assert.match(page, new RegExp(`\\b${type}: `, 'u'), type);
+});

@@ -200,7 +200,7 @@ export async function runShowcaseSeed({
     }
 
     // ---- Feedback and support cases in every state.
-    const HISTORY = ['received', 'classified', 'assigned', 'in_progress', 'responded', 'closed'];
+    const HISTORY = ['received', 'assigned', 'in_progress', 'responded', 'closed'];
     const addFeedback = async ({ suffix, sender, topic, body, audience, status, handler, at, response }) => {
       let feedbackId = await find('feedback_submissions', { public_id: uuid(suffix) });
       if (feedbackId) return;
@@ -254,6 +254,16 @@ export async function runShowcaseSeed({
       });
     }
 
+    /** The same notice the app writes for this event, so the demo opens with something to read. */
+    const notify = (userIdOrName, event, subject, params, organizationId = null) => ensure(
+      'user_notifications',
+      { user_id: users[userIdOrName] ?? userIdOrName, event_code: event, subject_ref: subject },
+      { organization_id: organizationId, params_json: JSON.stringify(params) },
+    );
+    for (const [name, role] of [['org-admin', 'org_admin'], ['instructor', 'instructor'], ['mentor', 'mentor'], ['employer', 'employer'], ['learner-a01', 'learner']]) {
+      await notify(name, 'ORG_MEMBER_ADDED', null, { roles: [role] }, orgId);
+    }
+
     // ---- Community: three kinds of group, posts, comments, reactions, a join request and reports.
     for (const group of content.GROUPS) {
       const groupId = await ensure('study_groups', { public_id: uuid(group.suffix) }, {
@@ -265,18 +275,34 @@ export async function runShowcaseSeed({
       if (group.moderator) await join(group.moderator, 'group_moderator', 'active');
       for (const name of group.members) await join(name, 'member', 'active');
       for (const name of group.pending ?? []) await join(name, 'member', 'pending');
+      const about = { groupId: uuid(group.suffix), groupName: group.name };
+      if (group.blocked) {
+        await ensure('group_memberships', { study_group_id: groupId, user_id: users[group.blocked[0]] }, {
+          role_code: 'member', status: 'blocked', status_reason: group.blocked[1], status_changed_by_user_id: users[group.owner],
+        });
+      }
+      if (group.offerTo) {
+        await ensure('group_owner_offers', { study_group_id: groupId, offered_to_user_id: users[group.offerTo] }, { offered_by_user_id: users[group.owner], status: 'pending' });
+        await notify(group.offerTo, 'GROUP_OWNER_OFFERED', uuid(group.suffix), about);
+      }
+      if (group.pending?.length) await notify(group.owner, 'GROUP_JOIN_REQUESTED', uuid(group.suffix), about);
       for (const post of group.posts) {
         const postId = await ensure('community_posts', { study_group_id: groupId, title: post.title }, {
-          author_user_id: users[post.author], post_type: post.type, body: post.body, visibility_status: 'visible',
+          author_user_id: users[post.author], post_type: post.type, body: post.body, visibility_status: 'visible', edited_at: post.edited ? daysAgo(0) : null,
         });
         for (const [author, body] of post.comments) {
           await ensure('post_comments', { community_post_id: postId, author_user_id: users[author] }, { parent_comment_id: null, depth: 1, body, visibility_status: 'visible' });
+        }
+        if (post.comments.some(([author]) => author !== post.author)) {
+          await notify(post.author, 'GROUP_COMMENT_RECEIVED', `post:${postId}`, { ...about, target: 'post', postId: String(postId) });
         }
         for (const [name, reaction] of post.reactions) await ensure('content_reactions', { user_id: users[name], post_id: postId }, { reaction_type: reaction });
         if (post.reportedBy) {
           await ensure('content_reports', { reporter_user_id: users[post.reportedBy], study_group_id: groupId, post_id: postId }, {
             reason_code: 'spam', reason_detail: 'DEMO: Bài có vẻ là quảng cáo.', status: post.escalated ? 'escalated' : 'open',
           });
+          if (post.escalated) await notify('platform-mod', 'PLATFORM_REPORT_WAITING', null, {});
+          else if (group.owner !== post.reportedBy) await notify(group.owner, 'GROUP_REPORT_WAITING', uuid(group.suffix), about);
         }
       }
     }

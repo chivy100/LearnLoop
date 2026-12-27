@@ -71,6 +71,15 @@ export function validatePasswordResetForm({ newPassword = '', confirmPassword = 
   return errors;
 }
 
+/** Changing a password while signed in: the current one, and a different new one typed twice. */
+export function validatePasswordChangeForm({ currentPassword = '', newPassword = '', confirmPassword = '' } = {}) {
+  const errors = {};
+  if (!currentPassword) errors.currentPassword = 'Enter your current password.';
+  Object.assign(errors, validatePasswordResetForm({ newPassword, confirmPassword }));
+  if (currentPassword && !errors.newPassword && newPassword.normalize('NFC') === currentPassword.normalize('NFC')) errors.newPassword = 'The new password must be different from the current one.';
+  return errors;
+}
+
 export function getValidationSummary(errors, { allRequiredEmpty = false } = {}) {
   if (Object.keys(errors).length === 0) return '';
   if (allRequiredEmpty) return 'Please complete all required fields.';

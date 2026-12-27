@@ -32,6 +32,16 @@ export function createMailDispatcher({ outbox, authRepository, mailer, logger = 
 
   async function deliver(message) {
     try {
+      if (message.kind === 'password_changed') {
+        // Nothing to confirm, so no token. A closed account no longer has a real address.
+        if (!message.emailNormalized || message.userStatus === 'disabled_pseudonymized') {
+          await outbox.finish({ id: message.id, status: 'cancelled', now: now() });
+          return;
+        }
+        await mailer.sendPasswordChangedEmail({ toEmail: message.emailNormalized, publicActionRef: message.userPublicId });
+        await outbox.finish({ id: message.id, status: 'sent', now: now() });
+        return;
+      }
       const token = generateOpaqueRefreshToken();
       const expiresAt = new Date(now().getTime() + TTL_MS[message.kind]);
       // The account may have been verified, suspended or closed since the message was queued.

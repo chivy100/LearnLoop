@@ -1,10 +1,36 @@
-import { runListQuery } from '../../shared/list-query.js';
+import { eligibleOwnerSql } from '../community/group-owner-rule.js';
+import { asText, runListQuery } from '../../shared/list-query.js';
 
 /**
  * Persistence layer for the trust-governance module.
  * All queries are parameterized and execute inside the caller's transaction/connection (`tx`)
  * so InnoDB lock ordering (FOR SHARE / FOR UPDATE) and transaction boundaries stay identical.
  */
+// The readable name of what an audit entry is about. Feedback cases, evidence, journals and sign-in
+// sessions have no branch on purpose: the viewer shows the kind of thing only.
+const AUDIT_TARGET_NAME = `CASE a.target_type
+  WHEN 'user' THEN (SELECT u.display_name FROM users u WHERE u.public_id = a.target_ref)
+  WHEN 'organization' THEN (SELECT x.name FROM organizations x WHERE x.public_id = a.target_ref)
+  WHEN 'org_membership' THEN (SELECT u.display_name FROM org_memberships m JOIN users u ON u.id = m.user_id WHERE m.id = CAST(a.target_ref AS UNSIGNED))
+  WHEN 'platform_role_request' THEN (SELECT u.display_name FROM platform_role_requests r JOIN users u ON u.id = r.target_user_id WHERE r.public_id = a.target_ref)
+  WHEN 'account_security_incident' THEN (SELECT u.display_name FROM account_security_incidents i JOIN users u ON u.id = i.user_id WHERE i.public_id = a.target_ref)
+  WHEN 'education_unit' THEN (SELECT x.name FROM education_units x WHERE x.id = CAST(a.target_ref AS UNSIGNED))
+  WHEN 'study_group' THEN (SELECT x.name FROM study_groups x WHERE x.public_id = a.target_ref)
+  WHEN 'program' THEN (SELECT x.name FROM programs x WHERE x.id = CAST(a.target_ref AS UNSIGNED))
+  WHEN 'cohort' THEN (SELECT x.name FROM cohorts x WHERE x.id = CAST(a.target_ref AS UNSIGNED))
+  WHEN 'cohort_membership' THEN (SELECT CONCAT(u.display_name, ' · ', x.name) FROM cohort_memberships m JOIN users u ON u.id = m.user_id JOIN cohorts x ON x.id = m.cohort_id WHERE m.id = CAST(a.target_ref AS UNSIGNED))
+  WHEN 'instructor_assignment' THEN (SELECT CONCAT(u.display_name, ' · ', x.name) FROM instructor_assignments m JOIN users u ON u.id = m.user_id JOIN cohorts x ON x.id = m.cohort_id WHERE m.id = CAST(a.target_ref AS UNSIGNED))
+  WHEN 'improvement_proposal' THEN (SELECT x.title FROM improvement_proposals x WHERE x.id = CAST(a.target_ref AS UNSIGNED))
+  WHEN 'you_said_we_did_item' THEN (SELECT x.summary_headline FROM you_said_we_did_items x WHERE x.id = CAST(a.target_ref AS UNSIGNED))
+  WHEN 'data_source' THEN (SELECT x.name FROM data_sources x WHERE x.source_key = a.target_ref OR (a.target_ref REGEXP '^[0-9]+$' AND x.id = CAST(a.target_ref AS UNSIGNED)) LIMIT 1)
+  WHEN 'market_import_batch' THEN (SELECT x.original_filename FROM import_batches x WHERE x.id = CAST(a.target_ref AS UNSIGNED))
+  WHEN 'canonical_role' THEN (SELECT x.name FROM canonical_roles x WHERE x.id = CAST(a.target_ref AS UNSIGNED))
+  WHEN 'canonical_skill' THEN (SELECT x.name FROM canonical_skills x WHERE x.id = CAST(a.target_ref AS UNSIGNED))
+  WHEN 'skill_alias' THEN (SELECT x.alias_display FROM skill_aliases x WHERE x.id = CAST(a.target_ref AS UNSIGNED))
+  WHEN 'role_skill_requirement' THEN (SELECT CONCAT(r.name, ' · ', s.name) FROM canonical_roles r JOIN canonical_skills s ON s.id = CAST(SUBSTRING_INDEX(a.target_ref, ':', -1) AS UNSIGNED) WHERE r.id = CAST(SUBSTRING_INDEX(a.target_ref, ':', 1) AS UNSIGNED))
+  WHEN 'taxonomy_proposal' THEN (SELECT x.proposed_term FROM taxonomy_proposals x WHERE x.id = CAST(a.target_ref AS UNSIGNED))
+END`;
+
 export function createTrustGovernanceRepository() {
   return Object.freeze({
     // --- Audit writer (append-only persistence) ---
@@ -281,7 +307,7 @@ export function createTrustGovernanceRepository() {
 
     async lockOrganizationByPublicIdForUpdate(tx, organizationPublicId) {
       const [rows] = await tx.execute(
-        'SELECT id, public_id, status FROM organizations WHERE public_id = ? FOR UPDATE',
+        'SELECT id, public_id, status, name FROM organizations WHERE public_id = ? FOR UPDATE',
         [organizationPublicId],
       );
       return rows[0] ?? null;
@@ -439,6 +465,12 @@ export function createTrustGovernanceRepository() {
       return rows;
     },
 
+    /** Every membership an account ever had, ended ones included: used to release what hung on them. */
+    async listMembershipsOfUser(tx, userId) {
+      const [rows] = await tx.execute('SELECT id, organization_id FROM org_memberships WHERE user_id = ? ORDER BY organization_id ASC, id ASC', [userId]);
+      return rows;
+    },
+
     async lockActiveOrgMembershipsForUpdate(tx, organizationId) {
       const [rows] = await tx.execute(
         "SELECT id, user_id, status FROM org_memberships WHERE organization_id = ? AND status = 'active' ORDER BY id ASC FOR UPDATE",
@@ -475,39 +507,39 @@ export function createTrustGovernanceRepository() {
     },
 
     /** Active groups that would be left without an owner if this account closed. */
-    async listSoleOwnedGroups(tx, userPublicId) {
+    async listSoleOwnedGroups(tx, { userPublicId, organizationId = null }) {
       const [rows] = await tx.execute(
-        `SELECT sg.id, sg.public_id AS groupPublicId, sg.name AS groupName, sg.visibility
+        `SELECT sg.id, sg.public_id AS groupPublicId, sg.name AS groupName
          FROM users u
          JOIN group_memberships gm ON gm.user_id = u.id AND gm.status = 'active' AND gm.role_code = 'group_owner'
          JOIN study_groups sg ON sg.id = gm.study_group_id AND sg.status = 'active'
-         WHERE u.public_id = ?
+         WHERE u.public_id = ? ${organizationId === null ? '' : 'AND sg.organization_id = ?'}
          ORDER BY sg.name ASC, sg.id ASC`,
-        [userPublicId],
+        organizationId === null ? [userPublicId] : [userPublicId, organizationId],
       );
       return rows;
     },
 
-    /** Members the closure would accept as owner; the closure itself checks them again under lock. */
-    async listGroupSuccessorCandidates(tx, { groupId, excludedUserPublicId, orgRestricted, term, limit }) {
-      const conditions = ["gm.study_group_id = ?", "gm.status = 'active'", "u.public_id <> ?", "u.status = 'active'", 'u.email_verified_at IS NOT NULL'];
-      const params = [groupId, excludedUserPublicId];
-      if (orgRestricted) {
-        conditions.push(`EXISTS (SELECT 1 FROM org_memberships om
-           JOIN organizations o ON o.id = om.organization_id AND o.status = 'approved'
-           JOIN membership_roles mr ON mr.org_membership_id = om.id AND mr.status = 'active' AND mr.role_code IN ('learner', 'instructor', 'mentor', 'org_admin')
-           WHERE om.organization_id = sg.organization_id AND om.user_id = u.id AND om.status = 'active')`);
-      }
-      if (term) {
-        conditions.push('LOCATE(?, LOWER(u.display_name)) > 0');
-        params.push(term);
-      }
+    async keepsInternalRoleWithoutOrgAdmin(tx, { organizationId, userPublicId }) {
+      const [rows] = await tx.execute(
+        `SELECT mr.id FROM users u JOIN org_memberships om ON om.user_id = u.id AND om.organization_id = ? AND om.status = 'active'
+           JOIN membership_roles mr ON mr.org_membership_id = om.id AND mr.status = 'active' AND mr.role_code IN ('learner', 'instructor', 'mentor')
+          WHERE u.public_id = ? LIMIT 1`,
+        [organizationId, userPublicId],
+      );
+      return rows.length > 0;
+    },
+
+    /** Members who may own the group; the change itself checks them again under lock. */
+    async listGroupSuccessorCandidates(tx, { groupId, excludedUserPublicId, term, limit }) {
+      const params = [groupId, excludedUserPublicId, ...(term ? [term] : [])];
       const [rows] = await tx.execute(
         `SELECT u.public_id AS userPublicId, u.display_name AS displayName, gm.role_code AS roleCode
          FROM group_memberships gm
          JOIN study_groups sg ON sg.id = gm.study_group_id
          JOIN users u ON u.id = gm.user_id
-         WHERE ${conditions.join(' AND ')}
+         WHERE gm.study_group_id = ? AND gm.status = 'active' AND u.public_id <> ? AND ${eligibleOwnerSql({ user: 'u', group: 'sg' })}
+           ${term ? 'AND LOCATE(?, LOWER(u.display_name)) > 0' : ''}
          ORDER BY FIELD(gm.role_code, 'group_owner', 'group_moderator', 'member'), u.display_name ASC, u.id ASC
          LIMIT ${Number(limit)}`,
         params,
@@ -868,25 +900,6 @@ export function createTrustGovernanceRepository() {
       );
     },
 
-    async lockOrgRestrictedGroupMemberships(tx, { organizationId, userId }) {
-      return tx.execute(
-        `SELECT gm.id FROM group_memberships gm
-     INNER JOIN study_groups sg ON sg.id = gm.study_group_id
-     WHERE gm.user_id = ? AND sg.organization_id = ? AND sg.visibility = 'org_restricted'
-     ORDER BY gm.id FOR UPDATE`,
-        [userId, organizationId],
-      );
-    },
-
-    async removeOrgRestrictedGroupMemberships(tx, { organizationId, userId }) {
-      return tx.execute(
-        `UPDATE group_memberships gm INNER JOIN study_groups sg ON sg.id = gm.study_group_id
-     SET gm.status = 'removed', gm.updated_at = UTC_TIMESTAMP(3)
-     WHERE gm.user_id = ? AND sg.organization_id = ? AND sg.visibility = 'org_restricted' AND gm.status IN ('pending', 'active')`,
-        [userId, organizationId],
-      );
-    },
-
     // --- Platform governance requests & security incidents ---
     async lockPlatformRoleRequestByPublicId(tx, publicId) {
       const [rows] = await tx.execute(
@@ -1003,9 +1016,31 @@ export function createTrustGovernanceRepository() {
       return rows;
     },
 
+    async listActivePlatformAdminIds(tx) {
+      const [rows] = await tx.execute(
+        `SELECT DISTINCT u.id FROM platform_role_grants g JOIN users u ON u.id = g.user_id
+          WHERE g.role_code = 'platform_admin' AND g.status = 'active' AND u.status = 'active' AND u.email_verified_at IS NOT NULL`,
+      );
+      return rows.map((row) => String(row.id));
+    },
+
+    async listPendingClosureRequests(tx) {
+      const [rows] = await tx.execute(
+        `SELECT r.public_id AS requestId, r.reason, r.requested_at AS requestedAt, r.expires_at AS expiresAt,
+                  r.target_user_id, r.requested_by_user_id, target.public_id AS targetUserId,
+                  target.display_name AS targetName, target.email_display AS targetEmail, asker.display_name AS requesterName
+             FROM account_closure_requests r
+             JOIN users target ON target.id = r.target_user_id
+             JOIN users asker ON asker.id = r.requested_by_user_id
+            WHERE r.status = 'pending' AND r.expires_at > UTC_TIMESTAMP(3)
+            ORDER BY r.requested_at ASC`,
+      );
+      return rows;
+    },
+
     async listUnreviewedSecurityIncidents(tx) {
       const [rows] = await tx.execute(
-        `SELECT i.public_id AS incidentId, i.incident_ref AS incidentRef, i.reason, i.opened_at AS openedAt,
+        `SELECT i.public_id AS incidentId, i.incident_ref AS incidentRef, i.external_ref AS externalRef, i.reason, i.opened_at AS openedAt,
                   i.user_id, i.opened_by_user_id, u.display_name AS accountName, o.display_name AS openedByName
              FROM account_security_incidents i
              JOIN users u ON u.id = i.user_id JOIN users o ON o.id = i.opened_by_user_id
@@ -1019,7 +1054,7 @@ export function createTrustGovernanceRepository() {
       const where = [];
       const params = [];
       if (term) {
-        where.push('(LOCATE(?, LOWER(o.name)) > 0 OR o.public_id = ?)');
+        where.push(`(LOCATE(?, LOWER(o.name)) > 0 OR ${asText('o.public_id')} = ?)`);
         params.push(term, rawSearch);
       }
       if (status) {
@@ -1047,7 +1082,7 @@ export function createTrustGovernanceRepository() {
       const where = [];
       const params = [];
       if (term) {
-        where.push('(u.public_id = ? OR LOCATE(?, LOWER(u.email_normalized)) > 0 OR LOCATE(?, LOWER(u.display_name)) > 0)');
+        where.push(`(${asText('u.public_id')} = ? OR LOCATE(?, LOWER(u.email_normalized)) > 0 OR LOCATE(?, LOWER(u.display_name)) > 0)`);
         params.push(rawTerm, term, term);
       }
       if (status) {
@@ -1084,6 +1119,9 @@ export function createTrustGovernanceRepository() {
       actionType,
       outcome,
       q,
+      matchingActions = [],
+      matchingTargetTypes = [],
+      withheldActorCodes = [],
       sortColumn,
       sortDirection,
       limit,
@@ -1111,16 +1149,31 @@ export function createTrustGovernanceRepository() {
         clauses.push('a.outcome = ?');
         params.push(outcome);
       }
+      // A name nobody may see is not searchable either, or the search itself would give it away.
+      const actorName = `CASE WHEN a.action_code IN (${withheldActorCodes.map((code) => `'${code}'`).join(', ')})${platformScope ? '' : " OR LEFT(a.action_code, 9) = 'PLATFORM_'"}
+        THEN NULL ELSE au.display_name END`;
       if (q) {
         const pattern = `%${q.replace(/[\\%_]/gu, '\\$&')}%`;
-        clauses.push('(a.action_code LIKE ? OR a.target_type LIKE ?)');
-        params.push(pattern, pattern);
+        const matches = [asText('a.action_code'), asText('a.target_type'), actorName, asText(AUDIT_TARGET_NAME)].map((text) => `${text} LIKE ?`);
+        params.push(pattern, pattern, pattern, pattern);
+        if (platformScope) {
+          matches.push('o.name LIKE ?');
+          params.push(pattern);
+        }
+        for (const [column, values] of [['a.action_code', matchingActions], ['a.target_type', matchingTargetTypes]]) {
+          if (values.length === 0) continue;
+          matches.push(`${column} IN (${values.map(() => '?').join(', ')})`);
+          params.push(...values);
+        }
+        clauses.push(`(${matches.join(' OR ')})`);
       }
       const clause = clauses.length ? ` AND ${clauses.join(' AND ')}` : '';
-      const [counts] = await tx.execute(`SELECT COUNT(*) AS total FROM audit_logs a ${where}${clause}`, params);
+      const joins = 'LEFT JOIN users au ON au.id = a.actor_user_id LEFT JOIN organizations o ON o.id = a.organization_id';
+      const [counts] = await tx.execute(`SELECT COUNT(*) AS total FROM audit_logs a ${q ? joins : ''} ${where}${clause}`, params);
       const [rows] = await tx.execute(
-        `SELECT a.id AS auditId, a.action_code AS actionCode, a.target_type AS targetType, a.outcome, a.created_at AS createdAt
-           FROM audit_logs a ${where}${clause}
+        `SELECT a.id AS auditId, a.action_code AS actionCode, a.target_type AS targetType, a.outcome, a.created_at AS createdAt,
+                ${actorName} AS actorName, ${AUDIT_TARGET_NAME} AS targetName${platformScope ? ', o.name AS organizationName' : ''}
+           FROM audit_logs a ${joins} ${where}${clause}
            ORDER BY ${sortColumn} ${sortDirection}, a.id ${sortDirection} LIMIT ? OFFSET ?`,
         [...params, limit, offset],
       );

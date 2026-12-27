@@ -6,8 +6,10 @@ import { verifyTransactionalPasswordStepUp } from '../identity/transactional-pas
 import { rejectAfterAuthorizedAudit } from './authz-tx.js';
 import { activePlatformAdminIds, assertEligibleForPlatformRole, recusalRequired } from './role-policy.js';
 import { createTrustGovernanceRepository } from './trust-governance.repository.js';
+import { createNotificationWriter } from '../notifications/notification.writer.js';
 
 const defaultRepository = createTrustGovernanceRepository();
+const defaultNotifier = createNotificationWriter();
 
 /**
  * Who holds platform power changes only through a request.
@@ -16,14 +18,14 @@ const defaultRepository = createTrustGovernanceRepository();
  * neither the one who asked nor the one who receives it. When the application does not have that
  * many such Platform Admins, the request is refused: nothing else stands in for an approval.
  *
- * Taking power away (revoke, suspend, resign) takes one independent approval, and never removes the
+ * Taking power away (revoke, resign) takes one independent approval, and never removes the
  * last active Platform Admin. While there are only one or two Platform Admins, a further Platform
  * Admin cannot be appointed inside the application: the server operator approves that one request
  * from a terminal. An admin cannot
  * approve it, and the other of two can still reject it. From three admins on, two of them approve.
  */
 export const REQUEST_TTL_DAYS = 7;
-export const APPROVALS_REQUIRED = Object.freeze({ grant: 2, revoke: 1, suspend: 1, resign: 1 });
+export const APPROVALS_REQUIRED = Object.freeze({ grant: 2, revoke: 1, resign: 1 });
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ROLES = new Set(['platform_admin', 'platform_moderator']);
 const DECISIONS = Object.freeze({
@@ -61,7 +63,7 @@ export async function applyPlatformRole(tx, { targetUserId, roleCode, action, ac
     await repository.ensureOnboardingProgress(tx, { userId: targetUserId, programKey: `learnloop-core:platform:${roleCode}` });
   } else {
     const result = await repository.updatePlatformRoleGrantStatus(tx, {
-      status: action === 'suspend' ? 'suspended' : 'revoked',
+      status: 'revoked',
       revokedByUserId: actorUserId,
       userId: targetUserId,
       roleCode,
@@ -106,8 +108,10 @@ export async function requestState(tx, request, repository = defaultRepository) 
   const recovery = request.action === 'grant' && request.role_code === 'platform_admin' && admins.length < 3;
   const approvals = decisions.filter((row) => row.decision === 'approve'
     && (recovery ? row.approverId == null : row.approverId == null || canStillDecide.includes(String(row.approverId))));
-  const required = recovery ? 1 : APPROVALS_REQUIRED[request.action];
-  const blocked = !recovery && canStillDecide.length < required;
+  // Requests to pause a role could be made before; one still waiting can only be rejected or cancelled.
+  const retired = !Object.hasOwn(APPROVALS_REQUIRED, request.action);
+  const required = recovery || retired ? 1 : APPROVALS_REQUIRED[request.action];
+  const blocked = retired || (!recovery && canStillDecide.length < required);
   return {
     admins,
     eligible: canStillDecide,
@@ -120,8 +124,19 @@ export async function requestState(tx, request, repository = defaultRepository) 
   };
 }
 
+/** The person who asked learns the outcome, except about their own role, which has its own notice. */
+async function notifyRequester(tx, request, { status, actorUserId }, notifier) {
+  if (status === 'approved' && String(request.requested_by_user_id) === String(request.target_user_id)) return;
+  await notifier.notify(tx, {
+    event: 'PLATFORM_ROLE_REQUEST_DECIDED',
+    to: request.requested_by_user_id,
+    actorUserId,
+    params: { roleCode: request.role_code, action: request.action, status },
+  });
+}
+
 /** Records nothing itself: applies the change once the request has all the approvals it needs. */
-export async function completeIfApproved(tx, request, { actorUserId, operatorRef = null }, repository = defaultRepository) {
+export async function completeIfApproved(tx, request, { actorUserId, operatorRef = null }, repository = defaultRepository, notifier = defaultNotifier) {
   const state = await requestState(tx, request, repository);
   if (state.blocked) throw quorum();
   if (state.received < state.required) return { ...state, status: 'pending' };
@@ -144,6 +159,13 @@ export async function completeIfApproved(tx, request, { actorUserId, operatorRef
     operatorRef,
     includeOperatorRef: true,
   });
+  await notifier.notify(tx, {
+    event: request.action === 'grant' ? 'PLATFORM_ROLE_GRANTED' : 'PLATFORM_ROLE_REVOKED',
+    to: request.target_user_id,
+    actorUserId,
+    params: { roleCode: request.role_code },
+  });
+  await notifyRequester(tx, request, { status: 'approved', actorUserId }, notifier);
   return { ...state, status: 'approved' };
 }
 
@@ -151,6 +173,7 @@ export function createPlatformGovernanceService({
   coordinator,
   verifyStepUp = verifyTransactionalPasswordStepUp,
   repository = createTrustGovernanceRepository(),
+  notifier = defaultNotifier,
 } = {}) {
   if (!coordinator || typeof coordinator.runAuthorizedTransaction !== 'function') {
     throw new Error('createPlatformGovernanceService requires the shared authz transaction coordinator');
@@ -180,16 +203,18 @@ export function createPlatformGovernanceService({
     // Removing the moderator role reduces power and stays a one-person action on its own route.
     if ((action === 'revoke' || action === 'resign') && role !== 'platform_admin') throw invalid();
     const cleanReason = cleanText(reason, 500);
-    const evidence = cleanText(evidenceRef, 200);
+    const evidence = typeof evidenceRef === 'string' && evidenceRef.trim() ? cleanText(evidenceRef, 200) : null;
     return asAdmin(authContext, {
       isMutation: true,
+      // Two people asking at the same moment can block each other; nothing is committed, so trying again is safe.
+      retrySafe: true,
       action: async ({ tx, liveContext }) => {
         await stepUp(tx, liveContext.user.id, stepUpPassword);
         const target = await repository.findUserByPublicIdForUpdate(tx, targetUserPublicId);
         if (!target) throw missing();
         const self = String(target.id) === String(liveContext.user.id);
         if (self !== (action === 'resign')) {
-          if (self) throw fail(403, 'SELF_ELEVATION_FORBIDDEN', 'Nobody asks for, suspends or removes their own platform role. Use resignation to leave the role.');
+          if (self) throw fail(403, 'SELF_ELEVATION_FORBIDDEN', 'Nobody asks for or removes their own platform role. Use resignation to leave the role.');
           throw invalid();
         }
         const admins = await activePlatformAdminIds(tx, repository);
@@ -224,6 +249,7 @@ export function createPlatformGovernanceService({
           if (error?.code === 'ER_DUP_ENTRY' || error?.errno === 1062) throw fail(409, 'STATE_CONFLICT', 'A request for this account and role is already waiting');
           throw error;
         }
+        await notifier.notify(tx, { event: 'PLATFORM_ROLE_DECISION_WAITING', to: outlook.eligible, actorUserId: liveContext.user.id });
         return {
           statusCode: 201,
           data: { requestId: publicId, status: 'pending' },
@@ -282,10 +308,11 @@ export function createPlatformGovernanceService({
             status: 'rejected',
             decidedByUserId: liveContext.user.id,
           });
+          await notifyRequester(tx, request, { status: 'rejected', actorUserId: liveContext.user.id }, notifier);
           return reply({ status: 'rejected' });
         }
         if (decision === 'recuse') return reply({ status: 'pending' });
-        const after = await completeIfApproved(tx, request, { actorUserId: liveContext.user.id }, repository);
+        const after = await completeIfApproved(tx, request, { actorUserId: liveContext.user.id }, repository, notifier);
         return reply(
           { status: after.status, approvalsReceived: after.received, approvalsRequired: after.required },
           { approvalNumber: after.received, approvalsRequired: after.required, completed: after.status === 'approved' },
@@ -301,6 +328,7 @@ export function createPlatformGovernanceService({
     const reviewNote = cleanText(note, 500);
     return asAdmin(authContext, {
       isMutation: true,
+      retrySafe: true,
       action: async ({ tx, liveContext }) => {
         await stepUp(tx, liveContext.user.id, stepUpPassword);
         const incident = await repository.lockSecurityIncidentByPublicId(tx, incidentPublicId);
@@ -360,6 +388,8 @@ export function createPlatformGovernanceService({
           });
         }
         const incidents = await repository.listUnreviewedSecurityIncidents(tx);
+        const activeAdmins = await repository.listActivePlatformAdminIds(tx);
+        const closures = await repository.listPendingClosureRequests(tx);
         return {
           activeAdmins: total('platform_admin'),
           activeModerators: total('platform_moderator'),
@@ -368,6 +398,12 @@ export function createPlatformGovernanceService({
           escalatedReportsUnclaimed: Number(reports?.unclaimed ?? 0),
           escalatedReportsOverdue: Number(reports?.overdue ?? 0),
           requests,
+          closureRequests: closures.map(({ target_user_id: target, requested_by_user_id: asker, ...item }) => ({
+            ...item,
+            mine: String(asker) === me,
+            canDecide: String(asker) !== me && String(target) !== me,
+            requesterLeft: !activeAdmins.includes(String(asker)),
+          })),
           incidents: incidents.map(({ user_id: subject, opened_by_user_id: opener, ...item }) => ({ ...item, canReview: String(subject) !== me && String(opener) !== me })),
         };
       },

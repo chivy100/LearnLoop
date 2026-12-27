@@ -65,7 +65,7 @@ export default function InstructorDashboard({
           <h2 className="ll-dash-panel-title mb-3">{t('Hoạt động học tập')}</h2>
           <div className="grid gap-2.5">
             {canUseOrganizationPulses(activeContext?.roles) && (
-              <ActionRow to={`/orgs/${encodedOrgId}/support/pulses`} title={t('Check-in tổ chức')} description={t('Cập nhật tình hình học tập của bạn.')} icon={HeartPulse} />
+              <ActionRow to="/growth/pulses" title={t('Check-in học tập')} description={t('Cập nhật tình hình học tập của bạn.')} icon={HeartPulse} />
             )}
             <ActionRow to="/community" title={t('Cộng đồng học tập')} description={t('Tham gia trao đổi cùng học viên trong nhóm.')} icon={UsersRound} />
           </div>

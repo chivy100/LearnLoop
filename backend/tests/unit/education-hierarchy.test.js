@@ -9,6 +9,7 @@ import { createEducationRouter } from '../../src/modules/education/education.rou
 import { EducationError } from '../../src/modules/education/education-errors.js';
 import { assertInstructorCohortAssignmentsInTx } from '../../src/modules/education/education-authz.js';
 import { createEducationHierarchyService } from '../../src/modules/education/hierarchy.service.js';
+import { createFakeNotifier } from '../helpers/fake-notifier.js';
 
 const ORG_A_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const ORG_B_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -189,6 +190,12 @@ function createInMemoryHierarchyStore() {
             updated_at: NOW_ISO,
           });
           return [{ insertId: id }];
+        }
+        if (/SELECT id, name FROM programs WHERE organization_id = \? AND education_unit_id = \?/i.test(sql)) {
+          return [programs.filter((p) => String(p.organization_id) === String(params[0]) && String(p.education_unit_id) === String(params[1]) && p.status !== 'archived')];
+        }
+        if (/SELECT id, name FROM cohorts WHERE organization_id = \? AND program_id = \?/i.test(sql)) {
+          return [cohorts.filter((c) => String(c.organization_id) === String(params[0]) && String(c.program_id) === String(params[1]) && c.status !== 'archived')];
         }
         if (/UPDATE programs\s+SET status = 'archived'/i.test(sql)) {
           const row = programs.find((r) => String(r.id) === String(params[0]) && String(r.organization_id) === String(params[1]));
@@ -457,6 +464,7 @@ function makeAuth(userId) {
 test('Org Admin CRUD works for all 5 tables with audit hygiene and retrySafe: false', async () => {
   const store = createInMemoryHierarchyStore();
   const svc = createEducationHierarchyService({
+    notifier: createFakeNotifier(),
     runInTransaction: store.runInTransaction,
     auditWriter: store.auditWriter,
     AppError: EducationError,
@@ -668,6 +676,7 @@ test('Org Admin CRUD works for all 5 tables with audit hygiene and retrySafe: fa
 test('enforces org_admin authz, ORG_SUSPENDED, cross-org 404, eligibility, validation, duplicates, and rollback', async () => {
   const store = createInMemoryHierarchyStore();
   const svc = createEducationHierarchyService({
+    notifier: createFakeNotifier(),
     runInTransaction: store.runInTransaction,
     auditWriter: store.auditWriter,
     AppError: EducationError,
@@ -809,6 +818,7 @@ test('enforces org_admin authz, ORG_SUSPENDED, cross-org 404, eligibility, valid
 
   // Missing auditWriter fails closed and rolls back
   const noAuditSvc = createEducationHierarchyService({
+    notifier: createFakeNotifier(),
     runInTransaction: store.runInTransaction,
     auditWriter: null,
     AppError: EducationError,
@@ -832,6 +842,7 @@ test('enforces org_admin authz, ORG_SUSPENDED, cross-org 404, eligibility, valid
 test('Express 5 HTTP routes serve all 18 endpoints end-to-end', async (t) => {
   const store = createInMemoryHierarchyStore();
   const hierarchyService = createEducationHierarchyService({
+    notifier: createFakeNotifier(),
     runInTransaction: store.runInTransaction,
     auditWriter: store.auditWriter,
     AppError,
@@ -918,4 +929,22 @@ test('Express 5 HTTP routes serve all 18 endpoints end-to-end', async (t) => {
   assert.equal((await call('POST', `/api/v1/orgs/${ORG_A_ID}/education/programs/${pRes.json.data.id}/archive`)).status, 200);
   assert.equal((await call('POST', `/api/v1/orgs/${ORG_A_ID}/education/units/${uRes.json.data.id}/archive`)).status, 200);
   assert.equal((await call('POST', `/api/v1/orgs/${ORG_A_ID}/education/units/${uRes.json.data.id}/archive`)).status, 409);
+});
+
+test('something still in use cannot be archived, and comes back only under an active parent', async () => {
+  const store = createInMemoryHierarchyStore();
+  const svc = createEducationHierarchyService({ notifier: createFakeNotifier(), runInTransaction: store.runInTransaction, auditWriter: store.auditWriter, AppError: EducationError });
+  const base = { authContext: makeAuth(1), organizationId: ORG_A_ID, requestId: REQUEST_ID };
+  const unit = await svc.createUnit({ ...base, payload: { code: 'U-IN-USE', name: 'Unit in use' } });
+  const program = await svc.createProgram({ ...base, payload: { educationUnitId: unit.id, code: 'P-IN-USE', name: 'Program in use' } });
+  await assert.rejects(
+    () => svc.archiveUnit({ ...base, unitId: unit.id }),
+    (err) => err.statusCode === 409 && err.code === 'HIERARCHY_IN_USE' && err.details.some((d) => d.message === 'Program in use'),
+  );
+  await svc.archiveProgram({ ...base, programId: program.id });
+  await svc.archiveUnit({ ...base, unitId: unit.id });
+  await assert.rejects(
+    () => svc.restoreProgram({ ...base, programId: program.id }),
+    (err) => err.statusCode === 422 && err.details?.[0]?.issue === 'INACTIVE_PARENT',
+  );
 });

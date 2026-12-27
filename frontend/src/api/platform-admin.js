@@ -1,8 +1,11 @@
 import { apiClient } from './client.js';
 import {
+  getAccountClosurePreview,
   getClosureSuccessors,
   getPlatformGovernanceView,
   getPlatformOrgAdmins,
+  postAccountClosureDecision,
+  postAccountClosureRequest,
   postPlatformRoleDecision,
   postPlatformRoleRequest,
   postSecurityIncidentReview,
@@ -44,6 +47,10 @@ export const updatePlatformModeratorRole = (userPublicId, input) =>
   patchPlatformModeratorRole(apiClient, userPublicId, input);
 
 export const listClosureSuccessors = (userPublicId, options) => getClosureSuccessors(apiClient, userPublicId, options);
+
+export const previewAccountClosure = (userPublicId, options) => getAccountClosurePreview(apiClient, userPublicId, options);
+export const requestAccountClosure = (userPublicId, input) => postAccountClosureRequest(apiClient, userPublicId, input);
+export const decideAccountClosure = (requestId, input) => postAccountClosureDecision(apiClient, requestId, input);
 
 export const changePlatformUserStatus = (userPublicId, input) =>
   patchPlatformUserStatus(apiClient, userPublicId, input);

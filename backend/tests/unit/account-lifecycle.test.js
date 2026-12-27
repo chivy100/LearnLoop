@@ -5,6 +5,7 @@ import { createAuthzTransactionCoordinator } from '../../src/modules/trust-gover
 import { createAccountLifecycleService } from '../../src/modules/identity/account-lifecycle.service.js';
 import { createAuthService } from '../../src/modules/identity/auth.service.js';
 import { evaluateAuthorization } from '../../src/modules/trust-governance/permission-policy.js';
+import { confirmClosure, withClosureRequest } from '../helpers/closure-request.js';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const TARGET = '44444444-4444-4444-8444-444444444444';
@@ -18,7 +19,7 @@ function makeHarness({ status = 'active', platformAdmin = false, orgAdmin = fals
     if (q.startsWith('SELECT id, public_id FROM users WHERE id = ?')) return [[{ id: state.user.id, public_id: state.user.public_id }]];
     if (q.startsWith('SELECT DISTINCT om.organization_id FROM org_memberships')) return [[...(orgAdmin ? [{ organization_id: 41 }] : [])]];
     if (q.startsWith('SELECT DISTINCT user_id FROM org_memberships')) return [[{ user_id: 1 }]];
-    if (q.startsWith('SELECT id, public_id, status FROM organizations WHERE id IN (')) return [[{ id: 41, public_id: '33333333-3333-4333-8333-333333333333', status: 'approved' }]];
+    if (q.startsWith('SELECT id, public_id, status, name FROM organizations WHERE id IN (')) return [[{ id: 41, public_id: '33333333-3333-4333-8333-333333333333', status: 'approved', name: 'Trung tâm A' }]];
     if (q.startsWith('SELECT id, user_id, organization_id, status FROM org_memberships')) return [[...(orgAdmin ? [{ id: 51, user_id: 1, organization_id: 41, status: 'active' }] : [])]];
     if (q.startsWith('SELECT id, org_membership_id, role_code, status FROM membership_roles')) return [[...(orgAdmin ? [{ id: 61, org_membership_id: 51, role_code: 'org_admin', status: 'active' }] : [])]];
     if (q.startsWith('SELECT DISTINCT user_id FROM platform_role_grants')) return [[...(platformAdmin ? [{ user_id: 1 }] : [])]];
@@ -76,6 +77,10 @@ test('preserves the final active Platform Admin and rolls back audit/participant
   const lastOrgAdmin = makeHarness({ orgAdmin: true });
   await assert.rejects(lastOrgAdmin.service.selfDelete({ authContext, confirmation: true, currentPassword: 'correct password' }), (error) => error instanceof AppError && error.code === 'LAST_ADMIN_PROTECTED');
   assert.equal(lastOrgAdmin.state.user.status, 'active');
+  await assert.rejects(lastOrgAdmin.service.selfDelete({ authContext, confirmation: true, currentPassword: 'correct password' }), (error) => {
+    assert.deepEqual(error.details.map((item) => item.message), ['Trung tâm A'], 'the refusal names the organization');
+    return true;
+  });
   const failure = new Error('participant failed');
   const participantFailed = makeHarness({ participantFailure: failure });
   await assert.rejects(participantFailed.service.selfDelete({ authContext, confirmation: true, currentPassword: 'correct password' }), (error) => error === failure);
@@ -88,7 +93,7 @@ test('preserves the final active Platform Admin and rolls back audit/participant
   assert.equal(auditFailed.state.rollbacks, 1);
 });
 
-function makeAdminTargetHarness({ targetStatus = 'active', targetOrgAdmin = false, auditFailure = null, participantFailure = null } = {}) {
+function makeAdminTargetHarness({ targetStatus = 'active', targetOrgAdmin = false, auditFailure = null, participantFailure = null, closureRequest = {} } = {}) {
   const state = {
     users: [
       { id: 1, public_id: USER, status: 'active', token_version: '4', email_verified_at: new Date('2026-01-01T00:00:00Z') },
@@ -113,6 +118,7 @@ function makeAdminTargetHarness({ targetStatus = 'active', targetOrgAdmin = fals
     if (q.startsWith('SELECT DISTINCT om.organization_id FROM org_memberships')) {
       return [[...(targetOrgAdmin ? [{ organization_id: 41 }] : [])]];
     }
+    if (q.startsWith('SELECT id, public_id, status, name FROM organizations WHERE id IN (')) return [[{ id: 41, status: 'approved', name: 'Trung tâm A' }]];
     if (q.startsWith('SELECT DISTINCT user_id FROM org_memberships')) return [[{ user_id: 1 }, { user_id: 2 }]];
     if (q.startsWith('SELECT DISTINCT user_id FROM platform_role_grants')) return [[...activePlatformAdminIds.map((user_id) => ({ user_id }))]];
     if (q.startsWith('SELECT id, public_id, status, email_verified_at, CAST(token_version AS CHAR) AS token_version FROM users WHERE id IN (')) {
@@ -141,6 +147,7 @@ function makeAdminTargetHarness({ targetStatus = 'active', targetOrgAdmin = fals
     }
     return [{ affectedRows: 1, insertId: 99 }, []];
   } };
+  tx.execute = withClosureRequest(tx.execute, { targetUserId: 2, ...closureRequest });
   const dbGateway = { async withTransaction(callback) {
     const previous = structuredClone(state);
     try {
@@ -192,11 +199,8 @@ test('uses the real lifecycle service to suspend an admin-target account and rev
 
 test('invokes closure participant only for final target closure and rolls back on participant/audit failure', async () => {
   const success = makeAdminTargetHarness();
-  const result = await success.service.changeStatus({
-    authContext: { userId: 1, tokenVersion: '4' }, targetUserPublicId: TARGET,
-    status: 'disabled_pseudonymized', reason: 'Account closure', stepUpPassword: 'test-only-password',
-  });
-  assert.equal(result.data.status, 'disabled_pseudonymized');
+  const result = await confirmClosure(success.service, { userId: 1, tokenVersion: '4' });
+  assert.equal(result.data.status, 'approved');
   assert.equal(success.state.users[1].status, 'disabled_pseudonymized');
   assert.equal(success.state.participantClosures.length, 1);
   assert.match(success.state.participantClosures[0].eventId, /^[0-9a-f-]{36}$/iu);
@@ -207,10 +211,7 @@ test('invokes closure participant only for final target closure and rolls back o
 
   for (const failureOptions of [{ participantFailure: new Error('participant unavailable') }, { auditFailure: new Error('audit unavailable') }]) {
     const { state, service } = makeAdminTargetHarness(failureOptions);
-    await assert.rejects(service.changeStatus({
-      authContext: { userId: 1, tokenVersion: '4' }, targetUserPublicId: TARGET,
-      status: 'disabled_pseudonymized', reason: 'Account closure', stepUpPassword: 'test-only-password',
-    }), (error) => error === failureOptions.participantFailure || error === failureOptions.auditFailure);
+    await assert.rejects(confirmClosure(service, { userId: 1, tokenVersion: '4' }), (error) => error === failureOptions.participantFailure || error === failureOptions.auditFailure);
     assert.equal(state.users[1].status, 'active');
     assert.equal(state.rollbacks, 1);
     assert.equal(state.commits, 0);
@@ -234,10 +235,7 @@ test('rejects a duplicate account-state transition without replaying final side 
 
 test('blocks closure of the last active Org Admin before mutation', async () => {
   const { state, service } = makeAdminTargetHarness({ targetOrgAdmin: true });
-  await assert.rejects(service.changeStatus({
-    authContext: { userId: 1, tokenVersion: '4' }, targetUserPublicId: TARGET,
-    status: 'disabled_pseudonymized', reason: 'Account closure', stepUpPassword: 'test-only-password',
-  }), (error) => error instanceof AppError && error.code === 'LAST_ORG_ADMIN_PROTECTED');
+  await assert.rejects(confirmClosure(service, { userId: 1, tokenVersion: '4' }), (error) => error instanceof AppError && error.code === 'LAST_ORG_ADMIN_PROTECTED' && error.details[0].message === 'Trung tâm A');
   assert.equal(state.users[1].status, 'active');
   assert.equal(state.statements.some(([sql]) => sql.startsWith('UPDATE users SET email_normalized')), false);
   assert.equal(state.participantClosures.length, 0);
@@ -346,6 +344,7 @@ test('allows closing one of two active verified Org Admins or Platform Admins', 
     if (q.startsWith('UPDATE users SET email_normalized')) { state.users[1].status = 'disabled_pseudonymized'; return [{ affectedRows: 1 }, []]; }
     return [{ affectedRows: 1, insertId: 99 }, []];
   } };
+  tx.execute = withClosureRequest(tx.execute, { targetUserId: 2 });
   const coordinator = createAuthzTransactionCoordinator({
     dbGateway: { async withTransaction(cb) { const out = await cb(tx); state.commits += 1; return out; } },
     auditWriter: { async record(e) { state.audit.push(e); } },
@@ -353,21 +352,18 @@ test('allows closing one of two active verified Org Admins or Platform Admins', 
     accountClosureParticipants: [{ name: 'obs', async execute({ closure }) { state.participantClosures.push(closure); } }],
   });
   const service = createAccountLifecycleService({ coordinator, verifyStepUp: async () => true });
-  const close = () => service.changeStatus({
-    authContext: { userId: 1, tokenVersion: '4' }, targetUserPublicId: TARGET,
-    status: 'disabled_pseudonymized', reason: 'Second admin remains active', stepUpPassword: 'test-only-password',
-  });
+  const close = () => confirmClosure(service, { userId: 1, tokenVersion: '4' });
   await assert.rejects(close(), (error) => error.code === 'PLATFORM_ROLE_MUST_BE_REVOKED');
   assert.equal(state.participantClosures.length, 0);
   state.targetIsPlatformAdmin = false;
   const result = await close();
-  assert.equal(result.data.status, 'disabled_pseudonymized');
+  assert.equal(result.data.status, 'approved');
   assert.equal(state.users[1].status, 'disabled_pseudonymized');
   assert.equal(state.participantClosures.length, 1);
   assert.equal(state.audit.length, 1);
 });
 
-function makeTwoPlatformAdminHarness({ admin1Status = 'active', admin2Status = 'active' } = {}) {
+function makeTwoPlatformAdminHarness({ admin1Status = 'active', admin2Status = 'active', thirdAdmin = true } = {}) {
   const state = {
     users: [
       { id: 1, public_id: USER, status: admin1Status, token_version: '4', email_verified_at: new Date('2026-01-01T00:00:00Z') },
@@ -432,6 +428,7 @@ function makeTwoPlatformAdminHarness({ admin1Status = 'active', admin2Status = '
       return [{ affectedRows: 1, insertId: 99 }, []];
     },
   };
+  if (thirdAdmin) tx.execute = withClosureRequest(tx.execute, { targetUserId: 2 });
   const dbGateway = {
     async withTransaction(cb) {
       const previous = structuredClone(state);
@@ -456,34 +453,64 @@ function makeTwoPlatformAdminHarness({ admin1Status = 'active', admin2Status = '
   return { state, service };
 }
 
-test('locking a second Platform Admin needs an incident, and closing needs the role removed first', async () => {
+test('locking a second Platform Admin opens a numbered incident, and closing needs the role removed first', async () => {
   const { state, service } = makeTwoPlatformAdminHarness();
-  const change = (status, extra = {}) => service.changeStatus({
-    authContext: { userId: 1, tokenVersion: state.users[0].token_version },
-    targetUserPublicId: TARGET,
-    status,
-    reason: 'Containment',
-    stepUpPassword: 'test-only-password',
-    ...extra,
+  const authContext = { userId: 1, tokenVersion: '4' };
+  const locked = await service.changeStatus({
+    authContext, targetUserPublicId: TARGET, status: 'suspended', reason: 'Containment', stepUpPassword: 'test-only-password', externalRef: ' HD-42 ',
   });
-  await assert.rejects(change('suspended'), (error) => error.code === 'SECURITY_INCIDENT_REQUIRED');
-  assert.equal(state.users[1].status, 'active');
-
-  await change('suspended', { incidentRef: 'INC-42' });
+  assert.match(locked.data.incidentCode, /^SC-\d{8}-[A-HJKMNP-Z2-9]{6}$/u, 'the system gives the number');
   assert.equal(state.users[1].status, 'suspended');
   assert.equal(state.platformGrants[1].status, 'active');
-  assert.ok(state.statements.some(([sql, params]) => sql.startsWith('INSERT INTO account_security_incidents') && params.includes('INC-42')));
+  const [, params] = state.statements.find(([sql]) => sql.startsWith('INSERT INTO account_security_incidents'));
+  assert.ok(params.includes(locked.data.incidentCode) && params.includes('HD-42'));
 
-  await assert.rejects(change('disabled_pseudonymized'), (error) => error.code === 'PLATFORM_ROLE_MUST_BE_REVOKED');
+  await assert.rejects(confirmClosure(service, authContext), (error) => error.code === 'PLATFORM_ROLE_MUST_BE_REVOKED');
   state.platformGrants[1].status = 'revoked';
-  const closed = await change('disabled_pseudonymized');
-  assert.equal(closed.data.status, 'disabled_pseudonymized');
+  assert.equal((await confirmClosure(service, authContext)).data.status, 'approved');
+  assert.equal(state.users[1].status, 'disabled_pseudonymized');
   assert.equal(state.users[0].status, 'active');
   assert.equal(state.participantClosures.length, 1);
 });
 
+test('one person cannot close an account: the status change refuses it and the asker cannot confirm', async () => {
+  const oneStep = makeAdminTargetHarness();
+  await assert.rejects(oneStep.service.changeStatus({
+    authContext, targetUserPublicId: TARGET, status: 'disabled_pseudonymized', reason: 'Close', stepUpPassword: 'pw',
+  }), (error) => error.statusCode === 422);
+  const cases = [
+    [{ request: { requested_by_user_id: '1' } }, 'approve', 'RECUSAL_REQUIRED'],
+    [{ request: { requested_by_user_id: '1' } }, 'reject', 'RECUSAL_REQUIRED'],
+    [{}, 'cancel', 'RECUSAL_REQUIRED'],
+    [{ request: { expired: 1 } }, 'approve', 'STATE_CONFLICT'],
+    [{ request: { status: 'rejected' } }, 'approve', 'STATE_CONFLICT'],
+    [{ requesterActive: false }, 'approve', 'REQUESTER_NOT_ADMIN'],
+  ];
+  for (const [closureRequest, decision, code] of cases) {
+    const { state, service } = makeAdminTargetHarness({ closureRequest });
+    await assert.rejects(confirmClosure(service, authContext, { decision }), (error) => error.code === code, `${decision} ${code}`);
+    assert.equal(state.users[1].status, 'active');
+    assert.equal(state.participantClosures.length, 0);
+    // A refused person is written down; a request that is simply over is not.
+    assert.equal(state.audit.length, code === 'RECUSAL_REQUIRED' ? 1 : 0);
+  }
+  for (const [closureRequest, decision] of [[{}, 'reject'], [{ requesterActive: false }, 'reject'], [{ request: { requested_by_user_id: '1' } }, 'cancel']]) {
+    const { state, service } = makeAdminTargetHarness({ closureRequest });
+    await confirmClosure(service, authContext, { decision });
+    assert.equal(state.users[1].status, 'active');
+    assert.equal(state.audit[0].actionCode, decision === 'reject' ? 'ACCOUNT_CLOSURE_REJECTED' : 'ACCOUNT_CLOSURE_REQUEST_CANCELLED');
+  }
+});
+
+test('the chosen group owners come from the stored request, not from the person who confirms', async () => {
+  const successors = [{ groupPublicId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', successorUserPublicId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }];
+  const { state, service } = makeAdminTargetHarness({ closureRequest: { successors } });
+  await confirmClosure(service, authContext);
+  assert.deepEqual(state.participantClosures[0].communityOwnerSuccessors, successors);
+});
+
 test('still protects the sole active Platform Admin when the second Platform Admin is suspended', async () => {
-  const { state, service } = makeTwoPlatformAdminHarness({ admin1Status: 'active', admin2Status: 'suspended' });
+  const { state, service } = makeTwoPlatformAdminHarness({ admin1Status: 'active', admin2Status: 'suspended', thirdAdmin: false });
   await assert.rejects(
     service.changeStatus({
       authContext: { userId: 1, tokenVersion: state.users[0].token_version },
@@ -510,13 +537,7 @@ test('still protects the sole active Platform Admin when the second Platform Adm
 
 test('refuses to close or self-delete an account that still holds Platform Admin', async () => {
   const { state, service } = makeTwoPlatformAdminHarness();
-  await assert.rejects(service.changeStatus({
-    authContext: { userId: 1, tokenVersion: state.users[0].token_version },
-    targetUserPublicId: TARGET,
-    status: 'disabled_pseudonymized',
-    reason: 'Direct close with peer active',
-    stepUpPassword: 'test-only-password',
-  }), (error) => error.code === 'PLATFORM_ROLE_MUST_BE_REVOKED');
+  await assert.rejects(confirmClosure(service, { userId: 1, tokenVersion: state.users[0].token_version }), (error) => error.code === 'PLATFORM_ROLE_MUST_BE_REVOKED');
   await assert.rejects(service.selfDelete({
     authContext: { userId: 1, tokenVersion: state.users[0].token_version },
     confirmation: true,

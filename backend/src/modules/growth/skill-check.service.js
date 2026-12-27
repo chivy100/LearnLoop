@@ -143,6 +143,7 @@ export function createSkillCheckService({
 
         const skill = await repository.lockUserSkillWithCode(tx, dto.userSkillId, ownerUserId);
         if (!skill) throw notFound('Skill was not found');
+        if (skill.archived_at) throw new AppError({ statusCode: 409, code: 'CONFLICT', message: 'Restore this archived skill before changing it' });
 
         if (check.canonicalSkillCode !== String(skill.skill_code ?? '').trim().toLowerCase()) {
           throw new AppError({

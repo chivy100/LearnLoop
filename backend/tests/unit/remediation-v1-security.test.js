@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAuthRateLimiters } from '../../src/http/middleware/rate-limiter.js';
+import { createTaxonomyService } from '../../src/modules/market/taxonomy.service.js';
 import { createTaxonomyRepository } from '../../src/modules/market/taxonomy.repository.js';
 import { normalizeMarketImportMapping, mapMarketImportRows, MARKET_IMPORT_SKIP_TARGET } from '../../src/modules/market/import-mapping.js';
 import { fetchJsonWithRetry } from '../../src/modules/market/providers/provider-contract.js';
@@ -12,41 +13,30 @@ test('loginIpEmail and resetReqIpEmail hash emails in store keys and global per-
   const limiters = createAuthRateLimiters();
   assert.equal(typeof limiters.loginEmail, 'function');
   assert.equal(typeof limiters.passwordResetRequestEmail, 'function');
-  assert.equal(limiters.trackedStores.length, 25);
+  assert.equal(limiters.trackedStores.length, 27);
   limiters.shutdown();
 });
 
-test('taxonomy repository blocks proposer self-approval and duplicate pending proposals', async () => {
-  const dbGateway = { async withTransaction(fn) { return fn(null); } };
-  const repo = createTaxonomyRepository({ dbGateway });
+test('taxonomy service blocks proposer self-approval and duplicate pending proposals against the real queries', async () => {
+  const rows = (items) => [items];
+  const tx = {
+    async execute(sql) {
+      if (sql.includes('platform_role_grants')) return rows([{ id: '10' }]);
+      if (sql.includes("FROM taxonomy_proposals WHERE status = 'pending_human_review'")) return rows([{ id: 1, proposal_kind: 'new_skill', proposed_term: '  Kubernetes  ' }]);
+      if (sql.startsWith('SELECT id FROM taxonomy_proposals WHERE id = ?')) return rows([{ id: 2 }]);
+      if (sql.includes('FROM taxonomy_proposals p')) return rows([{ id: 2, proposal_kind: 'new_skill', proposed_term: 'Rust', proposed_by_user_id: '10', status: 'pending_human_review' }]);
+      if (/FROM (canonical_roles|canonical_skills|skill_aliases|role_skill_requirements)/u.test(sql)) return rows([]);
+      throw new Error(`Unexpected SQL: ${sql}`);
+    },
+  };
+  const service = createTaxonomyService({ repository: createTaxonomyRepository({ dbGateway: { async withTransaction(fn) { return fn(tx); } } }), auditWriter: { async record() {} }, notifier: { async notify() {} } });
 
-  // Duplicate pending proposal blocked with 409 TAXONOMY_CONFLICT
   await assert.rejects(
-    () => repo.createProposal({
-      async execute(sql) {
-        if (sql.includes("FROM taxonomy_proposals WHERE status = 'pending_human_review'")) {
-          return [[{ id: 1, proposed_term: '  Kubernetes  ' }]];
-        }
-        throw new Error(`Unexpected SQL: ${sql}`);
-      },
-    }, '10', { proposalKind: 'new_skill', proposedTerm: 'kubernetes' }),
-    (err) => err.statusCode === 409 && err.code === 'TAXONOMY_CONFLICT',
+    service.createProposal({ authContext: { userId: '10' }, payload: { proposalKind: 'new_skill', proposedTerm: 'kubernetes' } }),
+    (err) => err.statusCode === 409 && err.code === 'TAXONOMY_PROPOSAL_PENDING',
   );
-
-  // Proposer self-approval blocked with 403 RECUSAL_REQUIRED
   await assert.rejects(
-    () => repo.reviewProposal({
-      async execute(sql) {
-        if (sql.includes('FROM taxonomy_proposals WHERE id = ?')) {
-          return [[{
-            id: 2, proposal_kind: 'new_skill', proposed_term: 'Rust',
-            target_skill_id: null, target_role_id: null, proposed_by_user_id: '10',
-            status: 'pending_human_review',
-          }]];
-        }
-        throw new Error(`Unexpected SQL: ${sql}`);
-      },
-    }, '10', '2', { decision: 'approve' }),
+    service.reviewProposal({ authContext: { userId: '10' }, proposalId: '2', payload: { decision: 'approve' } }),
     (err) => err.statusCode === 403 && err.code === 'RECUSAL_REQUIRED',
   );
 });

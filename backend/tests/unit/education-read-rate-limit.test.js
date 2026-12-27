@@ -26,6 +26,7 @@ function createStubEducationDeps() {
       listCohorts: noop, createCohort: noop, updateCohort: noop, archiveCohort: noop,
       listCohortMembers: noop, addCohortMember: noop, revokeCohortMember: noop,
       listCohortInstructors: noop, addInstructorAssignment: noop, revokeInstructorAssignment: noop,
+      restoreUnit: noop, restoreProgram: noop, restoreCohort: noop,
     },
   };
 }
@@ -95,7 +96,7 @@ test('education-read limit enforces middleware ordering (rl4Ip -> auth -> rl4Use
     now: () => FIXED_NOW,
   });
 
-  assert.equal(routes.length, 29);
+  assert.equal(routes.length, 36);
 
   const rl4Routes = new Set([
     'GET /:orgId/education/reports',

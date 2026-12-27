@@ -108,6 +108,7 @@ const UNKNOWN_IMPORT_ISSUE = t('Dữ liệu chưa hợp lệ. Vui lòng kiểm t
 
 export function importFieldLabel(field) {
   if (field === 'row') return t('Cả dòng');
+  if (field === 'file') return t('Tệp');
   if (field === 'request') return t('Yêu cầu');
   if (field === 'mapping') return t('Ánh xạ cột');
   return MARKET_IMPORT_FIELDS.find((item) => item.value === field)?.label ?? field;
@@ -140,6 +141,16 @@ export function describeImportIssue({ code, field, message, comparisonComplete, 
       return t('Vai trò "{values}" chưa có trong danh mục. Tin vẫn được nhập nhưng không gắn vai trò.', { values: (values ?? []).join(', ') });
     case 'SKILLS_NOT_RECOGNIZED':
       return t('Kỹ năng chưa có trong danh mục: {values}. Tin vẫn được nhập, chỉ không gắn các kỹ năng này.', { values: (values ?? []).join(', ') });
+    case 'CSV_COLUMN_COUNT':
+      return t('Dòng này có số ô khác với dòng tiêu đề. Kiểm tra dấu phẩy thừa hoặc thiếu; ô có dấu phẩy phải đặt trong dấu ngoặc kép.');
+    case 'CSV_QUOTE_NOT_CLOSED':
+      return t('Có dấu ngoặc kép mở ra nhưng không đóng lại.');
+    case 'CSV_QUOTE_MISPLACED':
+      return t('Dấu ngoặc kép đặt sai chỗ. Ô có dấu ngoặc kép phải được bao cả ô, và dấu bên trong viết thành hai dấu liền nhau.');
+    case 'CSV_SYNTAX':
+      return t('Không đọc được cấu trúc CSV ở dòng này.');
+    case 'FORMULA_CELL':
+      return t('Ô "{label}" bắt đầu như một công thức bảng tính. Nội dung được lưu nguyên văn; hãy kiểm tra trước khi xác nhận.', { label });
     case 'CSV_MAPPING_INVALID':
       return t('Ánh xạ cột chưa hợp lệ. Vui lòng kiểm tra lại các trường đích.');
     case 'DUPLICATE_IN_FILE':
@@ -150,7 +161,7 @@ export function describeImportIssue({ code, field, message, comparisonComplete, 
       return t('URL nguồn này đã có với nội dung khác. Dữ liệu cũ được giữ nguyên.');
     case 'DUPLICATE_EXISTING':
       return comparisonComplete === false
-        ? t('URL nguồn này đã có. Một số nội dung không so sánh được; dữ liệu cũ được giữ nguyên.')
+        ? t('URL nguồn này đã có. Vai trò, cấp độ và kỹ năng trong tệp không được đem ra so sánh; tin đã lưu được giữ nguyên.')
         : t('URL nguồn này đã có. Dữ liệu cũ được giữ nguyên.');
     default:
       return UNKNOWN_IMPORT_ISSUE;
@@ -194,8 +205,7 @@ export function extractImportErrorDetails(error) {
 
 export function isConfirmableBatch(preview) {
   if (!preview || preview.status !== 'validated' || !preview.counts) return false;
-  const { newEligible = 0, duplicateExisting = 0, duplicateInFile = 0, duplicateConflict = 0 } = preview.counts;
-  return (newEligible + duplicateExisting + duplicateInFile + duplicateConflict) > 0;
+  return (preview.counts.newEligible ?? 0) > 0;
 }
 
 export function formatFreshnessState(sourcePublishedAt) {

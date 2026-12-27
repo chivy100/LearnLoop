@@ -1,6 +1,7 @@
+import { reportTitle } from '../market/market-format.js';
 import { pageCount } from './page-count.js';
 import { summarizeSkillVerification } from '../../pages/dashboard-model.js';
-import { t } from '../../i18n/locale.js';
+import { formatDay, t } from '../../i18n/locale.js';
 import { BarChart3, Compass, HeartPulse, Inbox, Sprout, Target, UsersRound } from 'lucide-react';
 import { cleanSyntheticTitle } from '../../components/ui/display-hygiene.js';
 import PageHeader from '../../components/ui/page-header.jsx';
@@ -12,6 +13,7 @@ import { HorizontalBarChart, KpiStrip, MilestoneTimeline, ProgressRing, StatusDi
 import EmptyState from '../../components/ui/empty-state.jsx';
 import ProvenanceBadge from '../../components/ui/provenance-badge.jsx';
 import ActionRow from './ActionRow.jsx';
+import SharedWithEmployer from './SharedWithEmployer.jsx';
 
 export default function LearnerDashboard({
   canAnalyseGap,
@@ -94,6 +96,8 @@ export default function LearnerDashboard({
         }
       />
       {partialError && <CanonicalErrorAlert error={partialError} onRetry={() => setReloadTick((n) => n + 1)} />}
+
+      <SharedWithEmployer />
 
       {loading ? <SkeletonKpiStrip count={4} /> : <KpiStrip items={kpis} />}
 
@@ -187,9 +191,9 @@ export default function LearnerDashboard({
             ) : (
               <div className="grid gap-3">
                 <div>
-                  <p className="font-semibold text-ink">{latestReport.role || t('Tổng quan thị trường IT')}</p>
+                  <p className="font-semibold text-ink">{reportTitle(latestReport)}</p>
                   <p className="text-xs text-muted mt-0.5 tabular-nums">
-                    {t('Kỳ')}{' '}{latestReport.period?.start} – {latestReport.period?.end}{' '}{t('· Cỡ mẫu: {sampleSize} tin', { sampleSize: latestReport.sampleSize })}
+                    {t('Kỳ')}{' '}{formatDay(latestReport.period?.start)} – {formatDay(latestReport.period?.end)}{' '}{t('· Cỡ mẫu: {sampleSize} tin', { sampleSize: latestReport.sampleSize })}
                   </p>
                   {latestReport.metrics?.topSkill && (
                     <p className="mt-2 text-sm text-text-secondary">

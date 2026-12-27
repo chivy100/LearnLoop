@@ -462,7 +462,7 @@ function createStatefulAuthMockDb({
     }
 
     if (sql.includes('FROM org_memberships om INNER JOIN organizations o ON o.id = om.organization_id')) {
-      const [, userId] = params;
+      const [userId] = params;
       const joined = [];
       for (const m of state.orgMemberships) {
         if (m.user_id !== userId || m.status !== 'active') continue;
@@ -3432,8 +3432,8 @@ test('[PURE UNIT & IN-MEMORY MOCK HTTP] Default 23 isolated stores including Per
   // 1. Verify default createAuthRateLimiters creates 23 independent BoundedMemoryStores (10,000 maxEntries each)
   const defaultLimiters = createAuthRateLimiters();
   try {
-    assert.equal(defaultLimiters.trackedStores.length, 25);
-    assert.equal(new Set(defaultLimiters.trackedStores).size, 25);
+    assert.equal(defaultLimiters.trackedStores.length, 27);
+    assert.equal(new Set(defaultLimiters.trackedStores).size, 27);
     for (const store of defaultLimiters.trackedStores) {
       assert.equal(store instanceof BoundedMemoryStore, true);
       assert.equal(store.maxEntries, 10_000);

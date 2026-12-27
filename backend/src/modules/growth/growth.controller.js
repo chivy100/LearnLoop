@@ -50,7 +50,7 @@ export function createPersonalGrowthController({
     },
     async patchSkill(req, res) {
       checkId(req.params.skillId, 'Skill');
-      return success(res, req, await service.patchSkill({ authContext: req.auth, skillId: req.params.skillId, payload: req.body }));
+      return success(res, req, await service.patchSkill({ authContext: req.auth, skillId: req.params.skillId, payload: req.body , requestId: req.requestId }));
     },
     async deleteSkill(req, res) {
       checkId(req.params.skillId, 'Skill');
@@ -59,7 +59,7 @@ export function createPersonalGrowthController({
     async updateEvidence(req, res) {
       checkId(req.params.userSkillId, 'Skill');
       checkId(req.params.evidenceId, 'Evidence');
-      return success(res, req, await service.updateEvidence({ authContext: req.auth, userSkillId: req.params.userSkillId, evidenceId: req.params.evidenceId, payload: req.body }));
+      return success(res, req, await service.updateEvidence({ authContext: req.auth, userSkillId: req.params.userSkillId, evidenceId: req.params.evidenceId, payload: req.body , requestId: req.requestId }));
     },
     async deleteEvidence(req, res) {
       checkId(req.params.userSkillId, 'Skill');

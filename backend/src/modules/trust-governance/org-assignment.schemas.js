@@ -12,6 +12,11 @@ const stepUpPassword = z.string().min(1).max(128);
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const NUMERIC_ID_PATTERN = /^[1-9]\d{0,19}$/u;
 
+// Who takes over each study group that would lose its owner; one choice per group.
+const communityOwnerSuccessors = z.array(z.strictObject({ groupPublicId: uuid, successorUserPublicId: uuid })).max(100)
+  .refine((entries) => new Set(entries.map((entry) => entry.groupPublicId.toLowerCase())).size === entries.length, 'Duplicate groupPublicId in communityOwnerSuccessors')
+  .optional();
+
 // --- Org assignment schemas ---
 export const orgDirectAssignmentBodySchema = z.strictObject({
   email: normalizedEmail,
@@ -38,6 +43,7 @@ export function parseOrgDirectAssignmentBody(payload) {
 
 export const orgMembershipRevocationBodySchema = z.strictObject({
   reason,
+  communityOwnerSuccessors,
 });
 
 export function parseOrgMembershipRevocationBody(payload) {
@@ -50,6 +56,7 @@ export const orgMembershipRolesUpdateBodySchema = z.strictObject({
   // Empty is allowed only for an Organization Admin, who keeps that role (checked by the service).
   roles: z.array(z.string().trim().min(1).max(40)).max(10),
   reason,
+  communityOwnerSuccessors,
 });
 
 export function parseOrgMembershipRolesUpdateBody(payload) {
@@ -62,48 +69,29 @@ export function parseOrgMembershipRolesUpdateBody(payload) {
 export const createOrgBodySchema = z.object({ name: z.string().trim().min(1).max(200), stepUpPassword }).strict();
 export const orgStatusBodySchema = z.object({ status: z.enum(['approved', 'suspended']), reason, stepUpPassword }).strict();
 export const orgAdminBodySchema = z.object({ userId: uuid, stepUpPassword, replaceRoles: z.boolean().optional(), reason: reason.optional() }).strict();
-export const orgAdminRevokeBodySchema = z.object({ userId: uuid, reason, stepUpPassword }).strict();
+export const orgAdminRevokeBodySchema = z.object({ userId: uuid, reason, stepUpPassword, communityOwnerSuccessors }).strict();
 export const moderatorBodySchema = z.object({ action: z.enum(['grant', 'revoke']), roleCode: z.literal('PLATFORM_MODERATOR'), reason, stepUpPassword }).strict();
-export const roleRequestBodySchema = z.object({ userId: uuid, roleCode: z.enum(['PLATFORM_ADMIN', 'PLATFORM_MODERATOR']), action: z.enum(['grant', 'revoke', 'suspend', 'resign']).default('grant'), reason, evidenceRef: z.string().trim().min(3).max(200), stepUpPassword }).strict();
+export const roleRequestBodySchema = z.object({ userId: uuid, roleCode: z.enum(['PLATFORM_ADMIN', 'PLATFORM_MODERATOR']), action: z.enum(['grant', 'revoke', 'resign']).default('grant'), reason, evidenceRef: z.string().trim().max(200).optional(), stepUpPassword }).strict();
 export const roleDecisionBodySchema = z.object({ decision: z.enum(['approve', 'reject', 'recuse', 'cancel']), stepUpPassword }).strict();
 export const incidentReviewBodySchema = z.object({ note: reason, stepUpPassword }).strict();
 
-const communityOwnerSuccessorSchema = z.object({
-  groupPublicId: uuid,
-  successorUserPublicId: uuid,
-}).strict();
+// A number from another tool, when there is one. The system numbers its own records.
+const externalRef = z.string().trim().max(100).refine((value) => !/[\u0000-\u001F\u007F]/u.test(value)).optional();
 
 export const accountStatusBodySchema = z.object({
-  status: z.enum(['active', 'suspended', 'disabled_pseudonymized']),
+  status: z.enum(['active', 'suspended']),
   reason,
   stepUpPassword,
-  incidentRef: z.string().trim().min(3).max(100).refine((value) => !/[\u0000-\u001F\u007F]/u.test(value)).optional(),
-  communityOwnerSuccessors: z.array(communityOwnerSuccessorSchema).max(100).optional(),
-}).strict().superRefine((data, ctx) => {
-  if (data.communityOwnerSuccessors !== undefined && data.status !== 'disabled_pseudonymized') {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['communityOwnerSuccessors'],
-      message: 'communityOwnerSuccessors is only allowed when status is disabled_pseudonymized',
-    });
-    return;
-  }
-  if (data.communityOwnerSuccessors !== undefined) {
-    const seenGroups = new Set();
-    for (let index = 0; index < data.communityOwnerSuccessors.length; index += 1) {
-      const normalizedGroupId = data.communityOwnerSuccessors[index].groupPublicId.toLowerCase();
-      if (seenGroups.has(normalizedGroupId)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['communityOwnerSuccessors', index, 'groupPublicId'],
-          message: 'Duplicate groupPublicId in communityOwnerSuccessors',
-        });
-      } else {
-        seenGroups.add(normalizedGroupId);
-      }
-    }
-  }
-});
+  externalRef,
+}).strict();
+
+export const closureRequestBodySchema = z.object({
+  reason,
+  stepUpPassword,
+  communityOwnerSuccessors,
+}).strict();
+
+export const closureDecisionBodySchema = z.object({ decision: z.enum(['approve', 'reject', 'cancel']), stepUpPassword }).strict();
 
 export const orgListQuerySchema = z.object({
   search: z.string().max(200).optional().default(''),
@@ -114,7 +102,9 @@ export const orgListQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).max(1_000_000).optional().default(0),
 }).strict();
 
-export const closureSuccessorQuerySchema = z.object({ q: z.string().max(100).optional().default('') }).strict();
+export const closureSuccessorQuerySchema = z.object({ q: z.string().max(100).optional().default(''), organizationId: uuid.optional() }).strict();
+export const successorQuerySchema = z.object({ q: z.string().max(100).optional().default('') }).strict();
+export const groupOwnerBodySchema = z.object({ userPublicId: uuid, reason }).strict();
 
 export const userListQuerySchema = z.object({
   search: z.string().max(255).optional().default(''),
@@ -128,12 +118,17 @@ export const userListQuerySchema = z.object({
 }).strict();
 
 // --- Audit viewer query schema ---
+// Codes whose label in the reader's language matches the search text, as a comma-separated list.
+const codeList = z.string().max(6000).regex(/^[A-Za-z_]+(?:,[A-Za-z_]+)*$/u).transform((value) => value.split(',')).optional();
+
 export const auditLogQuerySchema = z.object({
   dateFrom: z.string().optional(),
   dateTo: z.string().optional(),
   actionType: z.string().optional(),
   outcome: z.enum(['success', 'denied', 'failed']).optional(),
   q: z.string().trim().max(100).optional(),
+  qActions: codeList,
+  qTargetTypes: codeList,
   sortBy: z.enum(['createdAt', 'actionType']).optional(),
   sortOrder: z.enum(['asc', 'desc']).optional(),
   limit: z.preprocess((value) => value === undefined ? 20 : Number(value), z.union([z.literal(20), z.literal(100)])),
