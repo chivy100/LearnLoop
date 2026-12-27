@@ -5,6 +5,7 @@ function pulseDto(row) {
   return Object.freeze({
     id: String(row.id),
     confidenceLevel: row.confidence_score === null ? null : Number(row.confidence_score),
+    difficultyLevel: row.difficulty_level === null ? null : Number(row.difficulty_level),
     progressNote: row.progress_note,
     difficultTopic: row.difficult_topic,
     needsHelp: row.needs_help === null ? null : Boolean(row.needs_help),
@@ -53,11 +54,11 @@ export function createLearningPulseRepository() {
         `INSERT INTO learning_pulses
            (user_id, organization_id, cohort_id, confidence_score, difficulty_level, notes,
             progress_note, difficult_topic, needs_help, submitted_at)
-         VALUES (?, ?, ${ACTIVE_COHORT_SQL}, ?, NULL, NULL, ?, ?, ?, UTC_TIMESTAMP(3))`,
-        [userId, organizationId, userId, organizationId, input.confidenceLevel, input.progressNote, input.difficultTopic, input.needsHelp],
+         VALUES (?, ?, ${ACTIVE_COHORT_SQL}, ?, ?, NULL, ?, ?, ?, UTC_TIMESTAMP(3))`,
+        [userId, organizationId, userId, organizationId, input.confidenceLevel, input.difficultyLevel, input.progressNote, input.difficultTopic, input.needsHelp],
       );
       const [rows] = await tx.execute(
-        `SELECT id, confidence_score, progress_note, difficult_topic, needs_help, submitted_at
+        `SELECT id, confidence_score, difficulty_level, progress_note, difficult_topic, needs_help, submitted_at
          FROM learning_pulses WHERE id = ? AND user_id = ? AND organization_id <=> ? LIMIT 1`,
         [result.insertId, userId, organizationId],
       );
@@ -65,7 +66,7 @@ export function createLearningPulseRepository() {
       return pulseDto(rows[0]);
     },
     async list(tx, { userId, organizationId, list = null }) {
-      const select = `SELECT id, confidence_score, progress_note, difficult_topic, needs_help, submitted_at
+      const select = `SELECT id, confidence_score, difficulty_level, progress_note, difficult_topic, needs_help, submitted_at
          FROM learning_pulses
          WHERE user_id = ? AND organization_id <=> ?`;
       if (list) {

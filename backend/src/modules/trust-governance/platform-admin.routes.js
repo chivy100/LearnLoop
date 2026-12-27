@@ -47,6 +47,7 @@ export function createPlatformAdminRouter({
 
   router.get('/orgs', authenticateMiddleware, requirePlatformAdmin, controller.listOrganizations);
   router.get('/users', authenticateMiddleware, requirePlatformAdmin, controller.listUsers);
+  router.get('/users/:userId/closure-successors', authenticateMiddleware, requirePlatformAdmin, controller.listClosureSuccessors);
   router.get('/orgs/:orgId/org-admins', authenticateMiddleware, requirePlatformAdmin, controller.listOrgAdmins);
 
   router.post('/orgs', requireRateLimit, authenticateMiddleware, requirePlatformAdmin, platformAdminActorLimiter, requireJsonContentType, parseBody, jsonParseErrorMapper, controller.createDraftOrganization);

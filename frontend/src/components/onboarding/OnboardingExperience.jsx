@@ -18,6 +18,15 @@ import {
 } from './tour-steps.js';
 import { t } from '../../i18n/locale.js';
 
+// Putting the tour off lasts for the browser session, also after a reload or a change of workspace.
+const PAUSED_PREFIX = 'learnloop.onboarding.paused:';
+function readPaused(scopeKey) {
+  try { return window.sessionStorage.getItem(PAUSED_PREFIX + scopeKey) === '1'; } catch { return false; }
+}
+function rememberPaused(scopeKey) {
+  try { window.sessionStorage.setItem(PAUSED_PREFIX + scopeKey, '1'); } catch { /* only this page remembers it */ }
+}
+
 export default function OnboardingExperience() {
   const { status: authStatus, user, platformRoles = [], activeOrganizationPublicId } = useAuth();
   const location = useLocation();
@@ -41,6 +50,7 @@ export default function OnboardingExperience() {
   const restoreFocusRef = useRef(null);
   const requestSequenceRef = useRef(0);
   const loadedScopeRef = useRef(null);
+  const recordedRef = useRef(new Set());
 
   const isAuthReady = authStatus === 'authenticated' && Boolean(user);
 
@@ -71,12 +81,16 @@ export default function OnboardingExperience() {
     : (onPlatformRoute || (!organizationPublicId && hasPlatformRole)
         ? 'platform'
         : (organizationPublicId ? 'organization' : 'personal'));
-  const scopeObject = useMemo(() => ({
+  const pageScope = useMemo(() => ({
     contextType,
     organizationPublicId: contextType === 'organization' ? organizationPublicId : null,
     groupPublicId: contextType === 'group' ? groupPublicId : null,
   }), [contextType, organizationPublicId, groupPublicId]);
-  const scopeKey = `${userKey}:${contextType}:${scopeObject.organizationPublicId || scopeObject.groupPublicId || 'self'}`;
+  // A tour visits pages of other areas. It keeps the scope it started in until it ends or the person
+  // switches workspace, so opening one of its pages never ends it.
+  const [tourScope, setTourScope] = useState(null);
+  const scopeObject = tourScope?.workspace === organizationPublicId && tourScope.user === userKey ? tourScope.scope : pageScope;
+  const scopeKey = `${userKey}:${scopeObject.contextType}:${scopeObject.organizationPublicId || scopeObject.groupPublicId || 'self'}`;
 
   const visibleData = data && loadedScopeRef.current === scopeKey ? data : null;
 
@@ -93,8 +107,9 @@ export default function OnboardingExperience() {
       loadedScopeRef.current = scopeKey;
       setData(null);
       setTour(null);
+      setTourScope(null);
       setReplayMode(false);
-      setPausedInSession(false);
+      setPausedInSession(readPaused(scopeKey));
       setShowCompletion(false);
       setTourNotice('');
     }
@@ -196,11 +211,17 @@ export default function OnboardingExperience() {
     return () => { clearTimeout(timer); window.removeEventListener('resize', onResize); };
   }, [tour]);
 
-  const startTour = useCallback(async ({ isReplay = false } = {}) => {
+  const putOff = useCallback(() => {
+    rememberPaused(scopeKey);
+    setPausedInSession(true);
+  }, [scopeKey]);
+
+  /** Opened from the help page: a finished tour is shown again, an unfinished one goes on and is recorded. */
+  const startTour = useCallback(async ({ fromHelp = false } = {}) => {
     if (busyKey || !isAuthReady) return;
     setBusyKey('tour-start');
     setShowCompletion(false);
-    setPausedInSession(false);
+    putOff();
     restoreFocusRef.current = document.activeElement;
 
     let currentData = visibleData;
@@ -221,7 +242,8 @@ export default function OnboardingExperience() {
     }
 
     try {
-      if (isReplay) {
+      setTourScope({ scope: scopeObject, workspace: organizationPublicId, user: userKey });
+      if (fromHelp && !['PENDING', 'IN_PROGRESS'].includes(currentData.onboardingStatus)) {
         // Strictly read-only authorization check: NEVER mutates COMPLETED progress.
         await onboardingApi.update({ programVersion: currentData.programVersion, action: 'replay' }, scopeObject);
         setReplayMode(true);
@@ -230,6 +252,7 @@ export default function OnboardingExperience() {
       } else {
         await onboardingApi.update({ programVersion: currentData.programVersion, action: 'start_tour' }, scopeObject);
         setReplayMode(false);
+        recordedRef.current = new Set(candidates.filter((step) => step.progressStatus).map((step) => step.key));
         setTour(candidates);
         // PENDING ALWAYS starts at step 0 (Introduction).
         // resumeStepKey is ONLY honored for a genuinely IN_PROGRESS session and validated against candidates.
@@ -241,14 +264,15 @@ export default function OnboardingExperience() {
       setTourNotice('');
     } catch {
       setTour(null);
+      setTourScope(null);
       setError(true);
     } finally {
       setBusyKey(null);
     }
-  }, [busyKey, isAuthReady, visibleData, load, scopeObject]);
+  }, [busyKey, isAuthReady, visibleData, load, scopeObject, organizationPublicId, userKey, putOff]);
 
   useEffect(() => {
-    const onReplay = () => { void startTour({ isReplay: true }); };
+    const onReplay = () => { void startTour({ fromHelp: true }); };
     window.addEventListener('learnloop:onboarding-replay', onReplay);
     return () => window.removeEventListener('learnloop:onboarding-replay', onReplay);
   }, [startTour]);
@@ -260,9 +284,14 @@ export default function OnboardingExperience() {
     });
   }, []);
 
+  const endTour = useCallback(() => {
+    setTour(null);
+    setTourScope(null);
+  }, []);
+
   const pauseTour = useCallback(async () => {
     if (replayMode) {
-      setTour(null);
+      endTour();
       setReplayMode(false);
       restoreFocus();
       return;
@@ -273,15 +302,53 @@ export default function OnboardingExperience() {
         await onboardingApi.update({ programVersion: visibleData.programVersion, action: 'pause_tour' }, scopeObject);
         await load();
       }
-      setPausedInSession(true);
-      setTour(null);
+      putOff();
+      endTour();
       restoreFocus();
     } catch {
       setError(true);
     } finally {
       setBusyKey(null);
     }
-  }, [replayMode, visibleData, scopeObject, load, restoreFocus]);
+  }, [replayMode, visibleData, scopeObject, load, restoreFocus, putOff, endTour]);
+
+  const dismissTour = useCallback(async () => {
+    setBusyKey('tour-pause');
+    try {
+      if (visibleData?.programVersion) {
+        await onboardingApi.skipTour(visibleData.programVersion, scopeObject);
+        await load();
+      }
+      putOff();
+      endTour();
+      restoreFocus();
+    } catch {
+      setError(true);
+    } finally {
+      setBusyKey(null);
+    }
+  }, [visibleData, scopeObject, load, restoreFocus, putOff, endTour]);
+
+  /** Steps passed over by jumping ahead are recorded as skipped, so the tour can still be finished. */
+  const jumpToStep = useCallback(async (target) => {
+    const index = Math.max(0, Math.min(tour.length - 1, target));
+    const passed = replayMode ? [] : tour.slice(tourIndex, index).filter((step) => !recordedRef.current.has(step.key));
+    if (passed.length > 0) {
+      setBusyKey('tour-jump');
+      try {
+        for (const step of passed) {
+          await onboardingApi.update({ programVersion: visibleData.programVersion, action: 'skip_step', stepKey: step.key }, scopeObject);
+          recordedRef.current.add(step.key);
+        }
+      } catch {
+        setError(true);
+        return;
+      } finally {
+        setBusyKey(null);
+      }
+    }
+    setTourIndex(index);
+  }, [tour, tourIndex, replayMode, visibleData, scopeObject]);
 
   const nextTourStep = useCallback(async () => {
     const current = tour?.[tourIndex];
@@ -290,7 +357,7 @@ export default function OnboardingExperience() {
     if (replayMode) {
       if (tourIndex + 1 < tour.length) setTourIndex((idx) => idx + 1);
       else {
-        setTour(null);
+        endTour();
         setReplayMode(false);
         restoreFocus();
       }
@@ -303,11 +370,12 @@ export default function OnboardingExperience() {
         { programVersion: visibleData.programVersion, action: 'complete_step', stepKey: current.key },
         scopeObject,
       );
+      recordedRef.current.add(current.key);
       if (tourIndex + 1 < tour.length) {
         setTourIndex((idx) => idx + 1);
       } else {
-        setTour(null);
         const refreshed = await load();
+        endTour();
         // ONLY show CompletionModal when backend authoritatively confirms COMPLETED.
         if (result?.onboardingStatus === 'COMPLETED' || refreshed?.onboardingStatus === 'COMPLETED') {
           setShowCompletion(true);
@@ -320,7 +388,7 @@ export default function OnboardingExperience() {
     } finally {
       setBusyKey(null);
     }
-  }, [tour, tourIndex, replayMode, visibleData, scopeObject, load, restoreFocus]);
+  }, [tour, tourIndex, replayMode, visibleData, scopeObject, load, restoreFocus, endTour]);
 
   const updateChecklistStep = useCallback(async (stepKey, action) => {
     if (!visibleData?.programVersion) return;
@@ -432,8 +500,9 @@ export default function OnboardingExperience() {
               onboardingStatus={visibleData.onboardingStatus}
               progressSummary={visibleData.progressSummary}
               busy={busyKey === 'tour-start' || busyKey === 'tour-pause'}
-              onStart={() => void startTour({ isReplay: false })}
+              onStart={() => void startTour()}
               onPause={() => void pauseTour()}
+              onDismiss={() => void dismissTour()}
             />
           )}
 
@@ -446,7 +515,7 @@ export default function OnboardingExperience() {
               replayMode={replayMode}
               anchorFound={anchorFound}
               busy={Boolean(busyKey)}
-              onJumpToIndex={(idx) => setTourIndex(Math.max(0, Math.min(tour.length - 1, idx)))}
+              onJumpToIndex={(idx) => void jumpToStep(idx)}
               onBack={() => setTourIndex((idx) => Math.max(0, idx - 1))}
               onNext={() => void nextTourStep()}
               onPause={() => void pauseTour()}

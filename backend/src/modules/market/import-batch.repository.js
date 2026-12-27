@@ -65,11 +65,11 @@ export function createMarketImportBatchRepository({ dbGateway, logger = null } =
       requireTransaction(tx);
       const id = normalizeMarketSourceId(sourceId);
       const [rows] = await tx.execute(
-        `SELECT id, status, geography_default FROM data_sources WHERE id = ? LIMIT 1${forUpdate ? ' FOR UPDATE' : ''}`,
+        `SELECT id, status, source_kind, geography_default FROM data_sources WHERE id = ? LIMIT 1${forUpdate ? ' FOR UPDATE' : ''}`,
         [id],
       );
       const row = rows[0];
-      return row ? Object.freeze({ id: String(row.id), status: row.status, geographyDefault: row.geography_default }) : null;
+      return row ? Object.freeze({ id: String(row.id), status: row.status, sourceKind: row.source_kind, geographyDefault: row.geography_default }) : null;
     },
 
     async findByIdempotencyKey(tx, idempotencyKey, { forUpdate = false } = {}) {
@@ -134,13 +134,14 @@ export function createMarketImportBatchRepository({ dbGateway, logger = null } =
       if (!Array.isArray(rows) || rows.length === 0) return;
       for (let offset = 0; offset < rows.length; offset += 100) {
         const chunk = rows.slice(offset, offset + 100);
-        const values = chunk.map(() => '(?, ?, NULL, ?, NULL, ?, ?, ?, ?, ?, COALESCE(?, UTC_TIMESTAMP(3)), ?, ?, ?, ?)').join(', ');
+        const values = chunk.map(() => '(?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, UTC_TIMESTAMP(3)), ?, ?, ?, ?, ?)').join(', ');
         const params = [];
         for (const row of chunk) {
           params.push(
             row.dataSourceId,
             row.importBatchId,
             row.title,
+            row.canonicalRoleId ?? null,
             row.careerLevel,
             row.geographyScope,
             row.locationLabel,
@@ -150,6 +151,7 @@ export function createMarketImportBatchRepository({ dbGateway, logger = null } =
             row.sourcePublishedAt,
             row.freshnessStatus,
             row.dedupFingerprint,
+            row.sourceUrlFingerprint ?? row.dedupFingerprint ?? null,
             'source_url_v1',
           );
         }
@@ -157,7 +159,7 @@ export function createMarketImportBatchRepository({ dbGateway, logger = null } =
           `INSERT INTO job_postings
             (data_source_id, import_batch_id, external_record_id, title, canonical_role_id,
              career_level, geography_scope, location_label, description_summary, source_url,
-             collected_at, source_published_at, freshness_status, dedup_fingerprint, fingerprint_version)
+             collected_at, source_published_at, freshness_status, dedup_fingerprint, source_url_fingerprint, fingerprint_version)
            VALUES ${values}`,
           params,
         );
@@ -169,6 +171,67 @@ export function createMarketImportBatchRepository({ dbGateway, logger = null } =
           });
         }
       }
+    },
+
+    /** Active roles, and every name, code and alias of an active skill. */
+    async loadTaxonomy(tx) {
+      requireTransaction(tx);
+      const [roles] = await tx.execute(
+        "SELECT id, code, name, domain_track FROM canonical_roles WHERE status = 'active' ORDER BY id ASC",
+      );
+      const [skillTerms] = await tx.execute(
+        `SELECT id, name, name AS term, 1 AS priority FROM canonical_skills WHERE status = 'active'
+         UNION ALL SELECT id, name, code, 2 FROM canonical_skills WHERE status = 'active'
+         UNION ALL SELECT s.id, s.name, a.alias_display, 3
+           FROM skill_aliases AS a JOIN canonical_skills AS s ON s.id = a.canonical_skill_id AND s.status = 'active'
+         ORDER BY priority ASC, id ASC`,
+      );
+      return {
+        roles: roles.map((row) => ({ id: String(row.id), code: row.code, name: row.name, domainTrack: row.domain_track })),
+        skillTerms: skillTerms.map((row) => ({ id: String(row.id), name: row.name, term: row.term })),
+      };
+    },
+
+    async linkPostingSkills(tx, batchId, links) {
+      requireTransaction(tx);
+      const [postings] = await tx.execute(
+        'SELECT id, source_url_fingerprint FROM job_postings WHERE import_batch_id = ?', [batchId],
+      );
+      const idByFingerprint = new Map(postings.map((row) => [row.source_url_fingerprint, row.id]));
+      const pairs = links.flatMap(({ urlFingerprint, skillIds }) => {
+        const postingId = idByFingerprint.get(urlFingerprint);
+        if (postingId === undefined) {
+          throw new AppError({ statusCode: 500, code: 'INTERNAL_ERROR', message: 'An imported posting could not be linked to its skills' });
+        }
+        return skillIds.map((skillId) => [postingId, skillId]);
+      });
+      for (let offset = 0; offset < pairs.length; offset += 500) {
+        const chunk = pairs.slice(offset, offset + 500);
+        await tx.execute(
+          `INSERT INTO job_posting_skills (job_posting_id, canonical_skill_id, extraction_source)
+           VALUES ${chunk.map(() => "(?, ?, 'import')").join(', ')}`,
+          chunk.flat(),
+        );
+      }
+    },
+
+    async insertImportReport(tx, report) {
+      requireTransaction(tx);
+      const [inserted] = await tx.execute(
+        `INSERT INTO market_reports
+          (public_id, canonical_role_id, geography_scope, period_start_date, period_end_date, sample_size,
+           freshness_unknown_count, provenance_summary, metrics_snapshot_json, generated_by_user_id,
+           generated_at, created_at, updated_at)
+         VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+        [report.publicId, report.geographyScope, report.periodStart, report.periodEnd, report.sampleSize,
+          report.freshnessUnknownCount, `${report.sampleSize} job posting(s) imported from a CSV file for one vetted source.`,
+          JSON.stringify(report.snapshot), report.generatedByUserId],
+      );
+      await tx.execute(
+        `INSERT INTO market_report_sources (market_report_id, data_source_id, record_count_contributed, created_at, updated_at)
+         VALUES (?, ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+        [inserted.insertId, normalizeMarketSourceId(report.sourceId), report.sampleSize],
+      );
     },
 
     async commitBatch(tx, batchId, { committedRowNumbers, duplicateRowNumbers } = {}) {

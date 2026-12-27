@@ -43,5 +43,8 @@ export const patchPlatformModeratorRole = (client, userPublicId, { action, reaso
     stepUpPassword,
   }).then(dataOf);
 
-export const patchPlatformUserStatus = (client, userPublicId, { status, reason, stepUpPassword, incidentRef }) =>
-  client.patch(`/admin/users/${encodeURIComponent(userPublicId)}/status`, { status, reason, stepUpPassword, ...(incidentRef && { incidentRef }) }).then(dataOf);
+export const patchPlatformUserStatus = (client, userPublicId, { status, reason, stepUpPassword, incidentRef, communityOwnerSuccessors }) =>
+  client.patch(`/admin/users/${encodeURIComponent(userPublicId)}/status`, { status, reason, stepUpPassword, ...(incidentRef && { incidentRef }), ...(communityOwnerSuccessors?.length && { communityOwnerSuccessors }) }).then(dataOf);
+
+export const getClosureSuccessors = (client, userPublicId, { q = '', signal } = {}) =>
+  client.get(`/admin/users/${encodeURIComponent(userPublicId)}/closure-successors`, { params: q ? { q } : {}, signal }).then(dataOf);

@@ -58,6 +58,7 @@ const SKILL_LIST = Object.freeze({ search: ['skill_name', 'skill_code'], sorts: 
 const REVIEW_LIST = Object.freeze({ search: ['title', 'skill_name', 'owner_display_name'], sorts: { createdAt: 'created_at', title: 'title' }, defaultSort: 'createdAt', defaultOrder: 'asc', tiebreak: 'evidence_id', ownsPaging: false });
 const GOAL_LIST = Object.freeze({ search: ['role_name', 'role_code'], sorts: { updatedAt: 'updated_at', targetDate: 'target_date', role: 'role_name' }, filters: { status: 'status' }, defaultSort: 'updatedAt', defaultOrder: 'desc', tiebreak: 'id', ownsPaging: false });
 const ROADMAP_LIST = Object.freeze({ search: ['title'], sorts: { updatedAt: 'updated_at', createdAt: 'created_at', title: 'title' }, defaultSort: 'updatedAt', defaultOrder: 'desc', tiebreak: 'id', ownsPaging: false });
+const SHARED_JOURNAL_LIST = Object.freeze({ search: ['title', 'owner_display_name'], sorts: { sharedAt: 'granted_at', title: 'title' }, defaultSort: 'sharedAt', defaultOrder: 'desc', tiebreak: 'consent_id', ownsPaging: false });
 const JOURNAL_LIST = Object.freeze({ search: ['title', 'body'], sorts: { createdAt: 'created_at', updatedAt: 'updated_at', title: 'title' }, defaultSort: 'createdAt', defaultOrder: 'desc', tiebreak: 'id', ownsPaging: false });
 
 export function createPersonalGrowthService({
@@ -825,6 +826,37 @@ export function createPersonalGrowthService({
         const mapped = rows.map((row) => ({ consentId: String(row.id), grantee: { publicId: row.grantee_public_id, displayName: row.grantee_display_name }, organizationPublicId: row.organization_public_id, purpose: row.purpose_code, status: row.status, grantedAt: row.granted_at, revokedAt: row.revoked_at }));
         const page = buildCursorPage(mapped, limit, (item) => [toCursorTimestamp(item.grantedAt), item.consentId]);
         return paginated ? page : page.items;
+      });
+    },
+    async listSharedJournals({ query = undefined, authContext, organizationPublicId, pagination = null, paginated = false }) {
+      const readerUserId = requireOwner(authContext);
+      const { limit, cursor } = normalizeServicePagination(pagination);
+      const list = parseListQuery(query, SHARED_JOURNAL_LIST);
+      const decoded = decodeCursor(cursor, (tuple) => tuple.length === 2 && isTimestampCursorValue(tuple[0]) && isPositiveIdString(tuple[1]));
+      return requireCoordinator().runAuthorizedTransaction({
+        loadContext: (tx) => loadOrgActorContext(tx, { actorUserId: readerUserId, organizationPublicId }),
+        lockAuthorizedResources: ({ tx, liveContext }) =>
+          lockOrgActorContext(tx, { actorUserId: readerUserId, organizationPublicId, initialContext: liveContext }),
+        authzCriteria: { expectedTokenVersion: authContext.tokenVersion, requiredOrgRoles: ['instructor', 'mentor'], isMutation: false },
+        action: async ({ tx, liveContext }) => {
+          const organizationId = liveContext.orgScope.organization.id;
+          const found = await repository.listSharedJournalsForReader(tx, { organizationId, readerUserId, decoded, limit, list });
+          const mapped = found.rows.map((row) => ({
+            id: String(row.id),
+            consentId: String(row.consent_id),
+            title: row.title,
+            owner: { publicId: row.owner_public_id, displayName: row.owner_display_name },
+            purpose: row.purpose_code,
+            consentGrantedAt: row.granted_at,
+            updatedAt: row.updated_at,
+            organizationPublicId,
+          }));
+          if (list) return { items: mapped, pagination: found.pagination };
+          const page = buildCursorPage(mapped, limit, (item) => [toCursorTimestamp(item.consentGrantedAt), item.consentId]);
+          return paginated ? page : page.items;
+        },
+        auditEvent: null,
+        retrySafe: false,
       });
     },
     async getSharedJournal({ authContext, organizationPublicId, journalId: rawId }) {

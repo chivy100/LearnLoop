@@ -47,6 +47,7 @@ const PersonalGrowthPage = lazy(() => import('./pages/PersonalGrowthPage.jsx'));
 const EvidenceReviewPage = lazy(() => import('./pages/EvidenceReviewPage.jsx'));
 const PublicProfilePage = lazy(() => import('./pages/PublicProfilePage.jsx'));
 const SharedJournalPage = lazy(() => import('./pages/SharedJournalPage.jsx'));
+const SharedJournalsInboxPage = lazy(() => import('./pages/SharedJournalsInboxPage.jsx'));
 
 function RootRedirect() {
   const { status } = useAuth();
@@ -127,6 +128,7 @@ function RouteTree() {
             <Route path="/app" element={<WorkspaceDashboardPage />} />
             <Route path="/settings/account" element={<AccountSettingsPage />} />
             <Route path="/profiles/:publicUserRef" element={<PublicProfilePage />} />
+            <Route path="/orgs/:orgId/shared-journals" element={<SharedJournalsInboxPage />} />
             <Route path="/orgs/:orgId/shared-journals/:journalId" element={<SharedJournalPage />} />
             <Route path="/orgs/:orgId/admin/members" element={<OrgMemberAssignmentPage />} />
             <Route path="/orgs/:orgId/admin/audit-logs" element={<AuditLogViewerPage scope="organization" />} />

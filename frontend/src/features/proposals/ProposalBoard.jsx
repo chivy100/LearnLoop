@@ -23,7 +23,7 @@ function LegacyReview({ proposal, disabled, onReview }) {
       <div className="flex flex-wrap gap-2">
         <Button type="button" disabled={blocked} onClick={() => send('approve')}>{t('Đồng ý')}</Button>
         <Button type="button" variant="secondary" disabled={blocked} onClick={() => send('reject')}>{t('Không đồng ý')}</Button>
-        <Button type="button" variant="ghost" disabled={blocked} onClick={() => send('recuse')}>{t('Tôi có xung đột lợi ích')}</Button>
+        <Button type="button" variant="quiet" disabled={blocked} onClick={() => send('recuse')}>{t('Tôi có xung đột lợi ích')}</Button>
       </div>
     </div>
   );

@@ -12,10 +12,10 @@ import {
   extractImportErrorDetails,
   formatFreshnessState,
   generateImportIdempotencyKey,
-  hasNonEmptyTaxonomyData,
   isConfirmableBatch,
   MARKET_IMPORT_FIELDS,
   MARKET_IMPORT_LIMITS,
+  MARKET_IMPORT_SKIP,
   MARKET_IMPORT_STEPS,
   importFieldLabel,
   marketImportBatchesApi,
@@ -41,6 +41,12 @@ const ROW_STATUS_LABELS = Object.freeze({
   invalid: t('Không hợp lệ'),
 });
 
+const SOURCE_KINDS = Object.freeze([
+  ['real', t('Dữ liệu thực tế')],
+  ['synthetic', t('Dữ liệu minh họa')],
+]);
+const SOURCE_KIND_LABELS = Object.freeze(Object.fromEntries(SOURCE_KINDS));
+
 function computeActiveStep({ batch, inspected, staged }) {
   if (!batch || !inspected) return 1;
   if (!staged) return 2;
@@ -55,6 +61,7 @@ export default function MarketImportsAdminPage() {
   const [sources, setSources] = useState([]);
   const [sourcesLoading, setSourcesLoading] = useState(false);
   const [sourceId, setSourceId] = useState('');
+  const [sourceError, setSourceError] = useState('');
   const [file, setFile] = useState(null);
   const [fileError, setFileError] = useState('');
   const [fileInputKey, setFileInputKey] = useState(0);
@@ -79,10 +86,8 @@ export default function MarketImportsAdminPage() {
     try {
       const result = await marketSourcesApi.list({ status: 'verified_active', limit: 100, signal });
       setSources(result.items || []);
-      setSourceId((current) => {
-        if (current && (result.items || []).some((item) => item.id === current)) return current;
-        return result.items?.[0]?.id || '';
-      });
+      // Never pick a source for the admin: real and demo data must not be mixed up by accident.
+      setSourceId((current) => ((result.items || []).some((item) => item.id === current) ? current : ''));
     } catch (requestError) {
       if (requestError?.code !== 'ERR_CANCELED') {
         setError(requestError);
@@ -101,6 +106,8 @@ export default function MarketImportsAdminPage() {
   }, [isPlatformAdmin, loadVerifiedSources]);
 
   function resetBatchFlow() {
+    setSourceId('');
+    setSourceError('');
     setIdempotencyKey(generateImportIdempotencyKey());
     setBatch(null);
     setInspected(null);
@@ -134,19 +141,15 @@ export default function MarketImportsAdminPage() {
     }
   }
 
+  const selectedSource = sources.find((item) => item.id === sourceId) ?? null;
+
   async function handleInspect(event) {
     event.preventDefault();
     if (busyAction) return;
-    if (!sourceId) {
-      setFileError(t('Vui lòng chọn một nguồn dữ liệu thị trường đã xác minh và đang hoạt động.'));
-      return;
-    }
-    const validationMessage = validateImportFileClient(file);
-    if (validationMessage) {
-      setFileError(validationMessage);
-      return;
-    }
-    setFileError('');
+    const validationMessage = validateImportFileClient(file) || '';
+    setSourceError(selectedSource ? '' : t('Hãy chọn nguồn để nhập dữ liệu.'));
+    setFileError(validationMessage);
+    if (!selectedSource || validationMessage) return;
     setError(null);
     setErrorDetails([]);
     setNotice('');
@@ -163,6 +166,8 @@ export default function MarketImportsAdminPage() {
           id: created.id,
           status: created.status,
           sourceId,
+          sourceName: cleanSyntheticTitle(selectedSource.name),
+          sourceKind: selectedSource.sourceKind,
           originalFilename: file.name,
           idempotencyKey,
         };
@@ -211,8 +216,8 @@ export default function MarketImportsAdminPage() {
       setBatch((current) => (current ? { ...current, status: result.status } : current));
       setNotice(
         result.replayed
-          ? t('Đã tải lại bản xem trước nạp tạm của lô #{id}. Tin tuyển dụng thực tế chưa thay đổi.', { id: batch.id })
-          : t('Đã nạp tạm lô #{id} để rà soát. Chưa có dữ liệu tuyển dụng thực tế nào bị thay đổi.', { id: batch.id }),
+          ? t('Đã tải lại bản xem trước nạp tạm của lô #{id}. Chưa có tin nào được ghi.', { id: batch.id })
+          : t('Đã nạp tạm lô #{id} để rà soát. Chưa có tin nào được ghi.', { id: batch.id }),
       );
     } catch (requestError) {
       setError(requestError);
@@ -231,6 +236,7 @@ export default function MarketImportsAdminPage() {
     try {
       const result = await marketImportBatchesApi.confirmBatch({
         batchId: batch.id,
+        sourceKind: batch.sourceKind,
         idempotencyKey: batch.idempotencyKey,
       });
       setBatch((current) => (current ? { ...current, status: result.status } : current));
@@ -238,7 +244,7 @@ export default function MarketImportsAdminPage() {
       setNotice(
         result.replayed
           ? t('Lô #{id} đã được xác nhận trước đó (phát lại idempotent).', { id: batch.id })
-          : t('Đã xác nhận lô #{id}. Tất cả tin tuyển dụng hợp lệ đã được đưa vào hệ thống.', { id: batch.id }),
+          : t('Đã xác nhận lô #{id}: đã thêm {added} tin, bỏ qua {skipped} tin vừa được nhập trước đó.', { id: batch.id, added: result.committedRowCount ?? 0, skipped: result.duplicateRowCount ?? 0 }),
       );
     } catch (requestError) {
       setError(requestError);
@@ -287,7 +293,8 @@ export default function MarketImportsAdminPage() {
 
   const activeStep = computeActiveStep({ batch, inspected, staged });
   const rowIssues = staged ? collectImportRowIssues(staged.previewRows) : [];
-  const taxonomyBlocked = staged ? hasNonEmptyTaxonomyData(staged.previewRows) : false;
+  const showTaxonomy = (staged?.previewRows ?? []).some((row) => row.taxonomy?.role || row.taxonomy?.skills?.length || row.warnings?.length);
+  const hasUnmatchedNames = (staged?.previewRows ?? []).some((row) => row.warnings?.length);
   const confirmable = isConfirmableBatch(staged);
   const isTerminal = batch?.status === 'committed' || batch?.status === 'cancelled';
 
@@ -359,6 +366,8 @@ export default function MarketImportsAdminPage() {
           <dl className="profile-list">
             <div><dt>{t('Mã lô')}</dt><dd>#{batch.id}</dd></div>
             <div><dt>{t('Trạng thái')}</dt><dd><span className={`status-pill status-${batch.status}`}>{BATCH_STATUS_LABELS[batch.status] || batch.status}</span></dd></div>
+            <div><dt>{t('Nguồn')}</dt><dd>{batch.sourceName}</dd></div>
+            <div><dt>{t('Loại dữ liệu')}</dt><dd>{SOURCE_KIND_LABELS[batch.sourceKind]}</dd></div>
             <div><dt>{t('Tên tệp')}</dt><dd>{batch.originalFilename}</dd></div>
             <div><dt>{t('Khóa chống gửi trùng')}</dt><dd><code>{batch.idempotencyKey}</code></dd></div>
           </dl>
@@ -386,15 +395,31 @@ export default function MarketImportsAdminPage() {
                 <select
                   name="sourceId"
                   value={sourceId}
-                  onChange={(event) => setSourceId(event.target.value)}
+                  onChange={(event) => { setSourceId(event.target.value); setSourceError(''); }}
                   disabled={Boolean(batch) || Boolean(busyAction)}
+                  aria-invalid={Boolean(sourceError)}
+                  aria-describedby={sourceError ? 'csv-source-error' : undefined}
                 >
-                  {sources.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {cleanSyntheticTitle(item.name)} ({item.sourceKind === 'synthetic' ? t('dữ liệu minh họa') : t('dữ liệu thực tế')})
-                    </option>
-                  ))}
+                  <option value="">{t('Chọn nguồn…')}</option>
+                  {SOURCE_KINDS.map(([kind, label]) => {
+                    const items = sources.filter((item) => item.sourceKind === kind);
+                    return items.length > 0 && (
+                      <optgroup key={kind} label={label}>
+                        {items.map((item) => (
+                          <option key={item.id} value={item.id}>{cleanSyntheticTitle(item.name)} ({label})</option>
+                        ))}
+                      </optgroup>
+                    );
+                  })}
                 </select>
+                {sourceError && <small className="field-error" id="csv-source-error" role="alert">{sourceError}</small>}
+                {selectedSource && (
+                  <small>
+                    {selectedSource.sourceKind === 'real'
+                      ? t('Nguồn đang hoạt động. Tin nhập vào sẽ hiện ở chế độ Thực tế.')
+                      : t('Nguồn đang hoạt động. Tin nhập vào sẽ hiện ở chế độ Demo.')}
+                  </small>
+                )}
               </label>
               <label className="field">
                 <span>{t('Tệp CSV (.csv, UTF-8) *')}</span>
@@ -437,8 +462,8 @@ export default function MarketImportsAdminPage() {
           <p className="muted-copy">
             {t('Ánh xạ từng tiêu đề cột sang đúng một trường chuẩn. Các tên gọi quen thuộc (')}<code>ingested_at</code>, <code>posted_at</code>, <code>provenance_url</code>{t(') được chọn sẵn tự động.')}
           </p>
-          <p className="import-warning" role="note">
-            <strong>{t('Chưa nhập được vai trò và kỹ năng từ tệp:')}</strong>{' '}{t('Dòng có giá trị ở cột')}{' '}<code>role</code>{' '}{t('hoặc')}{' '}<code>skills_raw</code>{' '}{t('sẽ bị đánh dấu không hợp lệ. Hãy để trống hai cột này.')}
+          <p className="muted-copy">
+            {t('Vai trò và kỹ năng được đối chiếu với danh mục đã duyệt. Tên chưa có trong danh mục sẽ được báo ở bước rà soát, không tự thêm vào danh mục. Cột nào không cần nhập, hãy chọn "Bỏ qua cột này".')}
           </p>
           {mappingError && <p className="alert alert-error" role="alert">{mappingError}</p>}
           <form className="market-source-form" onSubmit={handleStagePreview} noValidate>
@@ -471,6 +496,7 @@ export default function MarketImportsAdminPage() {
                           }}
                         >
                           <option value="">{t('Chọn trường đích…')}</option>
+                          <option value={MARKET_IMPORT_SKIP}>{t('Bỏ qua cột này')}</option>
                           {MARKET_IMPORT_FIELDS.map((field) => (
                             <option key={field.value} value={field.value}>
                               {field.label} ({field.value})
@@ -519,6 +545,8 @@ export default function MarketImportsAdminPage() {
                   <th scope="col">{t('Dòng')}</th>
                   <th scope="col">{t('Trạng thái')}</th>
                   <th scope="col">{t('Tiêu đề')}</th>
+                  {showTaxonomy && <th scope="col">{t('Vai trò')}</th>}
+                  {showTaxonomy && <th scope="col">{t('Kỹ năng')}</th>}
                   <th scope="col">{t('URL nguồn')}</th>
                   <th scope="col">{t('Thu thập lúc')}</th>
                   <th scope="col">{t('Nguồn đăng lúc')}</th>
@@ -539,6 +567,8 @@ export default function MarketImportsAdminPage() {
                       <td>{row.rowNumber ?? index + 1}</td>
                       <td><span className={`status-pill status-${rowStatus}`}>{ROW_STATUS_LABELS[rowStatus] || rowStatus}</span></td>
                       <td>{mapped.title || '—'}</td>
+                      {showTaxonomy && <td>{row.taxonomy?.role?.name || '—'}</td>}
+                      {showTaxonomy && <td>{(row.taxonomy?.skills ?? []).map((skill) => skill.name).join(', ') || '—'}</td>}
                       <td className="import-url-cell">{row.canonicalUrl || mapped.external_ref || '—'}</td>
                       <td>{mapped.collected_at || t('Mặc định UTC khi xác nhận')}</td>
                       <td>{freshness.status === 'known' ? freshness.label : '—'}</td>
@@ -562,9 +592,9 @@ export default function MarketImportsAdminPage() {
           <p className="fine-print">
             {t('Hiển thị chi tiết lỗi và trùng lặp trực tiếp trên giao diện để rà soát trước khi xác nhận.')}
           </p>
-          {taxonomyBlocked && (
-            <p className="import-warning" role="alert">
-              <strong>{t('Bước Xác nhận sẽ bị máy chủ chặn:')}</strong>{' '}{t('Một hoặc nhiều dòng hợp lệ chứa giá trị')}{' '}<code>role</code>{' '}{t('hoặc')}{' '}<code>skills_raw</code>{' '}{t('trong khi quy tắc ánh xạ danh mục chưa được phê duyệt.')}
+          {hasUnmatchedNames && (
+            <p className="import-warning" role="note">
+              {t('Có vai trò hoặc kỹ năng chưa nằm trong danh mục. Muốn gắn chúng vào tin, hãy hủy lô này, thêm tên vào danh mục rồi nhập lại tệp.')}
             </p>
           )}
           {rowIssues.length === 0 ? (
@@ -606,6 +636,13 @@ export default function MarketImportsAdminPage() {
           <p className="muted-copy">
             {t('Xác nhận sẽ ghi toàn bộ dòng hợp lệ trong một lần; nếu có lỗi thì không dòng nào được ghi. Chỉ tạo mới. URL đã tồn tại từ cùng nguồn không bao giờ bị ghi đè. Hủy sẽ đóng lô nhập mà không ghi dữ liệu nào.')}
           </p>
+          {!isTerminal && (
+            <p className={batch.sourceKind === 'real' ? 'import-warning' : 'notice'} role="note">
+              {batch.sourceKind === 'real'
+                ? t('Bạn sắp ghi vào nguồn dữ liệu thực tế: {name}. Người dùng sẽ thấy các tin này là tin thật.', { name: batch.sourceName })
+                : t('Bạn sắp ghi vào nguồn dữ liệu minh họa: {name}. Các tin này chỉ hiện ở chế độ Demo.', { name: batch.sourceName })}
+            </p>
+          )}
           {!isTerminal && !confirmable && (
             <p className="import-warning" role="status">
               {t('Lô này không có dòng nào có thể xác nhận (toàn bộ dòng không hợp lệ). Vui lòng hủy lô và tải lên tệp CSV đã sửa.')}
@@ -628,7 +665,7 @@ export default function MarketImportsAdminPage() {
               {busyAction === 'cancel' ? t('Đang hủy…') : t('Hủy lô')}
             </Button>
             {batch?.status === 'committed' && (
-              <Link className="button button-secondary" to="/market/jobs">{t('Xem việc làm IT')}</Link>
+              <Link className="button button-secondary" to={batch.sourceKind === 'synthetic' ? '/market/jobs?datasetType=synthetic' : '/market/jobs'}>{t('Xem việc làm IT')}</Link>
             )}
           </div>
         </Card>

@@ -32,5 +32,10 @@ test('an employer reads pooled classes without class ids or names', async () => 
   assert.deepEqual((await lonely.getAggregateContributorsAndTopics({ ...query, tx: oneClass, isEmployerOnly: true })).cells, []);
   const staff = await port.getAggregateContributorsAndTopics(query);
   assert.equal(staff.cells.length, 3);
+  assert.deepEqual([pooled.cells[0].metrics.meanConfidence, pooled.cells[0].metrics.difficultyRate], [4, 0]);
+  // Ten people behind the confidence figure say nothing about how many rated the difficulty.
+  const partly = { async execute() { return [[row(1, 'Class A', 'pool-x', 1), { ...row(2, 'Class B', 'pool-x', 2), difficulty_level: null }], []]; } };
+  const [cell] = (await port.getAggregateContributorsAndTopics({ ...query, tx: partly, isEmployerOnly: true })).cells;
+  assert.deepEqual([cell.metrics.meanConfidence, cell.metrics.difficultyRate], [4, null]);
 });
 

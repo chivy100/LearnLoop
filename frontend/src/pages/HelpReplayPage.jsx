@@ -192,12 +192,12 @@ export default function HelpReplayPage() {
       <PageHeader
         eyebrow={t('Trung tâm hướng dẫn')}
         title={t('Bắt đầu nhanh với LearnLoop')}
-        description={t('Xem hướng dẫn theo vai trò, tra cứu nhanh tính năng hoặc phát lại lượt giới thiệu tương tác bất kỳ lúc nào.')}
+        description={t('Xem hướng dẫn theo vai trò, tra cứu nhanh tính năng hoặc mở lượt giới thiệu tương tác bất kỳ lúc nào.')}
         titleId="help-title"
         actions={(
           <Button onClick={replay}>
             <Play size={15} aria-hidden="true" />
-            <span>{t('Phát lại hướng dẫn tương tác')}</span>
+            <span>{t('Mở hướng dẫn tương tác')}</span>
           </Button>
         )}
       />

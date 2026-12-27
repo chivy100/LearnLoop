@@ -7,8 +7,8 @@ export function registerCatalogue(locale, entries) {
 
 /**
  * Vietnamese is the source language: messages are written in Vietnamese and used
- * as lookup keys. English stays unreleased until `npm run i18n:coverage` reports
- * every message as translated; only then set EN_RELEASED to true.
+ * as lookup keys. English is offered while every message is translated, which
+ * `npm run i18n:coverage` and the tests check.
  */
 export const EN_RELEASED = true;
 export const LOCALE_STORAGE_KEY = 'learnloop.locale';
@@ -42,6 +42,13 @@ export function translate(locale, message, values) {
 /** Locale for dates and numbers, matching the interface language. */
 export function intlLocale() {
   return getLocale() === 'en' ? 'en-GB' : 'vi-VN';
+}
+
+/** A calendar day in the interface language; a plain "YYYY-MM-DD" is that day in every time zone. */
+export function formatDay(value) {
+  if (!value) return '';
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/u.test(value) ? `${value}T00:00:00` : value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(intlLocale());
 }
 
 export function t(message, values) {

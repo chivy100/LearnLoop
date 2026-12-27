@@ -28,7 +28,7 @@ export const REPORT_CATALOGUE = Object.freeze({
     allowedRoles: Object.freeze(['instructor', 'org_admin']),
     employerEligible: false,
     employerAllowedFields: Object.freeze([]),
-    allowedFields: Object.freeze(['meanConfidence', 'responseCount', 'distribution']),
+    allowedFields: Object.freeze(['meanConfidence', 'responseCount']),
     granularity: 'cohort',
   }),
   [REPORT_CODES.COHORT_PULSE_DIFFICULTY]: Object.freeze({
@@ -38,7 +38,7 @@ export const REPORT_CATALOGUE = Object.freeze({
     allowedRoles: Object.freeze(['instructor', 'org_admin']),
     employerEligible: false,
     employerAllowedFields: Object.freeze([]),
-    allowedFields: Object.freeze(['difficultyRate', 'responseCount', 'distribution']),
+    allowedFields: Object.freeze(['difficultyRate', 'responseCount']),
     granularity: 'cohort',
   }),
   [REPORT_CODES.COHORT_FEEDBACK_TOPICS]: Object.freeze({
@@ -58,7 +58,7 @@ export const REPORT_CATALOGUE = Object.freeze({
     allowedRoles: Object.freeze(['instructor', 'org_admin', 'employer']),
     employerEligible: true,
     employerAllowedFields: Object.freeze(['cohortPoolLabel', 'meanConfidence', 'difficultyRate']),
-    allowedFields: Object.freeze(['cohortPoolLabel', 'meanConfidence', 'difficultyRate', 'cohortCount']),
+    allowedFields: Object.freeze(['cohortPoolLabel', 'meanConfidence', 'difficultyRate']),
     granularity: 'org_comparable',
   }),
 });

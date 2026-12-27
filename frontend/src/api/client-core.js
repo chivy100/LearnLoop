@@ -113,8 +113,24 @@ export function createApiClient({
     if (!refreshPromise) {
       const startedInSessionGeneration = getSessionGeneration();
       refreshSessionGeneration = startedInSessionGeneration;
-      refreshPromise = rawClient
-        .post('/auth/refresh', undefined, { headers: { [CSRF_HEADER]: '1', 'Content-Type': 'application/json' } })
+      const attemptRefresh = async (retried = false) => {
+        try {
+          return await rawClient.post('/auth/refresh', undefined, { headers: { [CSRF_HEADER]: '1', 'Content-Type': 'application/json' } });
+        } catch (refreshError) {
+          const status = refreshError?.response?.status;
+          const refreshCode = errorCode(refreshError);
+          if (!retried && status === 409 && refreshCode === 'CONCURRENT_REFRESH_RETRY') {
+            const retryAfterHeader = Number(refreshError?.response?.headers?.['retry-after']);
+            const delayMs = Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
+              ? Math.min(retryAfterHeader * 1000, 2000)
+              : 1000;
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+            return attemptRefresh(true);
+          }
+          throw refreshError;
+        }
+      };
+      refreshPromise = attemptRefresh(false)
         .then((response) => {
           if (getSessionGeneration() !== startedInSessionGeneration) {
             throw new Error('Session changed while access token refresh was in progress');

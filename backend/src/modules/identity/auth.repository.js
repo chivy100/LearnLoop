@@ -9,6 +9,10 @@ function toMysqlTimestampOrNull(value) {
   return toMysqlUtcDatetime3(value);
 }
 
+// credentials.password_hash is NOT NULL, so "no password" is a value that no password can match.
+const NO_PASSWORD = '!';
+export const NO_PASSWORD_ALGORITHM = 'none';
+
 /**
  * Execute an atomic single-connection DB transaction with bounded retry ONLY for MySQL 1213 deadlock,
  * ZERO retry for MySQL 1205 lock timeout, and safe commit-before-domain-reject support for security revocations.
@@ -69,6 +73,10 @@ export async function runAuthTransaction(
   }
 }
 
+/** A role counts as new for this long, or until the person says they have seen it. */
+const NEW_ROLE_NOTICE_DAYS = 30;
+const ROLES_SEEN_KEY = 'roles_seen';
+
 async function loadActiveContextsWithExecutor(exec, userId) {
   const [roleRows] = await exec.execute(
     "SELECT role_code FROM platform_role_grants WHERE user_id = ? AND status = 'active' ORDER BY role_code ASC",
@@ -83,13 +91,17 @@ async function loadActiveContextsWithExecutor(exec, userId) {
             o.name AS organization_name,
             o.status AS organization_status,
             CAST(om.permission_version AS CHAR) AS permission_version,
-            mr.role_code AS role_code
+            mr.role_code AS role_code,
+            mr.updated_at AS role_granted_at,
+            (mr.updated_at > UTC_TIMESTAMP(3) - INTERVAL ${NEW_ROLE_NOTICE_DAYS} DAY
+              AND (seen.dismissed_at IS NULL OR mr.updated_at > seen.dismissed_at)) AS role_is_new
      FROM org_memberships om
      INNER JOIN organizations o ON o.id = om.organization_id
      LEFT JOIN membership_roles mr ON mr.org_membership_id = om.id AND mr.status = 'active'
+     LEFT JOIN user_contextual_dismissals seen ON seen.user_id = om.user_id AND seen.context_key = ?
      WHERE om.user_id = ? AND om.status = 'active' AND o.status = 'approved'
      ORDER BY o.id ASC, mr.role_code ASC`,
-    [userId],
+    [ROLES_SEEN_KEY, userId],
   );
 
   const orgMap = new Map();
@@ -103,11 +115,18 @@ async function loadActiveContextsWithExecutor(exec, userId) {
         organizationStatus: row.organization_status,
         permissionVersion: normalizeTokenVersionDecimal(row.permission_version ?? '1'),
         roles: [],
+        newRoles: [],
+        newRolesGrantedAt: null,
       };
       orgMap.set(row.organization_public_id, entry);
     }
     if (row.role_code) {
       entry.roles.push(row.role_code);
+      if (Number(row.role_is_new) === 1) {
+        const grantedAt = new Date(row.role_granted_at).toISOString();
+        entry.newRoles.push(row.role_code);
+        if (!entry.newRolesGrantedAt || grantedAt > entry.newRolesGrantedAt) entry.newRolesGrantedAt = grantedAt;
+      }
     }
   }
 
@@ -384,6 +403,34 @@ export function createAuthRepository({ dbGateway, auditWriter, logger = null }) 
     });
   }
 
+  /**
+   * Someone registered again with the address of an unverified account. Nobody has proved ownership yet,
+   * so the stored password may belong to a stranger: remove it and revoke the links that would activate it.
+   * From here only a set-password link sent to the address can activate the account.
+   */
+  async function discardUnverifiedPassword({ emailNormalized, now }) {
+    const nowSql = toMysqlTimestampOrNull(now);
+    return runAuthTransaction({ dbGateway, logger }, async (tx) => {
+      const [userRows] = await tx.execute(
+        'SELECT id, public_id, status FROM users WHERE email_normalized = ? LIMIT 1 FOR UPDATE',
+        [emailNormalized],
+      );
+      const user = userRows[0];
+      if (!user || user.status !== 'pending_verification') return { result: { discarded: false } };
+      await tx.execute(
+        `UPDATE user_security_tokens
+           SET revoked_at = ?, updated_at = ?
+           WHERE user_id = ? AND token_purpose = 'email_verification' AND consumed_at IS NULL AND revoked_at IS NULL`,
+        [nowSql, nowSql, user.id],
+      );
+      await tx.execute(
+        'UPDATE credentials SET password_hash = ?, hash_algorithm = ?, password_updated_at = ?, updated_at = ? WHERE user_id = ?',
+        [NO_PASSWORD, NO_PASSWORD_ALGORITHM, nowSql, nowSql, user.id],
+      );
+      return { result: { discarded: true } };
+    });
+  }
+
   async function resendEmailVerification({ emailNormalized, tokenHash, expiresAt, requestId, now, audit = true }) {
     const nowSql = toMysqlTimestampOrNull(now);
     const expiresSql = toMysqlTimestampOrNull(expiresAt);
@@ -401,6 +448,15 @@ export function createAuthRepository({ dbGateway, auditWriter, logger = null }) 
       const user = userRows[0];
       if (!user || user.status !== 'pending_verification') {
         return { result: { issued: false } };
+      }
+
+      // Without a password there is nothing a verification link may activate.
+      const [credentialRows] = await tx.execute(
+        'SELECT hash_algorithm FROM credentials WHERE user_id = ? LIMIT 1',
+        [user.id],
+      );
+      if (credentialRows[0]?.hash_algorithm === NO_PASSWORD_ALGORITHM) {
+        return { result: { issued: false, passwordRequired: true } };
       }
 
       // Lock every verification record in a stable child-row order before revoking effective tokens.
@@ -1187,10 +1243,29 @@ export function createAuthRepository({ dbGateway, auditWriter, logger = null }) 
         'SELECT id, public_id, status FROM users WHERE email_normalized = ? LIMIT 1 FOR UPDATE',
         [emailNormalized],
       );
-      if (userRows.length === 0 || userRows[0].status !== 'active') {
+      if (userRows.length === 0 || !['active', 'pending_verification'].includes(userRows[0].status)) {
         return { result: { issued: false } };
       }
       const user = userRows[0];
+
+      // When a reset is requested for an unverified account, revoke any outstanding email_verification
+      // tokens so an attacker-chosen password cannot be activated by clicking an older verify link.
+      if (user.status === 'pending_verification') {
+        await tx.execute(
+          `SELECT id
+           FROM user_security_tokens
+           WHERE user_id = ? AND token_purpose = 'email_verification' AND consumed_at IS NULL AND revoked_at IS NULL
+           ORDER BY id ASC
+           FOR UPDATE`,
+          [user.id],
+        );
+        await tx.execute(
+          `UPDATE user_security_tokens
+           SET revoked_at = ?, updated_at = ?
+           WHERE user_id = ? AND token_purpose = 'email_verification' AND consumed_at IS NULL AND revoked_at IS NULL`,
+          [nowSql, nowSql, user.id],
+        );
+      }
 
       // Strict order: users -> user_security_tokens (ORDER BY id ASC FOR UPDATE)
       await tx.execute(
@@ -1311,7 +1386,7 @@ export function createAuthRepository({ dbGateway, auditWriter, logger = null }) 
         };
       }
       const user = userRows[0];
-      if (user.status !== 'active') {
+      if (!['active', 'pending_verification'].includes(user.status)) {
         return {
           domainError: new AppError({
             statusCode: 401,
@@ -1371,8 +1446,13 @@ export function createAuthRepository({ dbGateway, auditWriter, logger = null }) 
       );
 
       await tx.execute(
-        'UPDATE users SET token_version = token_version + 1, updated_at = ? WHERE id = ?',
-        [nowSql, user.id],
+        `UPDATE users
+         SET token_version = token_version + 1,
+             status = 'active',
+             email_verified_at = COALESCE(email_verified_at, ?),
+             updated_at = ?
+         WHERE id = ?`,
+        [nowSql, nowSql, user.id],
       );
 
       // (4) Lock & revoke active auth_sessions FOURTH
@@ -1433,13 +1513,46 @@ export function createAuthRepository({ dbGateway, auditWriter, logger = null }) 
     });
   }
 
+  /** Never moves the mark back, nor past now, so a role granted later is still announced. */
+  async function markRolesSeen({ userId, seenUntil }) {
+    const until = toMysqlTimestampOrNull(seenUntil);
+    return runAuthTransaction({ dbGateway, logger }, async (tx) => {
+      await tx.execute(
+        `INSERT INTO user_contextual_dismissals (user_id, context_key, dismissed_at, created_at, updated_at)
+         VALUES (?, ?, LEAST(CAST(? AS DATETIME(3)), UTC_TIMESTAMP(3)), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+         ON DUPLICATE KEY UPDATE
+           dismissed_at = GREATEST(dismissed_at, LEAST(CAST(? AS DATETIME(3)), UTC_TIMESTAMP(3))), updated_at = UTC_TIMESTAMP(3)`,
+        [userId, ROLES_SEEN_KEY, until, until],
+      );
+      return { result: { seen: true } };
+    });
+  }
+
+  async function recordLoginFailure({ userPublicId = null, reasonCode, requestId = null }) {
+    return runAuthTransaction({ dbGateway, logger }, async (tx) => {
+      await auditWriter.record({
+        tx,
+        requestId,
+        actorUserId: null,
+        actionCode: 'AUTH_LOGIN_FAILED',
+        targetType: 'user',
+        targetRef: userPublicId || 'anonymous',
+        outcome: 'failed',
+        metadata: { reasonCode },
+      });
+      return { result: { recorded: true } };
+    });
+  }
+
   return Object.freeze({
     findLiveAuthContextByPublicIdAndFamily,
     registerLearner,
+    discardUnverifiedPassword,
     bootstrapInitialPlatformAdmin,
     resendEmailVerification,
     verifyEmailToken,
     findLoginCandidateByEmail,
+    recordLoginFailure,
     createLoginSession,
     rotateRefreshSession,
     logoutSessionByTokenHash,
@@ -1448,5 +1561,6 @@ export function createAuthRepository({ dbGateway, auditWriter, logger = null }) 
     findResetContextByTokenHash,
     confirmPasswordReset,
     getLiveUserContextsByPublicId,
+    markRolesSeen,
   });
 }

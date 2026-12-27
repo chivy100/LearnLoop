@@ -9,6 +9,10 @@ export const ACTIVE_COHORT_SQL = `(SELECT cm.cohort_id
   ORDER BY cm.enrolled_at DESC, cm.id DESC
   LIMIT 1)`;
 
+// A sender who closes a case before anyone took it has withdrawn it; sender steps have no recorded user.
+const WITHDRAWN = `EXISTS (SELECT 1 FROM case_status_history h WHERE h.support_case_id = sc.id AND h.to_status = 'closed'
+                AND h.changed_by_user_id IS NULL AND h.from_status IN ('received', 'classified')) AS withdrawn`;
+
 /**
  * Persistence layer for support cases, organization feedback submissions,
  * recipient lookup, exceptional access checks/audience narrowing, and shared
@@ -259,7 +263,7 @@ export function createSupportRepository() {
       }
       params.push(isAdmin ? 1 : 0, userId, userId);
       const select = `SELECT sc.id, sc.created_at AS createdAt, sc.case_ref AS caseRef, sc.status, fs.topic, fs.body,
-              fs.display_period_bucket AS displayPeriodBucket,
+              fs.display_period_bucket AS displayPeriodBucket, ${WITHDRAWN},
               hu.public_id AS assignedHandlerPublicId, hu.display_name AS assignedHandlerDisplayName
             FROM support_cases sc
             JOIN feedback_submissions fs ON fs.id = sc.feedback_id
@@ -307,11 +311,15 @@ export function createSupportRepository() {
       return rows[0] ?? null;
     },
 
+    /** Steps taken by staff carry their name and time; the sender's own steps show only the month. */
     async listCaseHistoryForHandler(tx, supportCaseId) {
       const [rows] = await tx.execute(
-        `SELECT from_status AS fromStatus, to_status AS toStatus, actor_role_label AS actorRole,
-              reason_text AS reason, DATE_FORMAT(created_at, '%Y-%m') AS displayPeriodBucket
-            FROM case_status_history WHERE support_case_id = ? ORDER BY id ASC`,
+        `SELECT h.from_status AS fromStatus, h.to_status AS toStatus, h.actor_role_label AS actorRole,
+              h.reason_text AS reason, DATE_FORMAT(h.created_at, '%Y-%m') AS displayPeriodBucket,
+              IF(h.changed_by_user_id IS NULL, NULL, h.created_at) AS changedAt,
+              CASE WHEN u.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE u.display_name END AS actorName
+            FROM case_status_history h LEFT JOIN users u ON u.id = h.changed_by_user_id
+            WHERE h.support_case_id = ? ORDER BY h.id ASC`,
         [supportCaseId],
       );
       return rows;
@@ -404,7 +412,7 @@ export function createSupportRepository() {
     async listSenderCases(tx, { senderRef, list = null }) {
       const select = `SELECT sc.id, sc.case_ref AS caseRef, sc.status, fs.topic, fs.body,
               fs.created_at AS submittedAt, sc.sender_rating AS rating,
-              (sc.assigned_handler_user_id IS NOT NULL) AS isAssigned,
+              (sc.assigned_handler_user_id IS NOT NULL) AS isAssigned, ${WITHDRAWN},
               (SELECT MAX(d.sender_visible_at) FROM support_identity_disclosures d
                 WHERE d.support_case_id = sc.id) AS identityAccessedAt
             FROM feedback_sender_refs fsr

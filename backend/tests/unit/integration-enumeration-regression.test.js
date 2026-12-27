@@ -135,8 +135,10 @@ test('still validates user active/verified/role checks for active same-org membe
   );
 });
 
-test('re-adding a revoked cohort membership returns 409 DUPLICATE_RESOURCE without reactivation', async () => {
-  let updatedOrDeleted = false;
+test('re-adding a revoked cohort membership reactivates it while preserving row id and auditing', async () => {
+  let reactivated = false;
+  let insertedOrDeleted = false;
+  const audits = [];
   const dbGateway = {
     async withTransaction(fn) {
       return fn({
@@ -151,16 +153,19 @@ test('re-adding a revoked cohort membership returns 409 DUPLICATE_RESOURCE witho
           if (q.includes('FROM users WHERE id = ?')) return [[{ id: '401', status: 'active', email_verified_at: '2026-01-01' }]];
           if (q.includes('FROM membership_roles WHERE org_membership_id = ? AND role_code = ?')) return [[{ role_code: 'learner' }]];
           if (q.includes('FROM cohort_memberships WHERE cohort_id = ? AND user_id = ?')) return [[{ id: '888', status: 'revoked' }]];
-          if (/^(UPDATE|DELETE|INSERT)\s+cohort_memberships/i.test(q)) updatedOrDeleted = true;
+          if (/^UPDATE\s+cohort_memberships/i.test(q)) reactivated = true;
+          if (/^(DELETE|INSERT)\s+cohort_memberships/i.test(q)) insertedOrDeleted = true;
           return [[]];
         },
       });
     },
   };
-  const service = createEducationHierarchyService({ dbGateway, auditWriter: { async record() {} }, AppError: TestAppError });
-  await assert.rejects(
-    () => service.addCohortMember({ authContext: adminAuth, organizationId: ORG_ID, cohortId: COHORT_ID, payload: { userId: '401' } }),
-    (err) => err.statusCode === 409 && err.code === 'DUPLICATE_RESOURCE',
-  );
-  assert.equal(updatedOrDeleted, false, 'revoked cohort membership must not be reactivated, duplicated, or deleted');
+  const service = createEducationHierarchyService({ dbGateway, auditWriter: { async record(e) { audits.push(e); } }, AppError: TestAppError });
+  const result = await service.addCohortMember({ authContext: adminAuth, organizationId: ORG_ID, cohortId: COHORT_ID, payload: { userId: '401' } });
+  assert.equal(result.id, '888');
+  assert.equal(result.status, 'active');
+  assert.equal(result.reactivated, true);
+  assert.equal(reactivated, true, 'revoked cohort membership must be reactivated in place');
+  assert.equal(insertedOrDeleted, false, 'must not create duplicate row or delete history');
+  assert.equal(audits[0]?.actionCode, 'EDU_COHORT_MEMBER_REACTIVATED');
 });

@@ -48,6 +48,10 @@ export default function MarketJobsPage() {
   const [roleId, setRoleId] = useState(() => readIdParam(searchParams, 'roleId'));
   // Set only by a link (a saved skill); it has no control of its own in the form.
   const [skillId, setSkillId] = useState(() => readIdParam(searchParams, 'skillId'));
+  useEffect(() => {
+    setRoleId(readIdParam(searchParams, 'roleId'));
+    setSkillId(readIdParam(searchParams, 'skillId'));
+  }, [searchParams]);
   const [skills, setSkills] = useState([]);
   const [careerLevel, setCareerLevel] = useState('');
   const [geography, setGeography] = useState('');
@@ -312,7 +316,7 @@ export default function MarketJobsPage() {
             ? t('Chưa có tin thực tế phù hợp. Bạn có thể chuyển sang chế độ "Demo" để xem dữ liệu mô phỏng hoặc mở rộng bộ lọc.')
             : t('Thử mở rộng từ khóa, khu vực hoặc đặt lại bộ lọc để xem thêm kết quả.')}
           action={
-            <Button type="button" variant="secondary" onClick={() => { setQuery(''); setRoleId(''); setCareerLevel(''); setGeography(''); setItDomain(''); setDatasetType('real'); setFreshness(''); }}>
+            <Button type="button" variant="secondary" onClick={() => { setQuery(''); setRoleId(''); setSkillId(''); setCareerLevel(''); setGeography(''); setItDomain(''); setDatasetType('real'); setFreshness(''); setSearchParams({}); }}>
               {t('Xóa bộ lọc')}
             </Button>
           }

@@ -6,7 +6,7 @@ const id = z.string().regex(/^[1-9]\d{0,19}$/u);
 const date = z.string().superRefine((value, context) => {
   if (!isValidCalendarDateString(value)) context.addIssue({ code: 'custom', message: 'Enter a real YYYY-MM-DD calendar date.', params: { appErrorCode: 'INVALID_CALENDAR_DATE', issueCode: 'INVALID_CALENDAR_DATE' } });
 });
-const visibility = z.enum(['private', 'org_reviewers', 'public_in_community']);
+const visibility = z.enum(['private', 'public_in_community']);
 
 function parse(schema, payload) {
   try { return schema.parse(payload); } catch (error) {
@@ -56,7 +56,11 @@ export const reorderSchema = z.strictObject({ itemIds: z.array(id).min(1).max(20
 
 export const journalSchema = z.strictObject({ title: z.string().trim().min(1).max(180), body: z.string().min(1) });
 export const journalPatchSchema = journalSchema.partial().refine((value) => Object.keys(value).length > 0, 'At least one journal field is required.');
-export const consentGrantSchema = z.strictObject({ granteeUserId: id, orgId: z.string().uuid(), purpose: z.string().trim().min(1).max(64).regex(/^[\x20-\x7e]+$/u, 'Purpose must be a purpose code.') });
+export const consentGrantSchema = z.strictObject({
+  granteeUserId: id,
+  orgId: z.string().uuid(),
+  purpose: z.enum(['mentoring', 'progress_review', 'career_advice']),
+});
 
 export const skillPatchSchema = z.strictObject({
   proficiencyLevel: z.enum(['beginner', 'intermediate', 'advanced']).optional(),

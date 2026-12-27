@@ -169,6 +169,38 @@ test('[GATED MYSQL INTEGRATION] Support workflows: withdrawal race & org_admin r
     }
   });
 
+  await t.test('assigning the case to its own sender looks like any other choice, and that person cannot act on it', async () => {
+    const make = () => createCase({ orgId: org.id, senderId: mentor.id, targetRecipientId: instructor.id });
+    const assign = (caseRef, person) => svcA.handlerService.assignHandler({
+      authContext: { userId: orgAdmin.id, tokenVersion: '1' }, organizationPublicId: org.publicId, caseRef, assigneePublicId: person.publicId, reason: 'Load balancing',
+    });
+    const [toSender, toOther] = [await make(), await make()];
+    const [a, b] = [await assign(toSender.caseRef, mentor), await assign(toOther.caseRef, instructor)];
+    assert.deepEqual([a.statusCode, a.data.status, Object.keys(a.data)], [b.statusCode, b.data.status, Object.keys(b.data)]);
+    const asSender = { authContext: { userId: mentor.id, tokenVersion: '1' }, organizationPublicId: org.publicId, caseRef: toSender.caseRef };
+    await assert.rejects(svcA.handlerService.transition({ ...asSender, nextStatus: 'in_progress', reason: '' }), (err) => err.statusCode === 403 && err.code === 'RECUSAL_REQUIRED');
+    assert.equal((await assign(toSender.caseRef, instructor)).data.assignedHandlerPublicId, instructor.publicId, 'the admin can still move it on');
+
+    const { data } = await svcA.handlerService.detail({ authContext: { userId: orgAdmin.id, tokenVersion: '1' }, organizationPublicId: org.publicId, caseRef: toSender.caseRef });
+    assert.deepEqual(data.history.map((h) => [h.actorRole, h.actorName, h.changedAt === null]), [
+      ['learner', null, true], ['org_admin', 'Support org-admin', false], ['org_admin', 'Support org-admin', false],
+    ]);
+  });
+
+  await t.test('a case taken back by its sender is told apart from one a handler closed', async () => {
+    const make = (extra = {}) => createCase({ orgId: org.id, senderId: learner.id, targetRecipientId: instructor.id, ...extra });
+    const [withdrawn, closed] = [await make(), await make({ status: 'assigned', assignedHandlerId: instructor.id })];
+    await svcA.senderService.verifyOrClose({ authContext: { userId: learner.id, tokenVersion: '1' }, caseRef: withdrawn.caseRef, action: 'close', reason: 'Solved it myself' });
+    await svcA.handlerService.transition({ authContext: { userId: instructor.id, tokenVersion: '1' }, organizationPublicId: org.publicId, caseRef: closed.caseRef, nextStatus: 'closed', reason: 'Done' });
+    const flags = (rows) => [withdrawn, closed].map((c) => rows.find((row) => row.caseRef === c.caseRef)).map((row) => [row.status, row.withdrawn]);
+    const queue = await svcA.handlerService.list({ authContext: { userId: orgAdmin.id, tokenVersion: '1' }, organizationPublicId: org.publicId, limit: 100 });
+    const mine = await svcA.senderService.list({ authContext: { userId: learner.id, tokenVersion: '1' }, query: { limit: '100' } });
+    assert.deepEqual(flags(queue.data), [['closed', true], ['closed', false]]);
+    assert.deepEqual(flags(mine.data), [['closed', true], ['closed', false]]);
+    const found = await svcA.handlerService.list({ authContext: { userId: orgAdmin.id, tokenVersion: '1' }, organizationPublicId: org.publicId, query: { q: withdrawn.caseRef } });
+    assert.deepEqual(found.data.map((row) => row.caseRef), [withdrawn.caseRef], 'the case reference finds one case');
+  });
+
   await t.test('org_admin reassigns handler with strict eligibility, cross-org isolation, history, and SUPPORT_CASE_REASSIGNED audit', async () => {
     const supportCase = await createCase({
       orgId: org.id,

@@ -159,7 +159,7 @@ export function createAccountLifecycleRepository() {
     await tx.execute('DELETE FROM learner_profiles WHERE user_id = ?', [userId]);
     await tx.execute('DELETE FROM user_contextual_dismissals WHERE user_id = ?', [userId]);
     await tx.execute('DELETE FROM user_onboarding_progress WHERE user_id = ?', [userId]);
-    await tx.execute('UPDATE learning_pulses SET notes = NULL WHERE user_id = ?', [userId]);
+    await tx.execute('UPDATE learning_pulses SET notes = NULL, progress_note = NULL, difficult_topic = NULL, needs_help = NULL WHERE user_id = ?', [userId]);
     await tx.execute(
       "UPDATE membership_scoped_shares SET share_status = 'revoked', revoked_at = COALESCE(revoked_at, UTC_TIMESTAMP(3)) WHERE owner_user_id = ? AND share_status = 'active'",
       [userId],

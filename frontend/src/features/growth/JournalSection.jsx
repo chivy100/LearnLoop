@@ -10,10 +10,38 @@ import { SkeletonCardList } from '../../components/ui/skeleton.jsx';
 import EmptyState from '../../components/ui/empty-state.jsx';
 import RecipientPicker, { useRecipients } from '../../components/RecipientPicker.jsx';
 
+// Each entry keeps its own choice, so picking a person for one entry never selects them on another.
+function JournalShareForm({ journalId, organizationPublicId, recipients, busy, submit, refreshConsents }) {
+  const [granteeUserId, setGranteeUserId] = useState('');
+  const [purpose, setPurpose] = useState('');
+  return (
+    <form
+      className="mt-4 grid gap-3 border-t border-hairline pt-4 sm:grid-cols-2"
+      onSubmit={(e) => submit(e, async () => {
+        await growthApi.grantJournalConsent(journalId, { granteeUserId, orgId: organizationPublicId, purpose });
+        await refreshConsents(journalId);
+      }, () => { setGranteeUserId(''); setPurpose(''); })}
+    >
+      <RecipientPicker id={`journal-${journalId}-recipient`} recipients={recipients} valueKey="userId" value={granteeUserId} onChange={setGranteeUserId} />
+      <label className="field">
+        <span>{t('Mục đích chia sẻ')}</span>
+        <select name="personal_growth_purpose" required value={purpose} onChange={(e) => setPurpose(e.target.value)}>
+          <option value="">{t('Chọn mục đích')}</option>
+          {Object.entries(CONSENT_PURPOSE_LABELS_VI).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+        </select>
+      </label>
+      <div className="sm:col-span-2">
+        <Button type="submit" disabled={busy}>{t('Chia sẻ có đồng ý rõ ràng')}</Button>
+      </div>
+    </form>
+  );
+}
+
 export default function JournalSection({
   activeOrganizationPublicId,
   searching,
   busy,
+  clearFields,
   consents,
   editingJournalId,
   field,
@@ -50,7 +78,7 @@ export default function JournalSection({
     
       <form
         className="mt-4 grid gap-3 rounded-xl border border-hairline bg-subtle p-4"
-        onSubmit={(e) => submit(e, () => growthApi.createJournal({ title: form.title, body: form.body }))}
+        onSubmit={(e) => submit(e, () => growthApi.createJournal({ title: form.title, body: form.body }), () => clearFields('title', 'body'))}
       >
         {field('title', t('Tiêu đề'), 'text', true)}
         {field('body', t('Nội dung'), 'textarea', true)}
@@ -97,7 +125,7 @@ export default function JournalSection({
               {editingJournalId === journal.id && (
                 <form
                   className="mt-3 grid gap-3 rounded-lg bg-subtle p-3"
-                  onSubmit={(e) => submit(e, () => growthApi.patchJournal(journal.id, { title: form.editTitle, body: form.editBody }))}
+                  onSubmit={(e) => submit(e, () => growthApi.patchJournal(journal.id, { title: form.editTitle, body: form.editBody }), () => setEditingJournalId(null))}
                 >
                   {field('editTitle', t('Sửa tiêu đề'), 'text', true)}
                   {field('editBody', t('Sửa nội dung'), 'textarea', true)}
@@ -112,7 +140,7 @@ export default function JournalSection({
                     <li key={consent.consentId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-subtle p-2.5 text-sm">
                       <span>{consent.grantee.displayName} · {CONSENT_PURPOSE_LABELS_VI[consent.purpose] || consent.purpose} · {consent.status === 'active' ? t('Đang hiệu lực') : t('Đã thu hồi')}</span>
                       {consent.status === 'active' && (
-                        <Button variant="secondary" onClick={async () => { await growthApi.revokeJournalConsent(consent.consentId); await refreshConsents(journal.id); }}>
+                        <Button variant="secondary" disabled={busy} onClick={() => submit({ preventDefault() {} }, async () => { await growthApi.revokeJournalConsent(consent.consentId); await refreshConsents(journal.id); })}>
                           {t('Thu hồi')}
                         </Button>
                       )}
@@ -123,35 +151,7 @@ export default function JournalSection({
               {!activeOrganizationPublicId ? (
                 <p className="mt-4 border-t border-hairline pt-4 text-sm text-muted">{t('Chọn một tổ chức đang hoạt động để chia sẻ nhật ký.')}</p>
               ) : (
-              <form
-                className="mt-4 grid gap-3 border-t border-hairline pt-4 sm:grid-cols-2"
-                onSubmit={(e) => submit(e, async () => {
-                  await growthApi.grantJournalConsent(journal.id, {
-                    granteeUserId: form.granteeUserId,
-                    orgId: activeOrganizationPublicId,
-                    purpose: form.purpose,
-                  });
-                  await refreshConsents(journal.id);
-                })}
-              >
-                <RecipientPicker
-                  id={`journal-${journal.id}-recipient`}
-                  recipients={recipients}
-                  valueKey="userId"
-                  value={form.granteeUserId ?? ''}
-                  onChange={(granteeUserId) => setForm((current) => ({ ...current, granteeUserId }))}
-                />
-                <label className="field">
-                  <span>{t('Mục đích chia sẻ')}</span>
-                  <select name="personal_growth_purpose" required value={form.purpose ?? ''} onChange={(e) => setForm((current) => ({ ...current, purpose: e.target.value }))}>
-                    <option value="">{t('Chọn mục đích')}</option>
-                    {Object.entries(CONSENT_PURPOSE_LABELS_VI).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-                  </select>
-                </label>
-                <div className="sm:col-span-2">
-                  <Button type="submit" disabled={busy}>{t('Chia sẻ có đồng ý rõ ràng')}</Button>
-                </div>
-              </form>
+                <JournalShareForm journalId={journal.id} organizationPublicId={activeOrganizationPublicId} recipients={recipients} busy={busy} submit={submit} refreshConsents={refreshConsents} />
               )}
             </li>
           ))}

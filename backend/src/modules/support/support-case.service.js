@@ -85,7 +85,7 @@ export function createSupportCaseService({
   async function assertNotOwnCase(tx, caseId, userId) {
     if (!senderRef) return;
     if (await repository.hasOwnCaseSenderRef(tx, { caseId, senderRef: senderRef(userId) })) {
-      throw fail(403, 'FORBIDDEN', 'You cannot handle feedback that you sent yourself');
+      throw fail(403, 'RECUSAL_REQUIRED', 'You cannot handle feedback that you sent yourself');
     }
   }
 
@@ -103,12 +103,13 @@ export function createSupportCaseService({
             cursorRow = await repository.findCaseCursor(tx, { caseRef: cursor, organizationId: liveContext.orgScope.requestedOrgId });
             if (!cursorRow) throw invalid('Queue cursor is invalid for this organization');
           }
-          const toCase = ({ caseRef, status, topic, body, displayPeriodBucket, assignedHandlerPublicId, assignedHandlerDisplayName }) => ({
+          const toCase = ({ caseRef, status, topic, body, displayPeriodBucket, withdrawn, assignedHandlerPublicId, assignedHandlerDisplayName }) => ({
             caseRef,
             status,
             topic,
             body,
             displayPeriodBucket,
+            withdrawn: Boolean(Number(withdrawn ?? 0)),
             ...(isAdmin ? {
               assignedHandlerPublicId: assignedHandlerPublicId ?? null,
               assignedHandlerDisplayName: assignedHandlerDisplayName ?? null,
@@ -212,7 +213,8 @@ export function createSupportCaseService({
           if (!eligible) {
             throw fail(422, 'INVALID_REFERENCE', 'Selected handler is not an active eligible member of this organization');
           }
-          await assertNotOwnCase(tx, item.id, target.id);
+          // The sender may be chosen here on purpose: refusing one otherwise eligible person would tell the
+          // admin who wrote the feedback. The sender is stopped when they try to act on the case.
           if (item.assigned_handler_user_id !== null && String(item.assigned_handler_user_id) === String(target.id)) {
             throw fail(409, 'INVALID_STATE_TRANSITION', 'This handler is already assigned to the case');
           }
@@ -293,7 +295,6 @@ export function createSupportCaseService({
           let assignedId = item.assigned_handler_user_id;
           if (nextStatus === 'assigned') assignedId = auth.userId;
           if (nextStatus === 'in_progress' && !roles.includes('org_admin') && String(assignedId) !== String(auth.userId)) throw fail(403, 'FORBIDDEN', 'Only the assigned handler can work on this case');
-          if (nextStatus === 'responded') throw invalid('Use the response endpoint to record a handler response');
           await repository.updateCaseStatusAndAssignee(tx, { caseId: item.id, status: nextStatus, assignedHandlerUserId: assignedId });
           await repository.insertCaseStatusHistory(tx, {
             supportCaseId: item.id,
@@ -369,8 +370,8 @@ export function createSenderFeedbackCaseService({
           for (const row of rows) {
             const history = await repository.listCaseHistoryForSender(tx, row.id);
             const responses = await repository.listCaseResponsesForSender(tx, row.id);
-            const { id, isAssigned, ...safeRow } = row;
-            items.push({ ...safeRow, ...(isAssigned !== undefined ? { isAssigned: Boolean(Number(isAssigned)) } : {}), history, responses });
+            const { id, isAssigned, withdrawn, ...safeRow } = row;
+            items.push({ ...safeRow, ...(isAssigned !== undefined ? { isAssigned: Boolean(Number(isAssigned)) } : {}), withdrawn: Boolean(Number(withdrawn ?? 0)), history, responses });
           }
           return { statusCode: 200, data: items, pagination: pagination ?? undefined };
         },

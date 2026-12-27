@@ -19,12 +19,13 @@ export default function TourOverlay({
   onClose,
 }) {
   const regionRef = useRef(null);
+  const closeButtonRef = useRef(null);
   const progressPct = total > 0 ? Math.round(((index + 1) / total) * 100) : 0;
   const sections = groupTourSections(steps.length ? steps : [step]);
   const guides = Array.isArray(step?.actionGuide) ? step.actionGuide : [];
 
   useEffect(() => {
-    regionRef.current?.querySelector(t('button[aria-label="Đóng hướng dẫn"]'))?.focus();
+    closeButtonRef.current?.focus();
   }, [step?.key]);
 
   if (!step) return null;
@@ -56,6 +57,7 @@ export default function TourOverlay({
             )}
           </div>
           <Button
+            ref={closeButtonRef}
             variant="quiet"
             aria-label={t('Đóng hướng dẫn')}
             disabled={busy}

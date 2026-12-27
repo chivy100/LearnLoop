@@ -3,12 +3,17 @@
  * the address is read and the one-time token is created only when the message is sent.
  */
 import { toMysqlUtcDatetime3 } from '../../shared/date-helpers.js';
+import { NO_PASSWORD_ALGORITHM } from './auth.repository.js';
 
 /** A second request within this window does not queue another message. */
 export const MAIL_COOLDOWN_MS = 60_000;
 
-// Who may be sent which message.
-const ELIGIBLE_STATUS = Object.freeze({ email_verification: 'pending_verification', password_reset: 'active' });
+// Who may be sent which message. password_reset also covers pending_verification so the real email owner
+// can claim and replace a password set during an unverified duplicate registration.
+const ELIGIBLE_STATUSES = Object.freeze({
+  email_verification: Object.freeze(['pending_verification']),
+  password_reset: Object.freeze(['active', 'pending_verification']),
+});
 const REQUEST_AUDIT = Object.freeze({ email_verification: 'AUTH_EMAIL_VERIFICATION_RESEND', password_reset: 'AUTH_PASSWORD_RESET_REQUEST' });
 
 export function createMailOutboxRepository({ dbGateway, auditWriter }) {
@@ -27,7 +32,7 @@ export function createMailOutboxRepository({ dbGateway, auditWriter }) {
     enqueueInTransaction: insert,
 
     /** Queues for the address if it belongs to an eligible account. The caller answers the same either way. */
-    async enqueueByEmail({ emailNormalized, kind, requestId = null, now }) {
+    async enqueueByEmail({ emailNormalized, kind: requestedKind, requestId = null, now }) {
       return dbGateway.withTransaction(async (tx) => {
         // The user row lock serializes repeated requests for one account.
         const [users] = await tx.execute(
@@ -35,7 +40,13 @@ export function createMailOutboxRepository({ dbGateway, auditWriter }) {
           [emailNormalized],
         );
         const user = users[0];
-        if (!user || user.status !== ELIGIBLE_STATUS[kind]) return { queued: false };
+        let kind = requestedKind;
+        if (user && kind === 'email_verification') {
+          // An unverified account whose password was discarded needs a new password, not a verification link.
+          const [credentials] = await tx.execute('SELECT hash_algorithm FROM credentials WHERE user_id = ? LIMIT 1', [user.id]);
+          if (credentials[0]?.hash_algorithm === NO_PASSWORD_ALGORITHM) kind = 'password_reset';
+        }
+        if (!user || !ELIGIBLE_STATUSES[kind].includes(user.status)) return { queued: false };
         const cooledDown = sql(new Date(now.getTime() - MAIL_COOLDOWN_MS));
         const [rows] = await tx.execute(
           `SELECT id, status, (created_at > ?) AS recent FROM email_outbox

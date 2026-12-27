@@ -12,10 +12,10 @@ const KINDS = Object.freeze({
   },
   password_reset: {
     path: '/reset-password',
-    subject: 'Đặt lại mật khẩu LearnLoop',
-    intro: 'LearnLoop nhận được yêu cầu đặt lại mật khẩu cho tài khoản dùng địa chỉ email này.',
-    action: 'Đặt lại mật khẩu',
-    ignore: 'Nếu bạn không yêu cầu, hãy bỏ qua thư này. Mật khẩu hiện tại vẫn giữ nguyên.',
+    subject: 'Đặt mật khẩu LearnLoop',
+    intro: 'Địa chỉ email này đã có tài khoản LearnLoop. Bạn nhận thư vì có người yêu cầu đặt lại mật khẩu, hoặc vừa đăng ký lại bằng địa chỉ này.',
+    action: 'Đặt mật khẩu mới',
+    ignore: 'Nếu bạn không yêu cầu, hãy bỏ qua thư này. Không ai đặt được mật khẩu mới nếu không mở liên kết trên.',
   },
 });
 

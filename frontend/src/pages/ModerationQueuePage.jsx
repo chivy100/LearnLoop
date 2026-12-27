@@ -80,7 +80,7 @@ export default function ModerationQueuePage() {
     event.preventDefault();
     if (busyReportId !== null) return;
     const reportId = report.reportId;
-    const draft = { ...getModerationDraft(drafts, reportId), ...(hiddenView ? { action: 'restore' } : {}) };
+    const draft = { ...getModerationDraft(drafts, reportId), ...(hiddenView ? { action: 'restore' } : report.reportedByMe ? { action: 'escalate' } : {}) };
     setBusyReportId(reportId);
     setCardErrors((current) => clearModerationDraft(current, reportId));
     setNotice('');
@@ -148,6 +148,11 @@ export default function ModerationQueuePage() {
             const draft = getModerationDraft(drafts, report.reportId);
             const cardError = Object.hasOwn(cardErrors, report.reportId) ? cardErrors[report.reportId] : null;
             const isSubmitting = busyReportId === report.reportId;
+            // The sender of a report may only pass it on; the server refuses everything else.
+            const ownReport = report.reportedByMe === true;
+            const canPassOn = !ownReport || (!platform && !hiddenView);
+            const actions = ACTIONS.filter(([action]) => (hiddenView ? action === 'restore' : ownReport ? action === 'escalate' : action !== 'restore' && (!platform || action !== 'escalate')));
+            const selectedAction = hiddenView ? 'restore' : ownReport ? 'escalate' : draft.action;
             const actionId = `mod-action-${report.reportId}`;
             const reasonId = `mod-reason-${report.reportId}`;
             return (
@@ -161,26 +166,33 @@ export default function ModerationQueuePage() {
                 <p className="text-sm leading-relaxed text-ink">{report.contentBody}</p>
                 <p className="fine-print mt-0">{t('Tác giả: {value}', { value: report.authorDisplayName || t('[Người dùng đã xóa]') })}</p>
                 {report.details && <p className="text-sm text-text-secondary">{report.details}</p>}
+                {ownReport && (
+                  <StatusNotice variant="info">
+                    {canPassOn
+                      ? t('Bạn là người gửi báo cáo này nên không thể tự quyết định. Hãy chờ một điều phối viên khác của nhóm, hoặc chuyển lên cấp nền tảng.')
+                      : t('Bạn là người gửi báo cáo này nên không thể tự quyết định. Báo cáo sẽ chờ một kiểm duyệt viên khác.')}
+                  </StatusNotice>
+                )}
                 {!hiddenView && (
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     {report.severity === 'high' && <span className="status-pill">{t('Nghiêm trọng')}</span>}
                     {report.overdue && <span className="status-pill">{t('Quá hạn')}</span>}
                     <span className="text-text-secondary">{report.assigneeName ? t('Người nhận xử lý: {name}', { name: report.assigneeName }) : t('Chưa có người nhận xử lý')}</span>
-                    {!report.assignedToMe && <Button type="button" variant="secondary" disabled={isBusy} onClick={() => claim(report, undefined, Boolean(report.assigneeName))}>{report.assigneeName ? t('Nhận thay') : t('Nhận xử lý')}</Button>}
-                    <Button type="button" variant="ghost" disabled={isBusy || Boolean(report.assigneeName && !report.assignedToMe)} onClick={() => claim(report, report.severity === 'high' ? 'normal' : 'high')}>{report.severity === 'high' ? t('Đánh dấu là thường') : t('Đánh dấu nghiêm trọng')}</Button>
+                    {!ownReport && !report.assignedToMe && <Button type="button" variant="secondary" disabled={isBusy} onClick={() => claim(report, undefined, Boolean(report.assigneeName))}>{report.assigneeName ? t('Nhận thay') : t('Nhận xử lý')}</Button>}
+                    {!ownReport && <Button type="button" variant="quiet" disabled={isBusy || Boolean(report.assigneeName && !report.assignedToMe)} onClick={() => claim(report, report.severity === 'high' ? 'normal' : 'high')}>{report.severity === 'high' ? t('Đánh dấu là thường') : t('Đánh dấu nghiêm trọng')}</Button>}
                   </div>
                 )}
                 <CanonicalErrorAlert error={cardError} />
-                <form className="community-form mt-2" onSubmit={(event) => act(event, report)}>
+                {canPassOn && <form className="community-form mt-2" onSubmit={(event) => act(event, report)}>
                   <label className="field" htmlFor={actionId}>
                     <span>{t('Hành động xử lý')}</span>
                     <select
                       id={actionId}
                       name={`action_${report.reportId}`}
-                      value={hiddenView ? 'restore' : draft.action}
+                      value={selectedAction}
                       onChange={(event) => setDrafts((current) => updateModerationDraft(current, report.reportId, { action: event.target.value }))}
                     >
-                      {ACTIONS.filter(([action]) => (hiddenView ? action === 'restore' : action !== 'restore' && (!platform || action !== 'escalate'))).map(([action, label]) => (
+                      {actions.map(([action, label]) => (
                         <option key={action} value={action}>{label}</option>
                       ))}
                     </select>
@@ -202,7 +214,7 @@ export default function ModerationQueuePage() {
                       {isSubmitting ? t('Đang lưu…') : t('Áp dụng quyết định')}
                     </Button>
                   </div>
-                </form>
+                </form>}
               </article>
             );
           })}

@@ -24,6 +24,7 @@ export const PLATFORM_ACTION_CODES = Object.freeze([
   // Auth security events (platform admin oversight only; metadata stripped by toDto).
   'AUTH_EMAIL_VERIFICATION_RESEND',
   'AUTH_EMAIL_VERIFIED',
+  'AUTH_LOGIN_FAILED',
   'AUTH_LOGIN_SUCCESS',
   'AUTH_LOGOUT',
   'AUTH_LOGOUT_ALL',
@@ -57,6 +58,7 @@ export const PLATFORM_ACTION_CODES = Object.freeze([
   'MARKET_SOURCE_CREATED',
   'MARKET_SOURCE_STATUS_CHANGED',
   'MARKET_SOURCE_UPDATED',
+  'MARKET_SYNC_FETCH_STARTED',
   // Platform-global taxonomy administration events.
   'TAXONOMY_ALIAS_CREATED',
   'TAXONOMY_ALIAS_DELETED',

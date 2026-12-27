@@ -112,7 +112,7 @@ export default function PlatformGovernance({ selectedUser, isSelf, onChanged }) 
                   <div className="mt-2 flex flex-wrap gap-2">
                     {item.canDecide && !item.blocked && !item.needsOperator && <Button type="button" disabled={busy || !decisionPassword} onClick={() => decide(item, 'approve')}>{t('Duyệt')}</Button>}
                     {item.canDecide && <Button type="button" variant="secondary" disabled={busy || !decisionPassword} onClick={() => decide(item, 'reject')}>{t('Từ chối')}</Button>}
-                    {item.canDecide && <Button type="button" variant="ghost" disabled={busy || !decisionPassword} onClick={() => decide(item, 'recuse')}>{t('Tôi có xung đột lợi ích')}</Button>}
+                    {item.canDecide && <Button type="button" variant="quiet" disabled={busy || !decisionPassword} onClick={() => decide(item, 'recuse')}>{t('Tôi có xung đột lợi ích')}</Button>}
                     {item.mine && <Button type="button" variant="secondary" disabled={busy || !decisionPassword} onClick={() => decide(item, 'cancel')}>{t('Hủy đề nghị')}</Button>}
                     {!item.canDecide && !item.mine && <p className="text-sm text-muted">{t('Bạn không quyết định được đề nghị này: nó nói về bạn, bạn đã quyết định, hoặc bạn có xung đột lợi ích.')}</p>}
                   </div>

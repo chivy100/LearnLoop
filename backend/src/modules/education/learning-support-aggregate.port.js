@@ -292,6 +292,7 @@ export function createLearningSupportAggregatePort({
           highDifficultyCount: 0,
           scored: 0,
           rated: 0,
+          raters: new Set(),
           total: 0,
         };
         existing.contributorIds.push(String(row.user_id));
@@ -300,7 +301,10 @@ export function createLearningSupportAggregatePort({
           existing.confidenceSum += Number(row.confidence_score);
           existing.scored += 1;
         }
-        if (row.difficulty_level !== null && row.difficulty_level !== undefined) existing.rated += 1;
+        if (row.difficulty_level !== null && row.difficulty_level !== undefined) {
+          existing.rated += 1;
+          existing.raters.add(String(row.user_id));
+        }
         existing.highDifficultyCount += Number(row.difficulty_level ?? 0) >= 4 ? 1 : 0;
         existing.total += 1;
         byCohort.set(cid, existing);
@@ -308,8 +312,10 @@ export function createLearningSupportAggregatePort({
 
       const readable = Array.from(byCohort.values()).filter((entry) => !isEmployerOnly || entry.cohorts.size >= 2);
       const cells = readable.map((entry) => {
-        const meanConfidence = entry.scored > 0 ? Number((entry.confidenceSum / entry.scored).toFixed(2)) : 0;
-        const difficultyRate = entry.rated > 0 ? Number((entry.highDifficultyCount / entry.rated).toFixed(4)) : 0;
+        const meanConfidence = entry.scored > 0 ? Number((entry.confidenceSum / entry.scored).toFixed(2)) : null;
+        // The people counted for the privacy threshold must be the people behind every figure shown.
+        const everyoneRated = entry.raters.size === new Set(entry.contributorIds).size;
+        const difficultyRate = everyoneRated ? Number((entry.highDifficultyCount / entry.rated).toFixed(4)) : null;
         const value = reportCode === REPORT_CODES.COHORT_PULSE_DIFFICULTY ? difficultyRate : meanConfidence;
         return {
           id: entry.id,

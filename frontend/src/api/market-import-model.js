@@ -22,17 +22,19 @@ export const MARKET_IMPORT_FIELDS = Object.freeze([
   Object.freeze({ value: 'level', label: t('Cấp độ'), hint: 'intern, fresher, junior, mid, senior, lead_other, unspecified' }),
   Object.freeze({ value: 'location', label: t('Địa điểm'), hint: t('Không bắt buộc, tối đa 120 ký tự') }),
   Object.freeze({ value: 'description', label: t('Mô tả'), hint: t('Không bắt buộc, tối đa 2.000 ký tự') }),
-  Object.freeze({ value: 'role', label: t('Vai trò (nguyên văn)'), hint: t('Chưa thể xác nhận nhập khi cột này có giá trị') }),
-  Object.freeze({ value: 'skills_raw', label: t('Kỹ năng (nguyên văn)'), hint: t('Chưa thể xác nhận nhập khi cột này có giá trị') }),
+  Object.freeze({ value: 'role', label: t('Vai trò'), hint: t('Không bắt buộc; đối chiếu với danh mục vai trò') }),
+  Object.freeze({ value: 'skills_raw', label: t('Kỹ năng'), hint: t('Không bắt buộc; các kỹ năng cách nhau bằng dấu phẩy') }),
 ]);
 
-export const MARKET_IMPORT_TAXONOMY_FIELDS = Object.freeze(['role', 'skills_raw']);
+/** Mapping value for a column that is left out of the import. */
+export const MARKET_IMPORT_SKIP = '__skip__';
 
 const FIELD_VALUES = new Set(MARKET_IMPORT_FIELDS.map((field) => field.value));
 const HEADER_ALIAS_TO_CANONICAL = new Map([
   ['ingested_at', 'collected_at'],
   ['posted_at', 'source_published_at'],
   ['provenance_url', 'external_ref'],
+  ['skills', 'skills_raw'],
 ]);
 
 export function generateImportIdempotencyKey() {
@@ -82,6 +84,7 @@ export function validateColumnMappingClient(headers, mapping) {
     if (!target) {
       return { valid: false, error: t('Hãy chọn trường đích cho cột "{header}".', { header }) };
     }
+    if (target === MARKET_IMPORT_SKIP) continue;
     if (!FIELD_VALUES.has(target)) {
       return { valid: false, error: t('Trường "{target}" không nằm trong danh sách trường được hỗ trợ.', { target }) };
     }
@@ -93,17 +96,12 @@ export function validateColumnMappingClient(headers, mapping) {
     }
     used.set(target, header);
   }
+  for (const required of ['title', 'external_ref']) {
+    if (!used.has(required)) {
+      return { valid: false, error: t('Chưa có cột nào được gán cho "{label}". Trường này là bắt buộc.', { label: importFieldLabel(required) }) };
+    }
+  }
   return { valid: true, error: null };
-}
-
-export function hasNonEmptyTaxonomyData(previewRows) {
-  if (!Array.isArray(previewRows)) return false;
-  return previewRows.some((row) => {
-    const status = row?.status ?? row?.previewStatus;
-    if (status !== 'new_eligible') return false;
-    const mapped = row?.mapped ?? {};
-    return MARKET_IMPORT_TAXONOMY_FIELDS.some((field) => String(mapped[field] ?? '').trim() !== '');
-  });
 }
 
 const UNKNOWN_IMPORT_ISSUE = t('Dữ liệu chưa hợp lệ. Vui lòng kiểm tra lại dòng này trong tệp CSV.');
@@ -119,7 +117,7 @@ export function importFieldLabel(field) {
  * Vietnamese text for an import issue, chosen by error code and field. The server
  * message is never shown; it is only read for the numeric limit of FIELD_TOO_LONG.
  */
-export function describeImportIssue({ code, field, message, comparisonComplete } = {}) {
+export function describeImportIssue({ code, field, message, comparisonComplete, values } = {}) {
   const label = importFieldLabel(field || 'row');
   switch (code) {
     case 'REQUIRED_FIELD':
@@ -138,8 +136,10 @@ export function describeImportIssue({ code, field, message, comparisonComplete }
       return t('"{label}" phải là văn bản.', { label });
     case 'INVALID_CAREER_LEVEL':
       return t('Cấp độ không hợp lệ. Dùng một trong: intern, fresher, junior, mid, senior, lead_other, unspecified.');
-    case 'TAXONOMY_MAPPING_REQUIRED':
-      return t('Chưa thể nhập "{label}" vì chưa có quy tắc đối chiếu với danh mục. Hãy để trống cột này.', { label });
+    case 'ROLE_NOT_RECOGNIZED':
+      return t('Vai trò "{values}" chưa có trong danh mục. Tin vẫn được nhập nhưng không gắn vai trò.', { values: (values ?? []).join(', ') });
+    case 'SKILLS_NOT_RECOGNIZED':
+      return t('Kỹ năng chưa có trong danh mục: {values}. Tin vẫn được nhập, chỉ không gắn các kỹ năng này.', { values: (values ?? []).join(', ') });
     case 'CSV_MAPPING_INVALID':
       return t('Ánh xạ cột chưa hợp lệ. Vui lòng kiểm tra lại các trường đích.');
     case 'DUPLICATE_IN_FILE':
@@ -163,7 +163,8 @@ export function collectImportRowIssues(previewRows) {
   previewRows.forEach((row, index) => {
     const rowNumber = row?.rowNumber ?? index + 1;
     const status = row?.status ?? row?.previewStatus ?? 'unknown';
-    const rowErrors = Array.isArray(row?.errors) ? row.errors : [];
+    // A warning does not stop the row; it says what will not be linked.
+    const rowErrors = [...(Array.isArray(row?.errors) ? row.errors : []), ...(Array.isArray(row?.warnings) ? row.warnings : [])];
     for (const err of rowErrors) {
       const field = err?.field || 'row';
       const code = err?.code || err?.issue || 'ISSUE';
@@ -172,7 +173,7 @@ export function collectImportRowIssues(previewRows) {
         status,
         field,
         code,
-        message: describeImportIssue({ code, field, message: err?.message, comparisonComplete: row?.contentComparisonComplete }),
+        message: describeImportIssue({ code, field, message: err?.message, values: err?.values, comparisonComplete: row?.contentComparisonComplete }),
       });
     }
   });
@@ -236,10 +237,10 @@ export function createMarketImportBatchesApi(client) {
       return response.data.data;
     },
 
-    async confirmBatch({ batchId, idempotencyKey }) {
+    async confirmBatch({ batchId, idempotencyKey, sourceKind }) {
       const response = await client.post(
         `${IMPORT_BATCH_BASE_PATH}/${encodeURIComponent(batchId)}/confirm`,
-        {},
+        { sourceKind },
         { headers: idempotencyHeaders(idempotencyKey) },
       );
       return response.data.data;

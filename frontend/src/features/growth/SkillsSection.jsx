@@ -1,6 +1,6 @@
 import { Card } from '../../components/ui/card.jsx';
 import { StatusDistributionBar } from '../../components/ui/data-viz.jsx';
-import { t } from '../../i18n/locale.js';
+import { formatDay, t } from '../../i18n/locale.js';
 import { growthApi } from '../../api/growth.js';
 import Button from '../../components/ui/button.jsx';
 import { SkeletonCardList } from '../../components/ui/skeleton.jsx';
@@ -15,6 +15,7 @@ export default function SkillsSection({
   activeOrganizationPublicId,
   busy,
   canonicalSkills,
+  clearFields,
   taxonomyError,
   editingEvidenceId,
   evidenceEditForm,
@@ -52,7 +53,7 @@ export default function SkillsSection({
           onSubmit={(e) => submit(e, () => growthApi.createSkill({
             canonicalSkillId: form.canonicalSkillId,
             proficiencyLevel: form.proficiencyLevel || 'beginner',
-          }))}
+          }), () => clearFields('canonicalSkillId', 'proficiencyLevel'))}
         >
           <label className="field">
             <span>{t('Kỹ năng chuẩn')}</span>
@@ -165,21 +166,28 @@ export default function SkillsSection({
                                   </div>
                                 </div>
                                 <small className="muted-copy block break-all mt-1">{item.evidenceUrl}</small>
+                                {(item.completedOn || item.createdAt) && (
+                                  <small className="muted-copy block mt-1 tabular-nums">
+                                    {item.completedOn ? t('Ngày hoàn thành: {value}', { value: formatDay(item.completedOn) }) : ''}
+                                    {item.completedOn && item.createdAt ? ' · ' : ''}
+                                    {item.createdAt ? t('Ngày thêm: {value}', { value: formatDay(item.createdAt) }) : ''}
+                                  </small>
+                                )}
                                 {showReviewNote && (
                                   <p role="note" className="mt-2 rounded-lg bg-subtle p-2.5 text-sm">
                                     <strong>{t('Phản hồi người duyệt:')}</strong> {item.latestReview.comment}
                                   </p>
                                 )}
-                                {!activeOrganizationPublicId && (
+                                {!activeOrganizationPublicId && ['unreviewed', 'needs_revision', 'pending_review'].includes(item.reviewStatus) && (
                                   <p className="fine-print mt-3">{t('Muốn gửi minh chứng cho tổ chức duyệt, hãy chuyển sang không gian tổ chức ở đầu trang.')}</p>
                                 )}
                                 <div className="button-row mt-3">
                                   {activeOrganizationPublicId && item.reviewStatus === 'needs_revision' && isSharedWithCurrent && (
-                                    <Button disabled={busy} onClick={() => submit({ preventDefault() {} }, () => growthApi.shareSkillEvidence(skill.id, item.id, activeOrganizationPublicId))}>
+                                    <Button disabled={busy} onClick={() => submit({ preventDefault() {} }, () => growthApi.shareSkillEvidence(skill.id, item.id, activeOrganizationPublicId), null, () => loadEvidencesForSkill(skill.id))}>
                                       {t('Gửi duyệt lại')}
                                     </Button>
                                   )}
-                                  {activeOrganizationPublicId && (
+                                  {activeOrganizationPublicId && (isSharedWithCurrent || ['unreviewed', 'needs_revision', 'pending_review'].includes(item.reviewStatus)) && (
                                     <Button
                                       variant="secondary"
                                       disabled={busy}
@@ -187,7 +195,7 @@ export default function SkillsSection({
                                         isSharedWithCurrent
                                           ? growthApi.revokeSkillEvidenceShare(skill.id, item.id, activeOrganizationPublicId)
                                           : growthApi.shareSkillEvidence(skill.id, item.id, activeOrganizationPublicId)
-                                      ))}
+                                      ), null, () => loadEvidencesForSkill(skill.id))}
                                     >
                                       {isSharedWithCurrent ? t('Ngừng chia sẻ với tổ chức') : t('Chia sẻ cho tổ chức')}
                                     </Button>
@@ -215,7 +223,7 @@ export default function SkillsSection({
                                       {t('Chỉnh sửa minh chứng')}
                                     </Button>
                                   )}
-                                  {item.reviewStatus === 'unreviewed' && !item.hasReview && (
+                                  {item.reviewStatus === 'unreviewed' && (
                                     <Button variant="danger" disabled={busy} onClick={() => askDelete({ key: `evidence-${item.id}`, title: t('Xóa minh chứng này?'), description: t('Minh chứng sẽ bị xóa vĩnh viễn.'), run: () => growthApi.deleteSkillEvidence(skill.id, item.id) })}>
                                       {t('Xóa minh chứng')}
                                     </Button>
@@ -230,7 +238,7 @@ export default function SkillsSection({
                                       evidenceType: evidenceEditForm.evidenceType || 'github',
                                       description: evidenceEditForm.description || null,
                                       completedOn: evidenceEditForm.completedOn || null,
-                                    }))}
+                                    }), () => { setEditingEvidenceId(null); setEvidenceEditForm({}); }, () => loadEvidencesForSkill(skill.id))}
                                   >
                                     <label className="field"><span>{t('Tiêu đề minh chứng')}</span><input name="personal_growth_f11" type="text" required value={evidenceEditForm.title ?? ''} onChange={(e) => setEvidenceEditForm({ ...evidenceEditForm, title: e.target.value })} /></label>
                                     <label className="field"><span>{t('URL minh chứng bên ngoài')}</span><input name="personal_growth_f12" type="url" required value={evidenceEditForm.evidenceUrl ?? ''} onChange={(e) => setEvidenceEditForm({ ...evidenceEditForm, evidenceUrl: e.target.value })} /></label>
@@ -253,7 +261,7 @@ export default function SkillsSection({
                           evidenceUrl: form.evidenceUrl,
                           description: form.evidenceDescription || null,
                           completedOn: form.evidenceCompletedOn || null,
-                        }))}
+                        }), () => clearFields('evidenceTitle', 'evidenceType', 'evidenceUrl', 'evidenceDescription', 'evidenceCompletedOn'), () => loadEvidencesForSkill(skill.id))}
                       >
                         {field('evidenceTitle', t('Tiêu đề minh chứng'), 'text', true)}
                         {field('evidenceUrl', t('URL minh chứng bên ngoài'), 'url', true)}

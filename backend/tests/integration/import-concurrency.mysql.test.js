@@ -184,8 +184,8 @@ test('[GATED MYSQL INTEGRATION] live import idempotency, 2-connection confirm co
     const req2 = randomUUID();
     auditRequestIds = [req1, req2];
     const confirmResults = await Promise.all([
-      service.confirm({ authContext, batchId, idempotencyKey, requestId: req1 }),
-      service.confirm({ authContext, batchId, idempotencyKey, requestId: req2 }),
+      service.confirm({ sourceKind: 'synthetic', authContext, batchId, idempotencyKey, requestId: req1 }),
+      service.confirm({ sourceKind: 'synthetic', authContext, batchId, idempotencyKey, requestId: req2 }),
     ]);
     assert.equal(confirmResults.filter((r) => !r.replayed).length, 1);
     assert.equal(confirmResults.filter((r) => r.replayed).length, 1);

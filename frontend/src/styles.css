@@ -497,7 +497,8 @@
   .auth-card form { @apply mt-5 grid gap-4; }
 
   /* Form controls — flat borders per Design System policy */
-  .field { @apply grid gap-1.5 text-sm font-medium text-ink; }
+  /* A field beside a taller one keeps its own height instead of stretching its box. */
+  .field { @apply grid content-start gap-1.5 text-sm font-medium text-ink; }
   .field input, .field select, .field textarea, .context-control select {
     @apply min-h-11 w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-ink outline-none;
     transition: border-color var(--motion-fast) var(--motion-ease-standard),
@@ -585,6 +586,7 @@
   :root[data-theme="dark"] .button-danger:hover:not(:disabled) { color: #2b0b0b; }
   .button-wide { @apply w-full; }
   .button-row { @apply flex flex-wrap items-center gap-3; }
+  .button-row > .ll-inline-action-link { @apply min-h-11 rounded-xl px-4 py-2.5 text-sm leading-tight; }
 
   .alert, .notice {
     @apply rounded-xl border px-4 py-3 text-sm leading-relaxed;
@@ -1104,11 +1106,13 @@
   .ll-page-reading { width: 100%; max-width: var(--ll-width-reading); }
   .app-content .community-page { max-width: none; margin-inline: 0; }
   .content-card h2 { @apply mt-7 text-lg font-semibold text-teal-900; }
+  .content-card h2.mt-0 { margin-top: 0; }
+  .content-card h2.text-danger { color: rgb(var(--ll-danger)); }
   .profile-list { @apply my-5 grid grid-cols-1 gap-3 sm:grid-cols-2; }
   .profile-list div { @apply rounded-xl bg-subtle p-4; }
   .profile-list dt { @apply text-xs text-muted; }
   .profile-list dd { @apply mt-1 [overflow-wrap:anywhere] font-semibold; }
-  .field-error { @apply text-danger; }
+  .field-error, .field small.field-error { @apply text-danger; }
   .org-member-form { @apply mt-5 grid gap-5; }
   .role-choice { @apply grid gap-3 rounded-xl border border-hairline p-4; }
   .role-choice legend { @apply px-2 font-semibold text-teal-900; }
@@ -1189,6 +1193,7 @@
   .import-counts div { @apply rounded-xl bg-subtle p-3; }
   .import-counts dt { @apply text-xs text-muted; }
   .import-counts dd { @apply mt-1 text-2xl font-bold text-teal-900 tabular-nums; }
+  .market-import-page p + .button-row { @apply mt-4; }
   .import-warning { @apply mt-3 rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-warning; }
   .import-mapping-table select { @apply min-h-11 w-full min-w-[12rem] rounded-xl border border-border bg-surface px-3 py-2 text-sm text-ink; }
   .import-url-cell { @apply max-w-[18rem] [overflow-wrap:anywhere]; }
@@ -1825,6 +1830,8 @@
   .ll-timeline-status.is-blocked { background: rgb(var(--ll-warning-soft)); color: rgb(var(--ll-warning)); }
 
   /* Role-aware Dashboard layouts */
+  td .button { white-space: nowrap; }
+
   .ll-dash-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

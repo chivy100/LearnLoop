@@ -207,8 +207,8 @@ export function createEducationRepository() {
         ? `AND lp.cohort_id IN (${cohortIds.map(() => '?').join(', ')})`
         : '';
       const cohortParams = cohortIds.length > 0 ? cohortIds : [];
-      // A check-in without the measured value is no response: not in the mean, not towards N.
-      const measured = measureDifficulty ? 'lp.difficulty_level' : 'lp.confidence_score';
+      // A check-in without any measured value is no response: not in the mean, not towards N.
+      const measured = measureDifficulty ? 'lp.difficulty_level IS NOT NULL' : 'lp.confidence_score IS NOT NULL';
       const [rows] = await tx.execute(
         `SELECT lp.cohort_id, c.name AS cohort_label, c.similarity_pool_key,
                 lp.confidence_score, lp.difficulty_level, lp.user_id
@@ -216,7 +216,7 @@ export function createEducationRepository() {
          JOIN cohorts c ON c.id = lp.cohort_id AND c.organization_id = lp.organization_id
          WHERE lp.organization_id = ?
            AND lp.cohort_id IS NOT NULL
-           AND ${measured} IS NOT NULL
+           AND ${measured}
            AND lp.submitted_at >= ? AND lp.submitted_at < ?
            ${cohortFilter}`,
         [organizationId, startIso, endIso, ...cohortParams],
@@ -1028,6 +1028,16 @@ export function createEducationRepository() {
       return result?.insertId !== undefined ? String(result.insertId) : null;
     },
 
+    async reactivateCohortMember(tx, { id, cohortId, orgMembershipId }) {
+      await tx.execute(
+        `UPDATE cohort_memberships
+         SET org_membership_id = ?, status = 'active', enrolled_at = UTC_TIMESTAMP(3),
+             revoked_at = NULL, updated_at = UTC_TIMESTAMP(3)
+         WHERE id = ? AND cohort_id = ? AND status = 'revoked'`,
+        [orgMembershipId, id, cohortId],
+      );
+    },
+
     async revokeCohortMember(tx, { id, cohortId }) {
       await tx.execute(
         `UPDATE cohort_memberships
@@ -1092,6 +1102,16 @@ export function createEducationRepository() {
         [cohortId, orgMembershipId, userId, organizationId, roleScope],
       );
       return result?.insertId !== undefined ? String(result.insertId) : null;
+    },
+
+    async reactivateInstructorAssignment(tx, { id, cohortId, organizationId, orgMembershipId }) {
+      await tx.execute(
+        `UPDATE instructor_assignments
+         SET org_membership_id = ?, status = 'active', assigned_at = UTC_TIMESTAMP(3),
+             revoked_at = NULL, updated_at = UTC_TIMESTAMP(3)
+         WHERE id = ? AND cohort_id = ? AND organization_id = ? AND status = 'revoked'`,
+        [orgMembershipId, id, cohortId, organizationId],
+      );
     },
 
     async revokeInstructorAssignment(tx, { id, cohortId, organizationId }) {

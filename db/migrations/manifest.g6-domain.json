@@ -345,6 +345,17 @@
       ]
     },
     {
+      "id": "024_job_postings_url_unique",
+      "kind": "migration",
+      "file": "024_job_postings_url_unique.sql",
+      "status": "ACTIVE",
+      "sha256": "4ee33af8c1263f923958d43f8c6cdc98f5ca30a9439c4f53b5ecdcc467b06027",
+      "dependsOn": [
+        "023_standard_record_columns"
+      ],
+      "reason": "Enforces source-scoped normalized URL uniqueness for CSV job posting imports."
+    },
+    {
       "id": "batch-007-scheduled-p3-snapshots",
       "kind": "scope",
       "file": null,

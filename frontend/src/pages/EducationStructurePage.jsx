@@ -98,7 +98,7 @@ function Roster({ orgId, cohort, kind, members, membersPagination, memberQuery, 
   }, [orgId, cohort.id, kind, version]);
 
   const role = isInstructors ? roleScope : 'learner';
-  const present = new Set(items.filter((item) => !isInstructors || item.roleScope === role).map((item) => String(item.orgMembershipId)));
+  const present = new Set(items.filter((item) => item.status !== 'revoked' && (!isInstructors || item.roleScope === role)).map((item) => String(item.orgMembershipId)));
   const candidates = members.filter((member) => member.roles.some((value) => value.toLowerCase() === role) && !present.has(String(member.membershipId)));
 
   async function add(event) {
@@ -175,7 +175,7 @@ function Roster({ orgId, cohort, kind, members, membersPagination, memberQuery, 
         </form>
       )}
       <ConfirmDialog
-        target={removing ? { title: t('Gỡ khỏi khóa đào tạo'), description: t('{name} sẽ không còn trong khóa này và không thể được thêm lại.', { name: removing.displayName }) } : null}
+        target={removing ? { title: t('Gỡ khỏi khóa đào tạo'), description: t('{name} sẽ không còn trong khóa này. Bạn có thể thêm lại sau; lịch sử tham gia vẫn được giữ.', { name: removing.displayName }) } : null}
         busy={busy}
         error={error}
         onConfirm={remove}

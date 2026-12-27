@@ -107,7 +107,7 @@ test('WelcomeModal uses accessible Dialog overlay with BrandLogo', () => {
 
 test('HelpReplayPage provides searchable role-guided Help Center with interactive replay and proper search id/name', () => {
   const src = readRel('src/pages/HelpReplayPage.jsx');
-  assert.match(src, /Phát lại hướng dẫn tương tác/);
+  assert.match(src, /Mở hướng dẫn tương tác/);
   assert.match(src, /<Tabs\b/);
   assert.match(readRel('src/components/ui/tabs.jsx'), /role="tablist"/);
   assert.match(src, /id="help-search"/);

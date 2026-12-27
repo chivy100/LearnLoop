@@ -437,6 +437,26 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
   const importBatches = [];
   const importBatchRows = new Map();
   let nextImportBatchId = 1;
+  // Same rule as the Backend: exact name, code or alias of an active entry; the rest is reported.
+  function matchMockTaxonomy({ status, mapped }) {
+    const same = (left, right) => String(left ?? '').trim().toLowerCase() === String(right ?? '').trim().toLowerCase();
+    if (status !== 'new_eligible') return { taxonomy: { role: null, skills: [] }, warnings: [] };
+    const warnings = [];
+    const roleText = String(mapped.role ?? '').trim();
+    const role = roleText
+      ? taxonomy.roles.find((item) => item.status === 'active' && (same(item.name, roleText) || same(item.code, roleText))) ?? null : null;
+    if (roleText && !role) warnings.push({ code: 'ROLE_NOT_RECOGNIZED', field: 'role', values: [roleText] });
+    const skills = [];
+    const unknown = [];
+    for (const text of String(mapped.skills_raw ?? '').split(/[,;|\r\n]+/u).map((item) => item.trim()).filter(Boolean)) {
+      const aliasId = taxonomy.aliases.find((item) => same(item.aliasDisplay, text))?.canonicalSkillId;
+      const skill = taxonomy.skills.find((item) => item.status === 'active' && (same(item.name, text) || same(item.code, text) || (aliasId && String(aliasId) === item.id)));
+      if (!skill) unknown.push(text);
+      else if (!skills.some((item) => item.id === skill.id)) skills.push({ id: skill.id, name: skill.name });
+    }
+    if (unknown.length > 0) warnings.push({ code: 'SKILLS_NOT_RECOGNIZED', field: 'skills_raw', values: unknown });
+    return { taxonomy: { role: role ? { id: role.id, code: role.code, name: role.name } : null, skills }, warnings };
+  }
   const taxonomy = {
     roles: [
       { id: '1', code: 'software-engineer', name: 'Software Engineer', domainTrack: 'software_engineering', status: 'active' },
@@ -815,7 +835,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       granteeUserId: '55555555-5555-4555-8555-555555555555',
       grantee: { publicId: '55555555-5555-4555-8555-555555555555', displayName: 'Sample Instructor' },
       orgId: 'mock-org-01',
-      purpose: 'Mentor check-in',
+      purpose: 'mentoring',
       status: 'active',
       createdAt: '2026-12-20T00:00:00.000Z',
     },
@@ -912,6 +932,9 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
         platformRoles: matched ? [...matched.platformRoles] : [],
         orgContexts: [...contextsForActiveUser()],
       });
+    }
+    if (method === 'post' && path === '/me/contexts/roles-seen') {
+      return authenticated ? response(config, 200, { seen: true }) : fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
     }
     if (method === 'post' && path === '/auth/register') {
       return response(config, 201, { accepted: true });
@@ -1143,6 +1166,12 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       );
     }
 
+    // No sample account is the only owner of a group.
+    if (method === 'get' && /^\/admin\/users\/[^/]+\/closure-successors$/u.test(path)) {
+      if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
+      if (!platformAdmin) return fail(axios, config, 403, 'FORBIDDEN', 'Platform Admin access is required.');
+      return response(config, 200, []);
+    }
     const adminUserRoleMatch = path.match(/^\/admin\/users\/([^/]+)\/platform-roles$/u);
     if (method === 'patch' && adminUserRoleMatch) {
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
@@ -1468,10 +1497,10 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       const item = feedbackCases.find((entry) => entry.caseRef === decodeURIComponent(path.split('/').at(-2)) && entry.senderKey === MOCK_USER.publicId);
       if (!item) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'Feedback case not found.');
       if (body?.action === 'verify' && item.status !== 'responded') return fail(axios, config, 409, 'INVALID_STATE_TRANSITION', 'Only a responded case can be verified.');
-      if (body?.action === 'close' && (!['assigned', 'in_progress', 'responded'].includes(item.status) || !String(body.reason || '').trim())) return fail(axios, config, 422, 'VALIDATION_ERROR', 'A reason is required to close this case.');
+      if (body?.action === 'close' && (!['received', 'classified', 'assigned', 'in_progress', 'responded'].includes(item.status) || !String(body.reason || '').trim())) return fail(axios, config, 422, 'VALIDATION_ERROR', 'A reason is required to close this case.');
       if (!['verify', 'close'].includes(body?.action)) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Choose a supported case action.');
       const previousStatus = item.status;
-      item.status = body.action === 'verify' ? 'verified' : 'closed'; item.rating = body?.rating ?? null;
+      item.status = body.action === 'verify' ? 'verified' : 'closed'; item.withdrawn = body.action === 'close' && ['received', 'classified'].includes(previousStatus); item.rating = body?.rating ?? null;
       item.history.push({ fromStatus: previousStatus, toStatus: item.status, actorRole: 'learner', reason: body?.reason || null, displayPeriodBucket: new Date().toISOString().slice(0, 7) });
       return response(config, 200, { caseRef: item.caseRef, status: item.status, ...(body.action === 'verify' ? { rating: item.rating } : {}) });
     }
@@ -1496,6 +1525,19 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       if (!item) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'Support case not found.');
       const { senderKey, organizationPublicId, ...safeItem } = item;
       return response(config, 200, safeItem);
+    }
+    if (/^\/orgs\/[^/]+\/support-cases\/[^/]+\/assign$/u.test(path) && method === 'patch') {
+      if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
+      const [, orgId, caseRef] = path.match(/^\/orgs\/([^/]+)\/support-cases\/([^/]+)\/assign$/u).map(decodeURIComponent);
+      const context = contextsForActiveUser().find((entry) => entry.organizationPublicId === orgId);
+      if (!context?.roles.some((role) => String(role).toLowerCase() === 'org_admin')) return fail(axios, config, 403, 'FORBIDDEN', 'Only an Organization Admin can assign a case.');
+      const item = feedbackCases.find((entry) => entry.caseRef === caseRef && entry.organizationPublicId === orgId);
+      if (!item) return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'Support case not found.');
+      const priorStatus = item.status;
+      if (['received', 'classified'].includes(priorStatus)) item.status = 'assigned';
+      item.assignedHandlerPublicId = body?.assigneePublicId;
+      item.history.push({ fromStatus: priorStatus, toStatus: item.status, actorRole: 'org_admin', reason: body?.reason || null, displayPeriodBucket: new Date().toISOString().slice(0, 7) });
+      return response(config, 200, { caseRef: item.caseRef, status: item.status, assignedHandlerPublicId: item.assignedHandlerPublicId, assignedHandlerDisplayName: null });
     }
     if (/^\/orgs\/[^/]+\/support-cases\/[^/]+\/(transition|responses)$/u.test(path) && method === 'post') {
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
@@ -1889,6 +1931,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
           }
           for (const header of parsed.headers) {
             const target = aliasMap[mapping[header]] ?? mapping[header];
+            if (target === '__skip__') continue;
             if (!allowed.has(target) || used.has(target)) return fail(axios, config, 422, 'CSV_MAPPING_INVALID', 'CSV mapping target is invalid or duplicated.');
             normalized[header] = target;
             used.add(target);
@@ -1955,6 +1998,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
                 item.errors.push({ code: 'DUPLICATE_EXISTING', field: 'external_ref', message: 'This source URL already exists; existing data was not changed' });
               }
             });
+            firstPass.forEach((item) => { Object.assign(item, matchMockTaxonomy(item)); });
             importBatchRows.set(batch.id, firstPass);
             batch.payloadFingerprint = fingerprint;
             batch.status = 'validated';
@@ -1988,11 +2032,14 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
         }
 
         if (action === 'confirm') {
-          if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 0) {
-            return fail(axios, config, 422, 'VALIDATION_ERROR', 'Confirm request body must be an empty JSON object.');
+          if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).join(',') !== 'sourceKind' || !['real', 'synthetic'].includes(body.sourceKind)) {
+            return fail(axios, config, 422, 'VALIDATION_ERROR', 'Confirm request body must contain only sourceKind: real or synthetic.');
           }
           if (batch.status === 'committed') return response(config, 200, { id: batch.id, status: 'committed', replayed: true });
           if (batch.status !== 'validated') return fail(axios, config, 409, 'BATCH_NOT_CONFIRMABLE', 'Import batch is not ready to confirm.');
+          if (marketSources.find((item) => item.id === batch.dataSourceId)?.sourceKind !== body.sourceKind) {
+            return fail(axios, config, 409, 'IMPORT_SOURCE_KIND_MISMATCH', 'The source is not of the kind this import was approved for.');
+          }
           const rows = importBatchRows.get(batch.id) || [];
           const hasConfirmable = rows.some((r) => ['new_eligible', 'duplicate_existing', 'duplicate_in_file', 'duplicate_conflict'].includes(r.status));
           if (!hasConfirmable) return fail(axios, config, 422, 'VALIDATION_ERROR', 'Import batch has no confirmable rows.');
@@ -2000,11 +2047,6 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
           const details = [];
           const careerLevels = new Set(['intern', 'fresher', 'junior', 'mid', 'senior', 'lead_other', 'unspecified']);
           eligible.forEach((r) => {
-            for (const field of ['role', 'skills_raw']) {
-              if (String(r.mapped[field] ?? '').trim()) {
-                details.push({ rowNumber: r.rowNumber, field, issue: 'TAXONOMY_MAPPING_REQUIRED', message: 'This row contains taxonomy text without an approved deterministic mapping' });
-              }
-            }
             if (r.mapped.level && !careerLevels.has(r.mapped.level)) {
               details.push({ rowNumber: r.rowNumber, field: 'level', issue: 'INVALID_CAREER_LEVEL', message: 'Level must match a supported V1 career level' });
             }
@@ -2021,7 +2063,8 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
               sourceUrl: r.canonicalUrl,
               title: String(r.mapped.title).trim(),
               companyName: source?.publisherOwner || 'Imported source',
-              canonicalRole: { id: '1', code: 'software-engineer', name: 'Unmapped role' },
+              canonicalRole: r.taxonomy.role ? { ...r.taxonomy.role } : { id: null, code: null, name: null },
+              skillIds: r.taxonomy.skills.map((skill) => skill.id),
               itDomain: 'SE',
               careerLevel: r.mapped.level || 'unspecified',
               geography: source?.geographyScope || 'vn_onsite_hybrid',
@@ -2035,7 +2078,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
             });
           });
           batch.status = 'committed';
-          return response(config, 200, { id: batch.id, status: 'committed', replayed: false });
+          return response(config, 200, { id: batch.id, status: 'committed', replayed: false, committedRowCount: eligible.length, duplicateRowCount: rows.filter((row) => !['new_eligible', 'invalid'].includes(row.status)).length });
         }
       }
     }
@@ -2957,6 +3000,25 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       }
       return fail(axios, config, 404, 'RESOURCE_NOT_FOUND', 'Growth resource was not found');
     }
+    if (method === 'get' && /^\/orgs\/[^/]+\/shared-journals$/u.test(path)) {
+      if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
+      if (orgAdmin) {
+        return fail(axios, config, 403, 'PRIVATE_JOURNAL_FORBIDDEN', 'Organization Admins do not have implicit access to shared learner journals.');
+      }
+      const targetOrgId = decodeURIComponent(path.split('/')[2]);
+      if (targetOrgId === 'mock-org-01') {
+        return response(config, 200, [{
+          id: '101',
+          consentId: '1',
+          title: 'Học tập tuần 1 — Kiến trúc Backend',
+          owner: { publicId: 'mock-user-01', displayName: 'Sample Learner' },
+          purpose: 'mentoring',
+          consentGrantedAt: '2026-12-20T00:00:00.000Z',
+          organizationPublicId: targetOrgId,
+        }]);
+      }
+      return response(config, 200, []);
+    }
     if (method === 'get' && /^\/orgs\/[^/]+\/shared-journals\/[^/]+$/u.test(path)) {
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
       if (orgAdmin) {
@@ -2971,7 +3033,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
           title: 'Học tập tuần 1 — Kiến trúc Backend',
           body: 'Nội dung nhật ký mẫu được chia sẻ theo đồng ý rõ ràng (chỉ đọc).',
           owner: { publicId: 'mock-user-01', displayName: 'Sample Learner' },
-          purpose: 'Mentor check-in',
+          purpose: 'mentoring',
           consentGrantedAt: '2026-12-20T00:00:00.000Z',
           organizationPublicId: targetOrgId,
         });

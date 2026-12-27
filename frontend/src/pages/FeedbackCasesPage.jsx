@@ -1,6 +1,7 @@
 import ListControls from '../components/ui/list-controls.jsx';
 import { useListQuery } from '../components/ui/use-list-query.js';
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { MessageSquare } from 'lucide-react';
 import { feedbackApi } from '../api/feedback.js';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
@@ -11,11 +12,12 @@ import EmptyState from '../components/ui/empty-state.jsx';
 import { SkeletonCardList } from '../components/ui/skeleton.jsx';
 import StatusNotice from '../components/ui/status-notice.jsx';
 import { intlLocale, t } from '../i18n/locale.js';
-import { CASE_STATUS_LABELS } from '../features/support/case-status.js';
+import { CASE_STATUS_LABELS, caseHistoryLine, caseStatusLabel } from '../features/support/case-status.js';
 
 export default function FeedbackCasesPage() {
   const [items, setItems] = useState([]);
-  const list = useListQuery('submittedAt', 'desc');
+  const [searchParams] = useSearchParams();
+  const list = useListQuery('submittedAt', 'desc', searchParams.get('case') ?? '');
   const [loading, setLoading] = useState(true);
   const [busyRef, setBusyRef] = useState(null);
   const [error, setError] = useState(null);
@@ -100,19 +102,22 @@ export default function FeedbackCasesPage() {
             <li key={item.caseRef} className="border-b border-hairline pb-5 last:border-b-0">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="mt-0">{item.topic}</h2>
-                <span className="status-pill status-validated">{CASE_STATUS_LABELS[item.status] || item.status}</span>
+                <span className="status-pill status-validated">{caseStatusLabel(item)}</span>
               </div>
               <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{item.body}</p>
               <p className="fine-print mt-2 tabular-nums">{t('Đã gửi ngày {value}', { value: new Date(item.submittedAt).toLocaleDateString(intlLocale()) })}</p>
+              <p className="fine-print mt-1 font-mono break-all">{t('Mã hồ sơ: {ref}', { ref: item.caseRef })}</p>
               {item.identityAccessedAt && (
                 <p className="notice mt-3" role="status">{t('Danh tính của bạn đã được truy xuất theo quy trình ngoại lệ ngày {value}.', { value: new Date(item.identityAccessedAt).toLocaleDateString(intlLocale()) })}</p>
               )}
               {item.responses?.map((entry, index) => (
                 <p className="mt-3 rounded-lg bg-subtle p-3 text-sm whitespace-pre-wrap" key={index}>{entry.body}</p>
               ))}
-              {item.history?.map((entry, index) => (
-                <p className="fine-print mt-1" key={`${entry.toStatus}-${index}`}>{CASE_STATUS_LABELS[entry.toStatus] || entry.toStatus}{entry.reason ? ` — ${entry.reason}` : ''}</p>
-              ))}
+              {item.history?.length > 0 && (
+                <ol className="mt-3 grid gap-1 pl-5 list-decimal text-xs text-text-secondary" aria-label={t('Lịch sử hồ sơ')}>
+                  {item.history.map((entry, index) => <li key={`${entry.toStatus}-${index}`}>{caseHistoryLine(entry)}</li>)}
+                </ol>
+              )}
               {item.status === 'responded' && (
                 <div className="mt-4 flex flex-wrap items-end gap-3">
                   <label className="field" htmlFor={`rate-${item.caseRef}`}>

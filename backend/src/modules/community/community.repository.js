@@ -1,9 +1,12 @@
 import { policyParameters } from '../../config/policy-parameters.js';
 import { runListQuery } from '../../shared/list-query.js';
 
-// Content a platform moderator hid or removed can only be restored at platform level.
-const PLATFORM_HELD = `EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.post_id <=> cr.post_id AND ma.comment_id <=> cr.comment_id
-            AND ma.moderator_scope IN ('platform_moderator', 'platform_admin') AND ma.action_type IN ('hide_content', 'remove_content'))`;
+// Content whose latest visibility decision was a platform hide or remove can only be restored at platform level.
+const PLATFORM_HELD = `COALESCE((SELECT ma.moderator_scope IN ('platform_moderator', 'platform_admin') AND ma.action_type IN ('hide_content', 'remove_content')
+            FROM moderation_actions ma
+            WHERE ma.post_id <=> cr.post_id AND ma.comment_id <=> cr.comment_id
+              AND ma.action_type IN ('hide_content', 'remove_content', 'restore_content')
+            ORDER BY ma.created_at DESC, ma.id DESC LIMIT 1), 0) = 1`;
 const STILL_HIDDEN = "cr.status = 'resolved' AND COALESCE(p.visibility_status, c.visibility_status) IN ('hidden_by_mod', 'removed_by_mod')";
 const ALLOWED_GROUP_UPDATE_FIELDS = new Set(['name', 'topic', 'description']);
 
@@ -392,14 +395,14 @@ export function createCommunityRepository() {
       return result.insertId;
     },
 
-    async listGroupModerationQueue(tx, { groupId, hiddenView = false, pageSize, pageOffset, list = null }) {
+    async listGroupModerationQueue(tx, { groupId, viewerUserId, hiddenView = false, pageSize, pageOffset, list = null }) {
       const select = `SELECT cr.id AS reportId, sg.public_id AS groupPublicId,
             CASE WHEN cr.post_id IS NULL THEN 'comment' ELSE 'post' END AS targetType,
             COALESCE(cr.post_id, cr.comment_id) AS targetId, cr.reason_code AS reasonCategory,
             cr.reason_detail AS details, cr.status, cr.created_at AS createdAt,
             cr.severity, CASE WHEN cr.severity = 'high' THEN 0 ELSE 1 END AS priority, cr.escalated_at AS escalatedAt,
             (SELECT au.display_name FROM users au WHERE au.id = cr.assigned_to_user_id) AS assigneeName,
-            cr.assigned_to_user_id AS assigneeId,
+            cr.assigned_to_user_id AS assigneeId, cr.reporter_user_id <=> ? AS reportedByMe,
             COALESCE(cr.escalated_at, cr.created_at) <= DATE_SUB(UTC_TIMESTAMP(3), INTERVAL IF(cr.severity = 'high', ${policyParameters.reportOverdueHighHours}, ${policyParameters.reportOverdueNormalHours}) HOUR) AS overdue,
             COALESCE(p.title, '') AS contentTitle, COALESCE(p.body, c.body) AS contentBody,
             COALESCE(CASE WHEN pu.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE pu.display_name END,
@@ -410,10 +413,10 @@ export function createCommunityRepository() {
           LEFT JOIN post_comments c ON c.id = cr.comment_id LEFT JOIN users cu ON cu.id = c.author_user_id
           WHERE cr.study_group_id = ? AND ${hiddenView ? `${STILL_HIDDEN} AND NOT ${PLATFORM_HELD}` : "cr.status IN ('open', 'under_review')"}`;
       if (list) {
-        return { found: await runListQuery(tx, select, [groupId], list), rows: null };
+        return { found: await runListQuery(tx, select, [viewerUserId, groupId], list), rows: null };
       }
       const [rows] = await tx.execute(`${select}
-          ORDER BY priority ASC, cr.created_at ASC, cr.id ASC LIMIT ? OFFSET ?`, [groupId, pageSize + 1, pageOffset]);
+          ORDER BY priority ASC, cr.created_at ASC, cr.id ASC LIMIT ? OFFSET ?`, [viewerUserId, groupId, pageSize + 1, pageOffset]);
       return { found: null, rows };
     },
 
@@ -421,14 +424,14 @@ export function createCommunityRepository() {
       return countOverdue(tx, "cr.study_group_id = ? AND cr.status IN ('open', 'under_review')", [groupId]);
     },
 
-    async listPlatformModerationQueue(tx, { hiddenView = false, pageSize, pageOffset, list = null }) {
+    async listPlatformModerationQueue(tx, { viewerUserId, hiddenView = false, pageSize, pageOffset, list = null }) {
       const select = `SELECT cr.id AS reportId, sg.public_id AS groupPublicId,
             CASE WHEN cr.post_id IS NULL THEN 'comment' ELSE 'post' END AS targetType,
             COALESCE(cr.post_id, cr.comment_id) AS targetId, cr.reason_code AS reasonCategory,
             cr.reason_detail AS details, cr.status, cr.created_at AS createdAt,
             cr.severity, CASE WHEN cr.severity = 'high' THEN 0 ELSE 1 END AS priority, cr.escalated_at AS escalatedAt,
             (SELECT au.display_name FROM users au WHERE au.id = cr.assigned_to_user_id) AS assigneeName,
-            cr.assigned_to_user_id AS assigneeId,
+            cr.assigned_to_user_id AS assigneeId, cr.reporter_user_id <=> ? AS reportedByMe,
             COALESCE(cr.escalated_at, cr.created_at) <= DATE_SUB(UTC_TIMESTAMP(3), INTERVAL IF(cr.severity = 'high', ${policyParameters.reportOverdueHighHours}, ${policyParameters.reportOverdueNormalHours}) HOUR) AS overdue,
             COALESCE(p.title, '') AS contentTitle, COALESCE(p.body, c.body) AS contentBody,
             COALESCE(CASE WHEN pu.status = 'disabled_pseudonymized' THEN '[Deleted User]' ELSE pu.display_name END,
@@ -439,10 +442,10 @@ export function createCommunityRepository() {
           LEFT JOIN post_comments c ON c.id = cr.comment_id LEFT JOIN users cu ON cu.id = c.author_user_id
           WHERE ${hiddenView ? `${STILL_HIDDEN} AND ${PLATFORM_HELD}` : "cr.status = 'escalated'"} AND (sg.organization_id IS NULL OR EXISTS (SELECT 1 FROM organizations o WHERE o.id = sg.organization_id AND o.status = 'approved'))`;
       if (list) {
-        return { found: await runListQuery(tx, select, [], list), rows: null };
+        return { found: await runListQuery(tx, select, [viewerUserId], list), rows: null };
       }
       const [rows] = await tx.execute(`${select}
-          ORDER BY priority ASC, cr.created_at ASC, cr.id ASC LIMIT ? OFFSET ?`, [pageSize + 1, pageOffset]);
+          ORDER BY priority ASC, cr.created_at ASC, cr.id ASC LIMIT ? OFFSET ?`, [viewerUserId, pageSize + 1, pageOffset]);
       return { found: null, rows };
     },
 
@@ -456,7 +459,7 @@ export function createCommunityRepository() {
     },
 
     async findReportForModerationUpdate(tx, reportId, groupId) {
-      const [rows] = await tx.execute(`SELECT id, study_group_id, post_id, comment_id, status FROM content_reports
+      const [rows] = await tx.execute(`SELECT id, study_group_id, post_id, comment_id, reporter_user_id, status FROM content_reports
             WHERE id = ? AND study_group_id = ? LIMIT 1 FOR UPDATE`, [reportId, groupId]);
       return rows[0] ?? null;
     },
@@ -520,7 +523,7 @@ export function createCommunityRepository() {
     },
 
     async findReportForClaimUpdate(tx, reportId, groupId) {
-      const [rows] = await tx.execute('SELECT id, status, severity, assigned_to_user_id FROM content_reports WHERE id = ? AND study_group_id = ? LIMIT 1 FOR UPDATE', [reportId, groupId]);
+      const [rows] = await tx.execute('SELECT id, status, severity, assigned_to_user_id, reporter_user_id FROM content_reports WHERE id = ? AND study_group_id = ? LIMIT 1 FOR UPDATE', [reportId, groupId]);
       return rows[0] ?? null;
     },
 

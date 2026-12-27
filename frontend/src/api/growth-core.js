@@ -105,6 +105,8 @@ export function createGrowthApi(client) {
       dataOf(await client.post(`/growth/journals/${encodeURIComponent(journalId)}/consents`, payload)),
     revokeJournalConsent: async (consentId) =>
       dataOf(await client.post(`/growth/consents/${encodeURIComponent(consentId)}/revoke`)),
+    listSharedJournals: async (orgId, { signal, params } = {}) =>
+      listOf(await client.get(`/orgs/${encodeURIComponent(orgId)}/shared-journals`, { signal, params })) || [],
     getSharedJournal: async (orgId, journalId, { signal } = {}) =>
       dataOf(await client.get(
         `/orgs/${encodeURIComponent(orgId)}/shared-journals/${encodeURIComponent(journalId)}`,

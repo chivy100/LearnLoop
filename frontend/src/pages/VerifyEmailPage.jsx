@@ -65,7 +65,7 @@ export default function VerifyEmailPage() {
       if (mounted.current) dispatchResend({
         type: 'succeeded',
         requestId,
-        message: t('Nếu địa chỉ email hợp lệ, hệ thống sẽ gửi lại liên kết xác minh. Nếu chưa thấy thư, hãy chờ ít nhất một phút rồi yêu cầu lại.'),
+        message: t('Nếu địa chỉ này đang chờ xác minh, hệ thống sẽ gửi lại thư chứa liên kết xác minh hoặc liên kết đặt mật khẩu. Nếu chưa thấy thư, hãy chờ ít nhất một phút rồi yêu cầu lại.'),
       });
     } catch (resendError) {
       if (mounted.current) dispatchResend({ type: 'failed', requestId, error: resendError });

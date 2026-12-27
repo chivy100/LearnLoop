@@ -268,11 +268,11 @@ test('org_admin reassigns handler with eligibility validation, history preservat
     );
   }
 
-  // Target handler cannot be the sender of the feedback.
-  const own = makeHandlerService({ ownCase: true });
-  await assert.rejects(
-    own.service.assignHandler({ authContext: { userId: 1, tokenVersion: '1' }, organizationPublicId: ORG_UUID, caseRef: CASE_UUID, assigneePublicId: HANDLER_B, reason: 'Self case' }),
-    (err) => err instanceof AppError && err.statusCode === 403,
+  // Choosing the sender looks exactly like choosing anyone else, so the admin learns nothing from trying people.
+  const input = { authContext: { userId: 1, tokenVersion: '1' }, organizationPublicId: ORG_UUID, caseRef: CASE_UUID, assigneePublicId: HANDLER_B, reason: 'Self case' };
+  assert.deepEqual(
+    await makeHandlerService({ ownCase: true }).service.assignHandler(input),
+    await makeHandlerService({ ownCase: false }).service.assignHandler(input),
   );
 
   // recipient lookup `support_handler` restricts callers strictly to org_admin.

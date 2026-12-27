@@ -33,7 +33,7 @@ export function createImportPostingFingerprint(canonicalUrl) {
   }
   return createHash('sha256')
     .update('learnloop:market-posting-url:v1\n', 'utf8')
-    .update(canonicalUrl, 'utf8')
+    .update(canonicalUrl.toLowerCase(), 'utf8')
     .digest('hex');
 }
 
@@ -109,9 +109,10 @@ export function classifyInFileImportRows(rows) {
   const groups = new Map();
   rows.forEach((row, index) => {
     if (!row.validation.valid) return;
-    const indexes = groups.get(row.validation.canonicalUrl) ?? [];
+    const key = row.validation.canonicalUrl.toLowerCase();
+    const indexes = groups.get(key) ?? [];
     indexes.push(index);
-    groups.set(row.validation.canonicalUrl, indexes);
+    groups.set(key, indexes);
   });
 
   const classified = rows.map((row) => ({ ...row }));

@@ -64,6 +64,9 @@ export default function PersonalGrowthPage() {
   const [canonicalRoles, setCanonicalRoles] = useState([]);
   const [taxonomyError, setTaxonomyError] = useState(false);
   const [canonicalSkills, setCanonicalSkills] = useState([]);
+  const rolesLoadedRef = useRef(false);
+  const skillsLoadedRef = useRef(false);
+  const goalsLoadedRef = useRef(false);
   const [goalOptions, setGoalOptions] = useState([]);
   const [selectedSkillId, setSelectedSkillId] = useState('');
   const selectedSkillIdRef = useRef('');
@@ -149,16 +152,21 @@ export default function PersonalGrowthPage() {
       if (section === 'goals') {
         const data = await growthApi.listGoals({ params: goalList.params });
         setState((s) => ({ ...s, goals: data || [] }));
-        try { setCanonicalRoles(await getCanonicalRoles()); setTaxonomyError(false); }
-        catch { setCanonicalRoles([]); setTaxonomyError(true); }
+        // The approved lists change rarely, so they are read once per visit and not after every save.
+        if (!rolesLoadedRef.current) {
+          try { setCanonicalRoles(await getCanonicalRoles()); rolesLoadedRef.current = true; setTaxonomyError(false); }
+          catch { setCanonicalRoles([]); setTaxonomyError(true); }
+        }
       }
       if (section === 'skills') {
         const { items, pagination } = await growthApi.listSkills({ params: skillList.params });
         const list = items || [];
         setState((s) => ({ ...s, skills: list }));
         setSkillsPagination(pagination);
-        try { setCanonicalSkills(await getCanonicalSkills()); setTaxonomyError(false); }
-        catch { setCanonicalSkills([]); setTaxonomyError(true); }
+        if (!skillsLoadedRef.current) {
+          try { setCanonicalSkills(await getCanonicalSkills()); skillsLoadedRef.current = true; setTaxonomyError(false); }
+          catch { setCanonicalSkills([]); setTaxonomyError(true); }
+        }
         const currentExpanded = expandedSkillIdRef.current;
         const nextSkillId = list.some((skill) => skill.id === currentExpanded) ? currentExpanded : (list[0]?.id ?? '');
         setExpandedSkillId(nextSkillId);
@@ -174,7 +182,9 @@ export default function PersonalGrowthPage() {
         setState((s) => ({ ...s, roadmaps: list }));
         setRoadmapsPagination(pagination);
         // Goals only fill the optional picker, so the roadmap list still shows if they cannot be read.
-        try { setGoalOptions(await growthApi.listGoals() || []); } catch { setGoalOptions([]); }
+        if (!goalsLoadedRef.current) {
+          try { setGoalOptions(await growthApi.listGoals() || []); goalsLoadedRef.current = true; } catch { setGoalOptions([]); }
+        }
         const currentRoadmap = selectedRoadmapIdRef.current;
         const nextRoadmapId = list.some((roadmap) => roadmap.id === currentRoadmap) ? currentRoadmap : (list[0]?.id ?? '');
         setSelectedRoadmapId(nextRoadmapId);
@@ -201,8 +211,17 @@ export default function PersonalGrowthPage() {
     finally { setBusy(false); }
   }, [section, location.search, loadSkillCheck, loadEvidencesForSkill, loadItemsForRoadmap, goalList.params, skillList.params, roadmapList.params, journalList.params, noGapAnalysis]);
 
+  // Sections share one draft object, so a draft must not follow the person into another section.
+  useEffect(() => {
+    goalsLoadedRef.current = false;
+    setNotice('');
+    setForm({});
+    setTaxonomyError(false);
+    setEditingGoalId(null);
+    setEditingJournalId(null);
+    setEditingEvidenceId(null);
+  }, [section]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setNotice(''); }, [section]);
 
   useEffect(() => {
     if (attemptResult) resultRef.current?.focus();
@@ -249,19 +268,20 @@ export default function PersonalGrowthPage() {
     await load();
   }
 
-  async function submit(event, action) {
+  function clearFields(...names) {
+    setForm((current) => Object.fromEntries(Object.entries(current).filter(([name]) => !names.includes(name))));
+  }
+
+  /** `done` clears only the form that was saved: other half-written forms on the page stay as they are. */
+  async function submit(event, action, done = null, reload = load) {
     event.preventDefault();
     if (busy) return;
     setBusy(true); setError(null); setNotice('');
     try {
       await action();
       setNotice(t('Đã lưu thay đổi.'));
-      setForm({});
-      setEditingJournalId(null);
-      setEditingGoalId(null);
-      setEditingEvidenceId(null);
-      setEvidenceEditForm({});
-      await load();
+      done?.();
+      await reload();
     } catch (requestError) { setError(requestError); }
     finally { setBusy(false); }
   }
@@ -369,6 +389,7 @@ export default function PersonalGrowthPage() {
           searching={Boolean(goalList.q)}
           busy={busy}
           canonicalRoles={canonicalRoles}
+          clearFields={clearFields}
           editingGoalId={editingGoalId}
           field={field}
           form={form}
@@ -388,6 +409,7 @@ export default function PersonalGrowthPage() {
           activeOrganizationPublicId={activeOrganizationPublicId}
           busy={busy}
           canonicalSkills={canonicalSkills}
+          clearFields={clearFields}
           taxonomyError={taxonomyError}
           editingEvidenceId={editingEvidenceId}
           evidenceEditForm={evidenceEditForm}
@@ -427,6 +449,7 @@ export default function PersonalGrowthPage() {
           askDelete={setDeleteTarget}
           searching={Boolean(roadmapList.q)}
           busy={busy}
+          clearFields={clearFields}
           field={field}
           form={form}
           goalOptions={goalOptions}
@@ -449,6 +472,7 @@ export default function PersonalGrowthPage() {
           activeOrganizationPublicId={activeOrganizationPublicId}
           searching={Boolean(journalList.q)}
           busy={busy}
+          clearFields={clearFields}
           consents={consents}
           editingJournalId={editingJournalId}
           field={field}

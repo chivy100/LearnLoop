@@ -9,7 +9,6 @@ import {
   writeStoredTheme,
 } from '../src/theme/theme-core.js';
 import {
-  ENGLISH_RELEASE_STATUS,
   ERROR_MESSAGES_VI,
   GLOSSARY_VI,
   LOCALE,
@@ -56,9 +55,8 @@ test('theme-core normalizes preferences, resolves system mode, and persists safe
   assert.equal(writeStoredTheme(brokenStorage, 'light'), 'light');
 });
 
-test('Vietnamese localization maps PRIVATE_JOURNAL_FORBIDDEN without leaking resource existence and declares ENGLISH_NOT_RELEASED', () => {
+test('Vietnamese localization maps PRIVATE_JOURNAL_FORBIDDEN without leaking resource existence', () => {
   assert.equal(LOCALE, 'vi');
-  assert.equal(ENGLISH_RELEASE_STATUS, 'ENGLISH_NOT_RELEASED');
   assert.ok(Object.keys(GLOSSARY_VI).length >= 15);
   assert.ok(ERROR_MESSAGES_VI.PRIVATE_JOURNAL_FORBIDDEN);
 

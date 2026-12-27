@@ -4,12 +4,13 @@ import { flag, number, text } from '../../shared/request-fields.js';
 
 export const learningPulseRequest = z.strictObject({
   confidenceLevel: number,
+  difficultyLevel: number,
   progressNote: text,
   difficultTopic: text,
   needsHelp: flag,
 });
 
-const ALLOWED_FIELDS = new Set(['confidenceLevel', 'progressNote', 'difficultTopic', 'needsHelp']);
+const ALLOWED_FIELDS = new Set(['confidenceLevel', 'difficultyLevel', 'progressNote', 'difficultTopic', 'needsHelp']);
 const MAX_OPTIONAL_TEXT_BYTES = 65_535;
 
 function invalid(message, field = null) {
@@ -42,6 +43,10 @@ export function parseLearningPulse(input) {
   if (confidenceLevel !== null && (!Number.isInteger(confidenceLevel) || confidenceLevel < 1 || confidenceLevel > 5)) {
     throw invalid('Confidence level must be an integer from 1 to 5 or null', 'confidenceLevel');
   }
+  const difficultyLevel = input.difficultyLevel ?? null;
+  if (difficultyLevel !== null && (!Number.isInteger(difficultyLevel) || difficultyLevel < 1 || difficultyLevel > 5)) {
+    throw invalid('Difficulty level must be an integer from 1 to 5 or null', 'difficultyLevel');
+  }
   const needsHelp = input.needsHelp ?? null;
   if (needsHelp !== null && typeof needsHelp !== 'boolean') {
     throw invalid('Needs help must be a boolean or null', 'needsHelp');
@@ -49,9 +54,9 @@ export function parseLearningPulse(input) {
 
   const progressNote = optionalText(input.progressNote, 'progressNote');
   const difficultTopic = optionalText(input.difficultTopic, 'difficultTopic');
-  if (confidenceLevel === null && needsHelp === null && !progressNote?.trim() && !difficultTopic?.trim()) {
+  if (confidenceLevel === null && difficultyLevel === null && needsHelp === null && !progressNote?.trim() && !difficultTopic?.trim()) {
     throw invalid('Learning Pulse needs at least one answer');
   }
 
-  return Object.freeze({ confidenceLevel, progressNote, difficultTopic, needsHelp });
+  return Object.freeze({ confidenceLevel, difficultyLevel, progressNote, difficultTopic, needsHelp });
 }

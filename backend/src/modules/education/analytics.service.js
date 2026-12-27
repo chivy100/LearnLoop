@@ -342,10 +342,12 @@ export function createEducationAnalyticsService({
         bucketType: period.bucketType,
         correctionVersion,
         finalized: true,
+        computedAt: now().toISOString(),
         cells: Object.freeze(cells),
         meta: Object.freeze({
           suppressionThreshold: MIN_DISTINCT_CONTRIBUTORS,
           roleScope: isEmployerOnly ? 'employer' : 'org_staff',
+          dataSource: reportCode === REPORT_CODES.COHORT_FEEDBACK_TOPICS ? 'feedback_submissions' : 'learning_pulses',
         }),
       });
     }));

@@ -11,6 +11,7 @@ import PageHeader from '../components/ui/page-header.jsx';
 import { SkeletonTable } from '../components/ui/skeleton.jsx';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
 import { intlLocale, t } from '../i18n/locale.js';
+import { formatWorkspaceName } from '../components/ui/display-hygiene.js';
 
 const ACTION_LABELS = Object.freeze({
   ORG_MEMBER_DIRECT_ASSIGNMENT: t('Phân công thành viên trực tiếp'),
@@ -25,6 +26,7 @@ const ACTION_LABELS = Object.freeze({
   SUPPORT_CASE_REASSIGNED: t('Phân công lại người xử lý phản hồi'),
   AUTH_EMAIL_VERIFICATION_RESEND: t('Gửi lại email xác minh'),
   AUTH_EMAIL_VERIFIED: t('Xác minh email'),
+  AUTH_LOGIN_FAILED: t('Đăng nhập thất bại'),
   AUTH_LOGIN_SUCCESS: t('Đăng nhập'),
   AUTH_LOGOUT: t('Đăng xuất'),
   AUTH_LOGOUT_ALL: t('Đăng xuất mọi thiết bị'),
@@ -54,6 +56,7 @@ const ACTION_LABELS = Object.freeze({
   MARKET_SOURCE_CREATED: t('Tạo nguồn dữ liệu thị trường'),
   MARKET_SOURCE_STATUS_CHANGED: t('Đổi trạng thái nguồn dữ liệu thị trường'),
   MARKET_SOURCE_UPDATED: t('Cập nhật nguồn dữ liệu thị trường'),
+  MARKET_SYNC_FETCH_STARTED: t('Bắt đầu lấy dữ liệu từ nguồn thị trường'),
   TAXONOMY_ALIAS_CREATED: t('Thêm tên gọi thay thế kỹ năng'),
   TAXONOMY_ALIAS_DELETED: t('Xóa tên gọi thay thế kỹ năng'),
   TAXONOMY_PROPOSAL_APPROVED: t('Duyệt đề xuất từ điển chuẩn'),
@@ -112,6 +115,7 @@ export const PLATFORM_AUDIT_ACTIONS = Object.freeze([
   ...ORG_AUDIT_ACTIONS,
   'AUTH_EMAIL_VERIFICATION_RESEND',
   'AUTH_EMAIL_VERIFIED',
+  'AUTH_LOGIN_FAILED',
   'AUTH_LOGIN_SUCCESS',
   'AUTH_LOGOUT',
   'AUTH_LOGOUT_ALL',
@@ -141,6 +145,7 @@ export const PLATFORM_AUDIT_ACTIONS = Object.freeze([
   'MARKET_SOURCE_CREATED',
   'MARKET_SOURCE_STATUS_CHANGED',
   'MARKET_SOURCE_UPDATED',
+  'MARKET_SYNC_FETCH_STARTED',
   'TAXONOMY_ALIAS_CREATED',
   'TAXONOMY_ALIAS_DELETED',
   'TAXONOMY_PROPOSAL_APPROVED',
@@ -302,7 +307,7 @@ export default function AuditLogViewerPage({ scope }) {
   return (
     <div className="market-source-page ll-enter">
       <PageHeader
-        eyebrow={scope === 'platform' ? t('Quản trị nền tảng') : orgContext.name}
+        eyebrow={scope === 'platform' ? t('Quản trị nền tảng') : formatWorkspaceName(orgContext.name)}
         title={title}
         description={t('Chỉ hiển thị siêu dữ liệu sự kiện đã được phê duyệt. Không lộ danh tính cá nhân nhạy cảm hay nội dung thô.')}
         titleId="audit-title"
@@ -336,7 +341,7 @@ export default function AuditLogViewerPage({ scope }) {
         </label>
         <div className="flex items-end gap-2">
           <Button type="submit" wide>{t('Áp dụng bộ lọc')}</Button>
-          <Button type="button" variant="secondary" onClick={resetFilters}>{t('Đặt lại')}</Button>
+          <Button type="button" variant="secondary" className="shrink-0 whitespace-nowrap" onClick={resetFilters}>{t('Đặt lại')}</Button>
         </div>
       </form>
 

@@ -96,7 +96,7 @@ export function createPublicMarketRepository({ dbGateway } = {}) {
           // Real-only reports must include a real source and exclude any synthetic contamination.
           datasetWhere = "WHERE EXISTS (SELECT 1 FROM market_report_sources m JOIN data_sources d ON d.id = m.data_source_id WHERE m.market_report_id = mr.id AND d.source_kind = 'real') AND NOT EXISTS (SELECT 1 FROM market_report_sources m JOIN data_sources d ON d.id = m.data_source_id WHERE m.market_report_id = mr.id AND d.source_kind = 'synthetic')";
         } else if (effectiveDatasetType === 'synthetic') {
-          datasetWhere = "WHERE EXISTS (SELECT 1 FROM market_report_sources m JOIN data_sources d ON d.id = m.data_source_id WHERE m.market_report_id = mr.id AND d.source_kind = 'synthetic')";
+          datasetWhere = "WHERE EXISTS (SELECT 1 FROM market_report_sources m JOIN data_sources d ON d.id = m.data_source_id WHERE m.market_report_id = mr.id AND d.source_kind = 'synthetic') AND NOT EXISTS (SELECT 1 FROM market_report_sources m JOIN data_sources d ON d.id = m.data_source_id WHERE m.market_report_id = mr.id AND d.source_kind = 'real')";
         }
         const select = `SELECT mr.public_id, mr.canonical_role_id, r.name AS role_name, mr.geography_scope,
                   mr.period_start_date, mr.period_end_date, mr.sample_size, mr.freshness_unknown_count,
@@ -140,7 +140,9 @@ export function createPublicMarketRepository({ dbGateway } = {}) {
            LEFT JOIN canonical_roles r ON r.id = mr.canonical_role_id
            LEFT JOIN market_report_sources mrs ON mrs.market_report_id = mr.id
            LEFT JOIN data_sources ds ON ds.id = mrs.data_source_id
-           WHERE mr.public_id = ? GROUP BY mr.id LIMIT 1`, [publicId],
+           WHERE mr.public_id = ?
+             AND EXISTS (SELECT 1 FROM market_report_sources m JOIN data_sources d ON d.id = m.data_source_id WHERE m.market_report_id = mr.id AND d.status = 'verified_active')
+           GROUP BY mr.id LIMIT 1`, [publicId],
         );
         const row = rows[0];
         return row ? {

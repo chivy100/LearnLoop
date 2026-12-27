@@ -1,19 +1,23 @@
 import { useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
 import { feedbackApi } from '../api/feedback.js';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
-import Button from '../components/ui/button.jsx';
+import Button, { buttonStyles } from '../components/ui/button.jsx';
 import { Card } from '../components/ui/card.jsx';
 import Input from '../components/ui/input.jsx';
 import RecipientPicker, { useRecipients } from '../components/RecipientPicker.jsx';
 import PageHeader from '../components/ui/page-header.jsx';
 import { t } from '../i18n/locale.js';
-import { CASE_STATUS_LABELS } from '../features/support/case-status.js';
+import { caseStatusLabel } from '../features/support/case-status.js';
+
+const EMPTY_FORM = Object.freeze({ targetRecipientId: '', topic: '', body: '', disclosureConfirmed: false });
 
 export default function FeedbackSubmitPage() {
   const { orgId } = useParams();
-  const [form, setForm] = useState({ targetRecipientId: '', topic: '', body: '', disclosureConfirmed: false });
+  // A check-in that asks for help brings its topic and note along; the sender still reviews and sends them.
+  const { state: draft } = useLocation();
+  const [form, setForm] = useState({ ...EMPTY_FORM, topic: String(draft?.topic ?? '').slice(0, 160), body: String(draft?.body ?? '') });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
@@ -69,7 +73,12 @@ export default function FeedbackSubmitPage() {
         {result ? (
           <div className="notice" role="status">
             <p className="font-semibold">{t('Đã tiếp nhận phản hồi an toàn.')}</p>
-            <p className="mt-1 text-sm">{t('Mã hồ sơ:')}{' '}<strong>{result.caseRef}</strong>{' '}{t('· Trạng thái: {status}.', { status: CASE_STATUS_LABELS[result.status] || result.status })}</p>
+            <p className="mt-1 text-sm">{t('Mã hồ sơ:')}{' '}<strong>{result.caseRef}</strong>{' '}{t('· Trạng thái: {status}.', { status: caseStatusLabel(result) })}</p>
+            <p className="mt-1 text-sm">{t('Bạn có thể xem lại hồ sơ và câu trả lời bất cứ lúc nào trong mục "Phản hồi của tôi".')}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link className={buttonStyles()} to={`/me/feedback-cases?case=${encodeURIComponent(result.caseRef)}`}>{t('Xem phản hồi của tôi')}</Link>
+              <Button variant="secondary" onClick={() => { setResult(null); setForm({ ...EMPTY_FORM }); }}>{t('Gửi phản hồi khác')}</Button>
+            </div>
           </div>
         ) : (
           <form className="grid gap-4" onSubmit={submit} aria-busy={busy}>

@@ -1,5 +1,5 @@
 import { Card } from '../../components/ui/card.jsx';
-import { t } from '../../i18n/locale.js';
+import { formatDay, t } from '../../i18n/locale.js';
 import { growthApi } from '../../api/growth.js';
 import { Plus, Target } from 'lucide-react';
 import Button from '../../components/ui/button.jsx';
@@ -12,6 +12,7 @@ export default function GoalsSection({
   askDelete,
   busy,
   canonicalRoles,
+  clearFields,
   editingGoalId,
   field,
   form,
@@ -44,7 +45,7 @@ export default function GoalsSection({
             targetDate: form.targetDate || null,
             weeklyTimeBudget: form.weeklyTimeBudget ? Number(form.weeklyTimeBudget) : null,
             isPrimary: Boolean(form.isPrimary),
-          }))}
+          }), () => clearFields('canonicalRoleId', 'currentLevel', 'targetDate', 'weeklyTimeBudget', 'isPrimary'))}
         >
           <p className="md:col-span-2 text-sm font-semibold text-teal-900 flex items-center gap-2">
             <Plus size={16} aria-hidden="true" />
@@ -69,7 +70,21 @@ export default function GoalsSection({
             </select>
           </label>
           {field('targetDate', t('Ngày mục tiêu'), 'date')}
-          {field('weeklyTimeBudget', t('Số giờ học mỗi tuần'), 'number')}
+          <label className="field">
+            <span>{t('Số giờ học mỗi tuần (1–168)')}</span>
+            <input
+              name="weeklyTimeBudget"
+              type="number"
+              min={1}
+              max={168}
+              step={1}
+              inputMode="numeric"
+              placeholder="1–168"
+              value={form.weeklyTimeBudget ?? ''}
+              onChange={(e) => setForm({ ...form, weeklyTimeBudget: e.target.value })}
+            />
+            <small className="muted-copy">{t('Nhập số giờ nguyên từ 1 đến 168 giờ/tuần.')}</small>
+          </label>
           <label className="md:col-span-2 inline-flex items-center gap-2 text-sm">
             <input name="personal_growth_f6" type="checkbox" className="size-4 accent-teal-700" checked={Boolean(form.isPrimary)} onChange={(e) => setForm({ ...form, isPrimary: e.target.checked })} />
             <span>{t('Đặt làm mục tiêu chính')}</span>
@@ -98,7 +113,7 @@ export default function GoalsSection({
                   <strong className="text-base text-ink">{goal.roleName}</strong>
                   <p className="text-xs text-muted mt-1">
                     {goal.currentLevel ? t('Trình độ: {value}', { value: GOAL_LEVEL_LABELS[goal.currentLevel] || goal.currentLevel }) : t('Chưa đặt trình độ')}
-                    {goal.targetDate ? t(' · Hạn: {targetDate}', { targetDate: goal.targetDate }) : ''}
+                    {goal.targetDate ? t(' · Hạn: {targetDate}', { targetDate: formatDay(goal.targetDate) }) : ''}
                     {goal.weeklyTimeBudget ? t(' · {weeklyTimeBudget} giờ/tuần', { weeklyTimeBudget: goal.weeklyTimeBudget }) : ''}
                   </p>
                 </div>
@@ -138,7 +153,7 @@ export default function GoalsSection({
                     weeklyTimeBudget: form.editWeeklyTimeBudget === '' ? null : Number(form.editWeeklyTimeBudget),
                     isPrimary: Boolean(form.editIsPrimary),
                     status: form.editStatus,
-                  }))}
+                  }), () => setEditingGoalId(null))}
                 >
                   <label className="field">
                     <span>{t('Mức độ hiện tại')}</span>
@@ -150,7 +165,21 @@ export default function GoalsSection({
                     </select>
                   </label>
                   {field('editTargetDate', t('Ngày mục tiêu'), 'date')}
-                  {field('editWeeklyTimeBudget', t('Số giờ học mỗi tuần'), 'number')}
+                  <label className="field">
+                    <span>{t('Số giờ học mỗi tuần (1–168)')}</span>
+                    <input
+                      name="editWeeklyTimeBudget"
+                      type="number"
+                      min={1}
+                      max={168}
+                      step={1}
+                      inputMode="numeric"
+                      placeholder="1–168"
+                      value={form.editWeeklyTimeBudget ?? ''}
+                      onChange={(e) => setForm({ ...form, editWeeklyTimeBudget: e.target.value })}
+                    />
+                    <small className="muted-copy">{t('Nhập số giờ nguyên từ 1 đến 168 giờ/tuần.')}</small>
+                  </label>
                   <label className="field">
                     <span>{t('Trạng thái')}</span>
                     <select name="personal_growth_f8" value={form.editStatus} onChange={(e) => setForm({ ...form, editStatus: e.target.value })}>

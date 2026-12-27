@@ -336,8 +336,9 @@ export function createAuthRateLimiters({
   const loginIpEmail = createWindowLimiter({
     windowMs: limitsOverride.loginIpEmailWindowMs ?? FIFTEEN_MINUTES_MS,
     limit: limitsOverride.loginIpEmailLimit ?? 10,
-    skip: (req) => normalizeEmailForRateLimit(req.body?.email) === '',
-    keyGenerator: (req) => `login:ip-email:${resolveNormalizedIpKey(req)}:${normalizeEmailForRateLimit(req.body?.email)}`,
+    skip: (req) => normalizedEmailRateLimitDigest(req.body?.email) === '',
+    keyGenerator: (req) =>
+      `login:ip-email:${resolveNormalizedIpKey(req)}:${normalizedEmailRateLimitDigest(req.body?.email)}`,
     storesToTrack: trackedStores,
     maxEntries,
     now,
@@ -393,9 +394,9 @@ export function createAuthRateLimiters({
   const passwordResetRequestIpEmail = createWindowLimiter({
     windowMs: limitsOverride.resetReqIpEmailWindowMs ?? FIFTEEN_MINUTES_MS,
     limit: limitsOverride.resetReqIpEmailLimit ?? 5,
-    skip: (req) => normalizeEmailForRateLimit(req.body?.email) === '',
+    skip: (req) => normalizedEmailRateLimitDigest(req.body?.email) === '',
     keyGenerator: (req) =>
-      `reset-req:ip-email:${resolveNormalizedIpKey(req)}:${normalizeEmailForRateLimit(req.body?.email)}`,
+      `reset-req:ip-email:${resolveNormalizedIpKey(req)}:${normalizedEmailRateLimitDigest(req.body?.email)}`,
     storesToTrack: trackedStores,
     maxEntries,
     now,
@@ -581,6 +582,27 @@ export function createAuthRateLimiters({
     },
   });
 
+  // Appended after existing 23 stores so existing store-index contracts remain stable.
+  const loginEmail = createWindowLimiter({
+    windowMs: limitsOverride.loginEmailWindowMs ?? FIFTEEN_MINUTES_MS,
+    limit: limitsOverride.loginEmailLimit ?? 25,
+    skip: (req) => normalizedEmailRateLimitDigest(req.body?.email) === '',
+    keyGenerator: (req) => `login:email:${normalizedEmailRateLimitDigest(req.body?.email)}`,
+    storesToTrack: trackedStores,
+    maxEntries,
+    now,
+  });
+
+  const passwordResetRequestEmail = createWindowLimiter({
+    windowMs: limitsOverride.resetReqEmailWindowMs ?? FIFTEEN_MINUTES_MS,
+    limit: limitsOverride.resetReqEmailLimit ?? 10,
+    skip: (req) => normalizedEmailRateLimitDigest(req.body?.email) === '',
+    keyGenerator: (req) => `reset-req:email:${normalizedEmailRateLimitDigest(req.body?.email)}`,
+    storesToTrack: trackedStores,
+    maxEntries,
+    now,
+  });
+
   async function shutdown() {
     for (const store of trackedStores) {
       if (typeof store.shutdown === 'function') {
@@ -592,12 +614,14 @@ export function createAuthRateLimiters({
   return Object.freeze({
     loginIp,
     loginIpEmail,
+    loginEmail,
     verifyEmailIp,
     verifyEmailResendIp,
     verifyEmailResendIpEmail,
     registerIp,
     passwordResetRequestIp,
     passwordResetRequestIpEmail,
+    passwordResetRequestEmail,
     passwordResetConfirmIp,
     refreshIp,
     refreshIpTokenPrefix,

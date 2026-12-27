@@ -60,6 +60,33 @@ test('returns only approved fields and active platform roles', async () => {
   assert.doesNotMatch(statements[0], /\bLIKE\b/u);
 });
 
+test('closing an account lists only groups that need a new owner, with eligible members', async () => {
+  const candidates = {
+    1: [{ userPublicId: 'm1', displayName: 'An', roleCode: 'member' }],
+    2: [{ userPublicId: 'o2', displayName: 'Binh', roleCode: 'group_owner' }, { userPublicId: 'm2', displayName: 'Chi', roleCode: 'member' }],
+    3: [],
+  };
+  const queries = [];
+  const service = serviceFor({ execute: async (sql, params) => {
+    if (sql.includes("gm.role_code = 'group_owner'")) {
+      return [[
+        { id: 1, groupPublicId: 'g1', groupName: 'Nhóm một', visibility: 'org_restricted' },
+        { id: 2, groupPublicId: 'g2', groupName: 'Nhóm hai', visibility: 'public' },
+        { id: 3, groupPublicId: 'g3', groupName: 'Nhóm ba', visibility: 'public' },
+      ], []];
+    }
+    queries.push({ sql, params });
+    return [candidates[params[0]], []];
+  } });
+  const result = await service.listClosureSuccessors({ authContext: { userId: 4, tokenVersion: '2' }, userPublicId: 'closing' });
+  // g2 has another owner and g3 has no eligible member (the closure archives it): neither needs a choice.
+  assert.deepEqual(result.items, [{ groupPublicId: 'g1', groupName: 'Nhóm một', candidates: [{ userPublicId: 'm1', displayName: 'An' }], hasMore: false }]);
+  assert.match(queries[0].sql, /org_memberships/u);
+  assert.doesNotMatch(queries[1].sql, /org_memberships/u);
+  const denied = serviceFor({ actorRoles: ['platform_moderator'], execute: async () => { throw new Error('query should not run'); } });
+  await assert.rejects(() => denied.listClosureSuccessors({ authContext: { userId: 4, tokenVersion: '2' }, userPublicId: 'closing' }), (error) => error.statusCode === 403);
+});
+
 test('read service applies live Platform Admin and token-version authorization', async () => {
   const service = serviceFor({ actorRoles: ['platform_moderator'], execute: async () => { throw new Error('query should not run'); } });
   await assert.rejects(() => service.listUsers({ authContext: { userId: 4, tokenVersion: '2' } }), (error) => error.statusCode === 403);

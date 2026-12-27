@@ -474,6 +474,47 @@ export function createTrustGovernanceRepository() {
       return rows;
     },
 
+    /** Active groups that would be left without an owner if this account closed. */
+    async listSoleOwnedGroups(tx, userPublicId) {
+      const [rows] = await tx.execute(
+        `SELECT sg.id, sg.public_id AS groupPublicId, sg.name AS groupName, sg.visibility
+         FROM users u
+         JOIN group_memberships gm ON gm.user_id = u.id AND gm.status = 'active' AND gm.role_code = 'group_owner'
+         JOIN study_groups sg ON sg.id = gm.study_group_id AND sg.status = 'active'
+         WHERE u.public_id = ?
+         ORDER BY sg.name ASC, sg.id ASC`,
+        [userPublicId],
+      );
+      return rows;
+    },
+
+    /** Members the closure would accept as owner; the closure itself checks them again under lock. */
+    async listGroupSuccessorCandidates(tx, { groupId, excludedUserPublicId, orgRestricted, term, limit }) {
+      const conditions = ["gm.study_group_id = ?", "gm.status = 'active'", "u.public_id <> ?", "u.status = 'active'", 'u.email_verified_at IS NOT NULL'];
+      const params = [groupId, excludedUserPublicId];
+      if (orgRestricted) {
+        conditions.push(`EXISTS (SELECT 1 FROM org_memberships om
+           JOIN organizations o ON o.id = om.organization_id AND o.status = 'approved'
+           JOIN membership_roles mr ON mr.org_membership_id = om.id AND mr.status = 'active' AND mr.role_code IN ('learner', 'instructor', 'mentor', 'org_admin')
+           WHERE om.organization_id = sg.organization_id AND om.user_id = u.id AND om.status = 'active')`);
+      }
+      if (term) {
+        conditions.push('LOCATE(?, LOWER(u.display_name)) > 0');
+        params.push(term);
+      }
+      const [rows] = await tx.execute(
+        `SELECT u.public_id AS userPublicId, u.display_name AS displayName, gm.role_code AS roleCode
+         FROM group_memberships gm
+         JOIN study_groups sg ON sg.id = gm.study_group_id
+         JOIN users u ON u.id = gm.user_id
+         WHERE ${conditions.join(' AND ')}
+         ORDER BY FIELD(gm.role_code, 'group_owner', 'group_moderator', 'member'), u.display_name ASC, u.id ASC
+         LIMIT ${Number(limit)}`,
+        params,
+      );
+      return rows;
+    },
+
     async insertOrgMembership(tx, { userId, organizationId, assignedByUserId, explicitDefaults = false }) {
       const sql = explicitDefaults
         ? `INSERT INTO org_memberships

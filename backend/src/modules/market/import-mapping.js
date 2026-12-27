@@ -13,10 +13,14 @@ export const MARKET_IMPORT_CANONICAL_FIELDS = Object.freeze([
 ]);
 
 const CANONICAL_FIELDS = new Set(MARKET_IMPORT_CANONICAL_FIELDS);
+export const MARKET_IMPORT_SKIP_TARGET = '__skip__';
 const FIELD_ALIASES = new Map([
   ['ingested_at', 'collected_at'],
   ['posted_at', 'source_published_at'],
   ['provenance_url', 'external_ref'],
+  ['skip', MARKET_IMPORT_SKIP_TARGET],
+  ['ignore', MARKET_IMPORT_SKIP_TARGET],
+  ['__skip__', MARKET_IMPORT_SKIP_TARGET],
 ]);
 
 function invalidMapping(message, field = 'mapping') {
@@ -33,6 +37,7 @@ export function canonicalizeMarketImportTarget(value) {
   if (typeof value !== 'string') throw invalidMapping('CSV mapping target is invalid');
   const target = value.normalize('NFC').trim();
   const canonical = FIELD_ALIASES.get(target) ?? target;
+  if (canonical === MARKET_IMPORT_SKIP_TARGET) return MARKET_IMPORT_SKIP_TARGET;
   if (!CANONICAL_FIELDS.has(canonical)) throw invalidMapping('CSV mapping target is not supported');
   return canonical;
 }
@@ -67,9 +72,11 @@ export function normalizeMarketImportMapping({ headers, mapping } = {}) {
   const usedTargets = new Set();
   for (const header of headers) {
     const target = canonicalizeMarketImportTarget(mapping[header]);
-    if (usedTargets.has(target)) throw invalidMapping('Each canonical market field can be mapped only once');
+    if (target !== MARKET_IMPORT_SKIP_TARGET) {
+      if (usedTargets.has(target)) throw invalidMapping('Each canonical market field can be mapped only once');
+      usedTargets.add(target);
+    }
     normalized[header] = target;
-    usedTargets.add(target);
   }
   return Object.freeze(normalized);
 }
@@ -84,7 +91,9 @@ export function mapMarketImportRows({ headers, rows, mapping } = {}) {
     }
     const record = Object.create(null);
     for (let index = 0; index < headers.length; index += 1) {
-      record[normalizedMapping[headers[index]]] = row[index];
+      const target = normalizedMapping[headers[index]];
+      if (target === MARKET_IMPORT_SKIP_TARGET) continue;
+      record[target] = row[index];
     }
     return Object.freeze(record);
   }));

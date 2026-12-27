@@ -14,16 +14,16 @@ import {
   verifyEmailBodySchema,
   verifyEmailResendBodySchema,
 } from './auth.schemas.js';
-import { hashNewPassword, verifyPasswordHash } from './password.service.js';
+import { hashNewPassword, isArgon2idPhcHash, verifyPasswordHash } from './password.service.js';
 
 const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
 const REFRESH_GRACE_WINDOW_MS = 2000;
 const REFRESH_MAX_GRACE_HITS = 2;
 
-function logOperationalEvent(logger, requestId, incidentCode) {
+function logOperationalEvent(logger, requestId, incidentCode, message = 'Authentication mail delivery failed') {
   try {
-    logger?.error?.('Authentication mail delivery failed', {
+    logger?.error?.(message, {
       requestId: requestId || null,
       incidentCode,
     });
@@ -140,12 +140,15 @@ export function createAuthService({
     } catch (error) {
       // 1062: another request inserted the same address between the check and the insert.
       if (error?.code !== 'DUPLICATE_RESOURCE' && error?.errno !== 1062) throw error;
-      // Answer exactly as for a new address. An account still waiting for verification gets the
-      // message again; any other account gets nothing.
-      await resendEmailVerification({ payload: { email: dto.email }, requestId });
+      // The address is already registered. The password just typed is never stored, and one stored for an
+      // unverified account is discarded: only the owner of the mailbox can set a password, from the link.
+      await authRepository.discardUnverifiedPassword({ emailNormalized: dto.email, now: currentNow });
+      if (typeof mailer.sendPasswordResetEmail === 'function') {
+        await requestPasswordReset({ payload: { email: dto.email }, requestId });
+      }
       return {
         user: { publicId, email: dto.email, displayName: dto.displayName, status: 'pending_verification' },
-        verificationEmail: outbox ? 'queued' : 'sent',
+        verificationEmail: 'queued',
       };
     }
 
@@ -162,22 +165,16 @@ export function createAuthService({
     }
 
     // Post-TX side effect: deliver raw one-time token ONLY via Mailer delivery payload (0 raw token logged/audited)
-    // The account exists either way; the response says whether the message actually left.
-    let verificationEmail = 'sent';
-    try {
-      await mailer.sendVerificationEmail({
-        toEmail: dto.email,
-        publicActionRef: requestId || publicId,
-        oneTimeToken: rawVerificationToken,
-        expiresAt: verificationExpiresAt,
-        redactedTokenPreview: '[REDACTED]',
-      });
-    } catch {
-      verificationEmail = 'failed';
-      logOperationalEvent(logger, requestId, 'AUTH_VERIFICATION_DELIVERY_FAILED');
-    }
+    // A failure is only logged: reporting it would tell a new address apart from a registered one.
+    await deliverNeutrally(() => mailer.sendVerificationEmail({
+      toEmail: dto.email,
+      publicActionRef: requestId || publicId,
+      oneTimeToken: rawVerificationToken,
+      expiresAt: verificationExpiresAt,
+      redactedTokenPreview: '[REDACTED]',
+    }), requestId, 'AUTH_VERIFICATION_DELIVERY_FAILED');
 
-    return { user, verificationEmail };
+    return { user, verificationEmail: 'queued' };
   }
 
   async function verifyEmail({ payload, requestId }) {
@@ -229,6 +226,8 @@ export function createAuthService({
         expiresAt,
         redactedTokenPreview: '[REDACTED]',
       }), requestId, 'AUTH_VERIFICATION_RESEND_DELIVERY_FAILED');
+    } else if (issued.passwordRequired) {
+      await requestPasswordReset({ payload: { email: dto.email }, requestId });
     }
 
     return { accepted: true };
@@ -239,7 +238,7 @@ export function createAuthService({
     const currentNow = now();
 
     const candidate = await authRepository.findLoginCandidateByEmail(dto.email);
-    const hashToCheck = candidate?.passwordHash || (await getDummyArgon2idHash());
+    const hashToCheck = isArgon2idPhcHash(candidate?.passwordHash) ? candidate.passwordHash : await getDummyArgon2idHash();
 
     // Run Argon2id verify OUTSIDE any DB lock with timing parity even when account does not exist
     const passwordMatches = await verifyPasswordHash({
@@ -247,7 +246,21 @@ export function createAuthService({
       rawPassword: dto.password,
     });
 
+    const logFailure = async (reasonCode) => {
+      if (typeof authRepository.recordLoginFailure !== 'function') return;
+      try {
+        await authRepository.recordLoginFailure({
+          userPublicId: candidate?.publicId ?? null,
+          reasonCode,
+          requestId,
+        });
+      } catch {
+        logOperationalEvent(logger, requestId, 'AUTH_LOGIN_FAILURE_AUDIT_ERROR', 'A failed sign-in could not be written to the audit log');
+      }
+    };
+
     if (!candidate || !candidate.passwordHash || !passwordMatches || candidate.status === 'disabled_pseudonymized') {
+      await logFailure(candidate?.status === 'disabled_pseudonymized' ? 'account_closed' : 'invalid_credentials');
       throw new AppError({
         statusCode: 401,
         code: 'INVALID_CREDENTIALS',
@@ -256,6 +269,7 @@ export function createAuthService({
     }
 
     if (candidate.status === 'pending_verification') {
+      await logFailure('pending_verification');
       throw new AppError({
         statusCode: 403,
         code: 'ACCOUNT_PENDING_VERIFICATION',
@@ -263,6 +277,7 @@ export function createAuthService({
       });
     }
     if (candidate.status === 'suspended') {
+      await logFailure('account_suspended');
       throw new AppError({
         statusCode: 403,
         code: 'ACCOUNT_SUSPENDED',
@@ -270,6 +285,7 @@ export function createAuthService({
       });
     }
     if (candidate.status !== 'active') {
+      await logFailure('account_not_active');
       throw new AppError({
         statusCode: 403,
         code: 'FORBIDDEN',
@@ -483,7 +499,7 @@ export function createAuthService({
       resetContext.revokedAt !== null ||
       !Number.isFinite(expiresMs) ||
       currentNow.getTime() >= expiresMs ||
-      resetContext.userStatus !== 'active'
+      !['active', 'pending_verification'].includes(resetContext.userStatus)
     ) {
       throw new AppError({
         statusCode: 401,
@@ -526,6 +542,10 @@ export function createAuthService({
     return authRepository.getLiveUserContextsByPublicId(authContext.userPublicId);
   }
 
+  async function markRolesSeen({ authContext, seenUntil }) {
+    return authRepository.markRolesSeen({ userId: authContext.userId, seenUntil: new Date(seenUntil) });
+  }
+
   return Object.freeze({
     register,
     verifyEmail,
@@ -537,5 +557,6 @@ export function createAuthService({
     requestPasswordReset,
     confirmPasswordReset,
     getMyContexts,
+    markRolesSeen,
   });
 }

@@ -26,7 +26,7 @@ export default function WatchlistsPage() {
   // Job search is per list: typed text, and the results of the last submitted search.
   const [queries, setQueries] = useState({});
   const [searches, setSearches] = useState({});
-  const [searchingId, setSearchingId] = useState(null);
+  const [searchingByListId, setSearchingByListId] = useState({});
   // A reply that arrives after the box was cleared or searched again is dropped.
   const searchTokens = useRef({});
   const [name, setName] = useState('');
@@ -103,7 +103,7 @@ export default function WatchlistsPage() {
   async function runSearch(listId, query, previous = null) {
     const token = (searchTokens.current[listId] ?? 0) + 1;
     searchTokens.current[listId] = token;
-    setSearchingId(listId);
+    setSearchingByListId((current) => ({ ...current, [listId]: true }));
     setError(null);
     try {
       const result = await marketApi.searchJobs({ q: query, datasetType: 'all', limit: 20, cursor: previous?.cursor });
@@ -113,15 +113,22 @@ export default function WatchlistsPage() {
         [listId]: { query, results: mergeUniqueJobs(previous?.results ?? [], result.items), cursor: result.nextCursor ?? null },
       }));
     } catch (next) {
+      if (searchTokens.current[listId] !== token) return;
       setError(next);
     } finally {
-      setSearchingId(null);
+      if (searchTokens.current[listId] === token) {
+        setSearchingByListId((current) => {
+          const next = { ...current };
+          delete next[listId];
+          return next;
+        });
+      }
     }
   }
 
   function submitSearch(event, listId) {
     event.preventDefault();
-    if (searchingId) return;
+    if (searchingByListId[listId]) return;
     const query = (queries[listId] ?? '').trim();
     if (!query) { clearSearch(listId); return; }
     void runSearch(listId, query);
@@ -257,8 +264,8 @@ export default function WatchlistsPage() {
                         placeholder={t('Gõ từ khóa, ví dụ: Node, Data…')}
                       />
                     </label>
-                    <Button type="submit" variant="secondary" disabled={Boolean(searchingId) || !(queries[item.id] ?? '').trim()}>
-                      {searchingId === item.id ? t('Đang tải…') : t('Tìm tin')}
+                    <Button type="submit" variant="secondary" disabled={Boolean(searchingByListId[item.id]) || !(queries[item.id] ?? '').trim()}>
+                      {searchingByListId[item.id] ? t('Đang tải…') : t('Tìm tin')}
                     </Button>
                   </form>
                   {searches[item.id] && (
@@ -282,7 +289,7 @@ export default function WatchlistsPage() {
                         </ul>
                       )}
                       {searches[item.id].cursor && (
-                        <Button type="button" variant="quiet" disabled={Boolean(searchingId)} onClick={() => { void runSearch(item.id, searches[item.id].query, searches[item.id]); }}>
+                        <Button type="button" variant="quiet" disabled={Boolean(searchingByListId[item.id])} onClick={() => { void runSearch(item.id, searches[item.id].query, searches[item.id]); }}>
                           {t('Xem thêm kết quả')}
                         </Button>
                       )}

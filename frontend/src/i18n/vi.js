@@ -1,13 +1,10 @@
 import { t } from './locale.js';
 
 /**
- * Vietnamese-first UI localization layer (LearnLoop V1).
- * Decision: ENGLISH_NOT_RELEASED — Vietnamese is the sole released UI language in V1
- * until full 35-screen bilingual coverage is complete. Zero external i18n packages.
+ * Shared labels and error messages, written in Vietnamese and translated through `t()`.
  */
 
 export const LOCALE = 'vi';
-export const ENGLISH_RELEASE_STATUS = 'ENGLISH_NOT_RELEASED';
 
 export const GLOSSARY_VI = Object.freeze({
   brand: 'LearnLoop',
@@ -72,7 +69,8 @@ export const ERROR_MESSAGES_VI = Object.freeze({
   RESOURCE_CONFLICT: t('Dữ liệu vừa thay đổi hoặc bị trùng. Vui lòng tải lại trang.'),
   SELF_REVOCATION_FORBIDDEN: t('Bạn không thể tự gỡ quyền của chính mình.'),
   SESSION_EXPIRED: t('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'),
-  TAXONOMY_MAPPING_REQUIRED: t('Tệp có vai trò hoặc kỹ năng chưa ánh xạ được. Hãy để trống hai cột này.'),
+  IMPORT_SOURCE_KIND_MISMATCH: t('Loại dữ liệu của nguồn đã thay đổi nên chưa ghi tin nào. Hãy hủy lô này rồi chọn lại nguồn.'),
+  IMPORT_TAXONOMY_CHANGED: t('Danh mục vai trò hoặc kỹ năng vừa thay đổi sau khi xem trước. Hãy hủy lô này rồi nhập lại tệp để đối chiếu lại.'),
   INVALID_CREDENTIALS: t('Email hoặc mật khẩu chưa chính xác.'),
   TOKEN_EXPIRED: t('Phiên đăng nhập đã được làm mới. Vui lòng kiểm tra và gửi lại.'),
   TOKEN_INVALID_OR_EXPIRED: t('Liên kết hoặc phiên xác thực không hợp lệ hoặc đã hết hạn.'),

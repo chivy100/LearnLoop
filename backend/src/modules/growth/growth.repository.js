@@ -516,9 +516,9 @@ export function createGrowthRepository() {
     async listOwnerSkillsForGap(tx, ownerUserId) {
       const [rows] = await tx.execute(
         `SELECT us.canonical_skill_id, us.proficiency_level, us.verification_status,
-                  EXISTS(SELECT 1 FROM skill_check_attempts sca WHERE sca.user_skill_id = us.id AND sca.owner_user_id = us.owner_user_id) AS has_assessment,
+                  EXISTS(SELECT 1 FROM skill_check_attempts sca WHERE sca.user_skill_id = us.id AND sca.owner_user_id = us.owner_user_id AND sca.passed = 1) AS has_assessment,
                   EXISTS(SELECT 1 FROM skill_evidence se WHERE se.user_skill_id = us.id AND se.owner_user_id = us.owner_user_id AND se.status = 'active' AND se.redaction_state = 'active') AS has_evidence,
-                  EXISTS(SELECT 1 FROM skill_evidence se JOIN skill_evidence_reviews ser ON ser.skill_evidence_id = se.id AND ser.owner_user_id = se.owner_user_id WHERE se.user_skill_id = us.id AND us.owner_user_id = ? AND ser.assessment_outcome = 'approved') AS has_approved_evidence
+                  EXISTS(SELECT 1 FROM skill_evidence se JOIN skill_evidence_reviews ser ON ser.skill_evidence_id = se.id AND ser.owner_user_id = se.owner_user_id WHERE se.user_skill_id = us.id AND us.owner_user_id = ? AND se.status = 'active' AND se.redaction_state = 'active' AND ser.assessment_outcome = 'approved') AS has_approved_evidence
              FROM user_skills us WHERE us.owner_user_id = ?`,
         [ownerUserId, ownerUserId],
       );
@@ -1140,6 +1140,23 @@ export function createGrowthRepository() {
         [organizationId, readerUserId, journalId],
       );
       return rows[0] ?? null;
+    },
+
+    async listSharedJournalsForReader(tx, { organizationId, readerUserId, decoded, limit, list = null }) {
+      const params = [organizationId, readerUserId];
+      const cursorClause = decoded ? ' AND (c.granted_at < ? OR (c.granted_at = ? AND c.id < ?))' : '';
+      if (decoded) params.push(decoded[0], decoded[0], decoded[1]);
+      params.push(limit + 1);
+      const select = `SELECT c.id AS consent_id, j.id, j.title, j.updated_at, c.purpose_code, c.granted_at,
+                    owner.public_id AS owner_public_id, owner.display_name AS owner_display_name
+               FROM consent_records c
+               JOIN learning_journals j ON j.id = c.learning_journal_id AND j.owner_user_id = c.owner_user_id
+               JOIN users owner ON owner.id = c.owner_user_id AND owner.status = 'active'
+              WHERE c.org_scope_id = ? AND c.grantee_user_id = ?
+                AND c.status = 'active' AND j.is_private = 1${cursorClause}`;
+      if (list) return runListQuery(tx, select, params.slice(0, -1), list);
+      const [rows] = await tx.execute(`${select} ORDER BY c.granted_at DESC, c.id DESC LIMIT ?`, params);
+      return { rows, pagination: null };
     },
   });
 }

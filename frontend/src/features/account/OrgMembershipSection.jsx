@@ -8,6 +8,7 @@ import Dialog from '../../components/ui/dialog.jsx';
 import Input from '../../components/ui/input.jsx';
 import { ORG_ROLE_LABELS_VI, PLATFORM_ROLE_LABELS_VI } from '../../i18n/vi.js';
 import { t } from '../../i18n/locale.js';
+import { formatWorkspaceName } from '../../components/ui/display-hygiene.js';
 
 /** The organizations this account belongs to, the roles held in each, and leaving one. */
 export default function OrgMembershipSection() {
@@ -19,6 +20,7 @@ export default function OrgMembershipSection() {
   const [notice, setNotice] = useState('');
 
   if (!orgContexts.length && !notice) return null;
+  const platformRoleNames = (platformRoles ?? []).map((role) => PLATFORM_ROLE_LABELS_VI[role]).filter(Boolean);
 
   async function confirm() {
     const target = leaving;
@@ -28,7 +30,7 @@ export default function OrgMembershipSection() {
     setNotice('');
     try {
       await leaveOrganization(apiClient, target.organizationPublicId, { reason: reason.trim() });
-      setNotice(t('Bạn đã rời tổ chức {name}.', { name: target.name }));
+      setNotice(t('Bạn đã rời tổ chức {name}.', { name: formatWorkspaceName(target.name) }));
       await refreshContexts();
     } catch (nextError) { setError(nextError); }
     finally {
@@ -41,14 +43,14 @@ export default function OrgMembershipSection() {
     <section className="mt-6 border-t border-hairline pt-6" aria-labelledby="org-membership-title">
       <h2 id="org-membership-title" className="mt-0">{t('Tổ chức của tôi')}</h2>
       <p className="muted-copy text-sm mt-1 mb-4">{t('Vai trò được cấp riêng cho từng tổ chức. Quyền ở tổ chức này không có hiệu lực ở tổ chức khác.')}</p>
-      <p className="text-sm mb-3">{t('Vai trò trên nền tảng (không thuộc tổ chức nào):')}{' '}<strong>{(platformRoles ?? []).map((role) => PLATFORM_ROLE_LABELS_VI[role] || role).join(', ')}</strong></p>
+      {platformRoleNames.length > 0 && <p className="text-sm mb-3">{t('Vai trò trên nền tảng (không thuộc tổ chức nào):')}{' '}<strong>{platformRoleNames.join(', ')}</strong></p>}
       <CanonicalErrorAlert error={error} />
       {notice && <p className="notice" role="status">{notice}</p>}
       <ul className="grid gap-2">
         {orgContexts.map((context) => (
           <li key={context.organizationPublicId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline p-3">
             <div>
-              <strong>{context.name}</strong>
+              <strong>{formatWorkspaceName(context.name)}</strong>
               <p className="text-sm text-muted">{(context.roles ?? []).map((role) => ORG_ROLE_LABELS_VI[role.toLowerCase()] || role).join(', ')}</p>
             </div>
             <Button variant="secondary" disabled={busy || context.organizationStatus !== 'approved'} onClick={() => { setReason(''); setLeaving(context); }}>{t('Rời tổ chức')}</Button>

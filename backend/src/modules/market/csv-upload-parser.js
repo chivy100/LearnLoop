@@ -264,12 +264,27 @@ export function createCsvUploadParser() {
     req.once('aborted', onAborted);
     req.once('error', onRequestError);
 
-    busboy.on('file', (fieldName, file) => {
+    busboy.on('file', (fieldName, file, fileInfo) => {
       fileStreams.add(file);
       fileCount += 1;
       if (fieldName !== 'file' || fileCount !== 1) {
         file.resume();
         fail(httpError(422, 'VALIDATION_ERROR', 'Multipart request must contain exactly one file field named file'));
+        return;
+      }
+      const filename = String(fileInfo?.filename ?? '').trim().toLowerCase();
+      const mimeType = String(fileInfo?.mimeType ?? '').trim().toLowerCase().split(';')[0].trim();
+      const hasCsvExtension = !filename || filename.endsWith('.csv');
+      const allowedMime = !mimeType || [
+        'text/csv',
+        'text/plain',
+        'application/csv',
+        'application/vnd.ms-excel',
+        'application/octet-stream',
+      ].includes(mimeType);
+      if (!hasCsvExtension || !allowedMime) {
+        file.resume();
+        fail(httpError(422, 'VALIDATION_ERROR', 'Only UTF-8 .csv files are supported for market imports', 'file'));
         return;
       }
       csvTask = parseCsvFile(file).then((result) => {

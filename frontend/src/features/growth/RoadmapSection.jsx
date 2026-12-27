@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Card } from '../../components/ui/card.jsx';
-import { t } from '../../i18n/locale.js';
+import { formatDay, t } from '../../i18n/locale.js';
 import { growthApi } from '../../api/growth.js';
 import Button from '../../components/ui/button.jsx';
 import { SkeletonCardList } from '../../components/ui/skeleton.jsx';
@@ -9,10 +9,25 @@ import { Compass, Trash2 } from 'lucide-react';
 import { MilestoneTimeline, ProgressRing } from '../../components/ui/data-viz.jsx';
 import { PRIORITY_LABELS, ROADMAP_STATUS_LABELS, swappedIds } from './growth-shared.js';
 
+// A goal linked earlier stays selectable even when the list of goals does not hold it.
+function GoalSelect({ goals, value, onChange }) {
+  return (
+    <label className="field">
+      <span>{t('Mục tiêu nghề nghiệp (tùy chọn)')}</span>
+      <select name="personal_growth_careerGoalId" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{t('Không gắn mục tiêu')}</option>
+        {value && !goals.some((goal) => goal.id === value) && <option value={value}>{t('Mục tiêu đang gắn')}</option>}
+        {goals.map((goal) => <option key={goal.id} value={goal.id}>{goal.roleName}</option>)}
+      </select>
+    </label>
+  );
+}
+
 export default function RoadmapSection({
   searching,
   askDelete,
   busy,
+  clearFields,
   field,
   form,
   goalOptions,
@@ -27,7 +42,7 @@ export default function RoadmapSection({
   state,
   submit,
 }) {
-  const [renaming, setRenaming] = useState(null);
+  const [editing, setEditing] = useState(null);
   return (
     <Card className="content-card">
       <h2>{t('Lộ trình học tập')}</h2>
@@ -36,16 +51,10 @@ export default function RoadmapSection({
         onSubmit={(e) => submit(e, () => growthApi.createRoadmap({
           title: form.title,
           careerGoalId: form.careerGoalId || null,
-        }))}
+        }), () => clearFields('title', 'careerGoalId'))}
       >
         {field('title', t('Tên lộ trình'), 'text', true)}
-        <label className="field">
-          <span>{t('Mục tiêu nghề nghiệp (tùy chọn)')}</span>
-          <select name="personal_growth_careerGoalId" value={form.careerGoalId ?? ''} onChange={(e) => setForm({ ...form, careerGoalId: e.target.value })}>
-            <option value="">{t('Không gắn mục tiêu')}</option>
-            {goalOptions.map((goal) => <option key={goal.id} value={goal.id}>{goal.roleName}</option>)}
-          </select>
-        </label>
+        <GoalSelect goals={goalOptions} value={form.careerGoalId ?? ''} onChange={(careerGoalId) => setForm({ ...form, careerGoalId })} />
         <div className="flex items-end">
           <Button type="submit" wide disabled={busy}>{t('Tạo lộ trình')}</Button>
         </div>
@@ -69,17 +78,30 @@ export default function RoadmapSection({
             return (
               <li key={roadmap.id} className="rounded-xl border border-hairline bg-surface p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  {renaming?.id === roadmap.id ? (
+                  {editing?.id === roadmap.id ? (
                     <form
-                      className="flex flex-wrap items-center gap-2"
-                      onSubmit={(e) => submit(e, async () => { await growthApi.patchRoadmap(roadmap.id, { title: renaming.title }); setRenaming(null); })}
+                      className="grid w-full gap-3 rounded-lg bg-subtle p-3 sm:grid-cols-2"
+                      onSubmit={(e) => submit(e, () => growthApi.patchRoadmap(roadmap.id, { title: editing.title, careerGoalId: editing.careerGoalId || null }), () => setEditing(null))}
                     >
-                      <input name="roadmapTitle" aria-label={t('Tên lộ trình')} required maxLength={160} value={renaming.title} onChange={(e) => setRenaming({ ...renaming, title: e.target.value })} />
-                      <Button type="submit" disabled={busy}>{t('Lưu')}</Button>
-                      <Button type="button" variant="secondary" onClick={() => setRenaming(null)}>{t('Hủy')}</Button>
+                      <label className="field">
+                        <span>{t('Tên lộ trình')}</span>
+                        <input name="roadmapTitle" required maxLength={160} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
+                      </label>
+                      <GoalSelect goals={goalOptions} value={editing.careerGoalId} onChange={(careerGoalId) => setEditing({ ...editing, careerGoalId })} />
+                      <div className="button-row sm:col-span-2">
+                        <Button type="submit" disabled={busy}>{t('Lưu')}</Button>
+                        <Button type="button" variant="secondary" onClick={() => setEditing(null)}>{t('Hủy')}</Button>
+                      </div>
                     </form>
                   ) : (
-                    <h3 className="text-base font-semibold text-ink">{roadmap.title}</h3>
+                    <div>
+                      <h3 className="text-base font-semibold text-ink">{roadmap.title}</h3>
+                      <p className="mt-1 text-xs text-muted">
+                        {roadmap.careerGoalId
+                          ? t('Mục tiêu: {value}', { value: goalOptions.find((goal) => goal.id === roadmap.careerGoalId)?.roleName ?? t('Mục tiêu đang gắn') })
+                          : t('Không gắn mục tiêu')}
+                      </p>
+                    </div>
                   )}
                   <div className="button-row">
                     <Button
@@ -95,7 +117,7 @@ export default function RoadmapSection({
                     >
                       {isSelected ? t('Ẩn các mốc') : t('Xem các mốc')}
                     </Button>
-                    <Button type="button" variant="secondary" disabled={busy} onClick={() => setRenaming({ id: roadmap.id, title: roadmap.title })}>{t('Đổi tên')}</Button>
+                    <Button type="button" variant="secondary" disabled={busy} onClick={() => setEditing({ id: roadmap.id, title: roadmap.title, careerGoalId: roadmap.careerGoalId ?? '' })}>{t('Chỉnh sửa')}</Button>
                     <Button variant="danger" disabled={busy} onClick={() => askDelete({ key: `roadmap-${roadmap.id}`, title: t('Xóa lộ trình này?'), description: t('Lộ trình cùng toàn bộ các mốc và tiến độ trong đó sẽ bị xóa vĩnh viễn.'), run: () => growthApi.deleteRoadmap(roadmap.id) })}>
                       {t('Xóa lộ trình')}
                     </Button>
@@ -118,7 +140,7 @@ export default function RoadmapSection({
                         title: item.title,
                         status: item.status,
                         statusLabel: ROADMAP_STATUS_LABELS[item.status] || item.status,
-                        meta: t('Độ ưu tiên: {value}{value2}', { value: PRIORITY_LABELS[item.priority] || item.priority || t('Trung bình'), value2: item.dueDate ? t(' · Hạn: {dueDate}', { dueDate: item.dueDate }) : '' }),
+                        meta: t('Độ ưu tiên: {value}{value2}', { value: PRIORITY_LABELS[item.priority] || item.priority || t('Trung bình'), value2: item.dueDate ? t(' · Hạn: {dueDate}', { dueDate: formatDay(item.dueDate) }) : '' }),
                         action: (
                           <div className="flex flex-wrap items-center gap-2">
                             <label className="text-xs text-muted inline-flex items-center gap-1.5">
@@ -128,17 +150,17 @@ export default function RoadmapSection({
                                 aria-label={t('Tiến độ cho {title}', { title: item.title })}
                                 value={item.status}
                                 disabled={busy}
-                                onChange={(event) => submit({ preventDefault() {} }, () => growthApi.patchRoadmapItem(roadmap.id, item.id, { status: event.target.value }))}
+                                onChange={(event) => submit({ preventDefault() {} }, () => growthApi.patchRoadmapItem(roadmap.id, item.id, { status: event.target.value }), null, () => loadItemsForRoadmap(roadmap.id))}
                               >
                                 {['not_started', 'in_progress', 'blocked', 'completed', 'skipped'].map((value) => (
                                   <option key={value} value={value}>{ROADMAP_STATUS_LABELS[value]}</option>
                                 ))}
                               </select>
                             </label>
-                            <Button variant="quiet" disabled={busy || index === 0} aria-label={t('Di chuyển {title} lên', { title: item.title })} onClick={() => submit({ preventDefault() {} }, () => growthApi.reorderRoadmapItems(roadmap.id, swappedIds(items, index, -1)))}>
+                            <Button variant="quiet" disabled={busy || index === 0} aria-label={t('Di chuyển {title} lên', { title: item.title })} onClick={() => submit({ preventDefault() {} }, () => growthApi.reorderRoadmapItems(roadmap.id, swappedIds(items, index, -1)), null, () => loadItemsForRoadmap(roadmap.id))}>
                               {t('Lên')}
                             </Button>
-                            <Button variant="quiet" disabled={busy || index === items.length - 1} aria-label={t('Di chuyển {title} xuống', { title: item.title })} onClick={() => submit({ preventDefault() {} }, () => growthApi.reorderRoadmapItems(roadmap.id, swappedIds(items, index, 1)))}>
+                            <Button variant="quiet" disabled={busy || index === items.length - 1} aria-label={t('Di chuyển {title} xuống', { title: item.title })} onClick={() => submit({ preventDefault() {} }, () => growthApi.reorderRoadmapItems(roadmap.id, swappedIds(items, index, 1)), null, () => loadItemsForRoadmap(roadmap.id))}>
                               {t('Xuống')}
                             </Button>
                             <Button variant="quiet" disabled={busy} onClick={() => askDelete({ key: `item-${item.id}`, title: t('Xóa mốc này?'), description: t('Mốc "{title}" và tiến độ của nó sẽ bị xóa vĩnh viễn.', { title: item.title }), run: () => growthApi.deleteRoadmapItem(roadmap.id, item.id) })}>
@@ -156,7 +178,7 @@ export default function RoadmapSection({
                         title: form.itemTitle,
                         priority: form.itemPriority || 'medium',
                         dueDate: form.itemDueDate || null,
-                      }))}
+                      }), () => clearFields('itemTitle', 'itemPriority', 'itemDueDate'), () => loadItemsForRoadmap(roadmap.id))}
                     >
                       {field('itemTitle', t('Tên mốc học tập'), 'text', true)}
                       <label className="field">

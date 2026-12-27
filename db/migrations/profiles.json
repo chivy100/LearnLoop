@@ -48,9 +48,9 @@
     {
       "schemaVersion": 1,
       "id": "g6-domain",
-      "version": 9,
+      "version": 10,
       "sourceManifest": "manifest.g6-domain.json",
-      "sourceManifestSha256": "74261af8a30f8a65880c07b85e3c603f5e76d6c61c2cfb958cef501d45bf2b83",
+      "sourceManifestSha256": "18f1b3e4774113cc9ca6a16f4a9b9a5c4f56fa685a741273afde85b7092d3dae",
       "status": "PO_APPROVED",
       "migrationIds": [
         "010_selected_v1_progress_and_proposals",
@@ -66,7 +66,8 @@
         "020_role_governance",
         "021_two_approvals_and_reviews",
         "022_analytics_query_ledger",
-        "023_standard_record_columns"
+        "023_standard_record_columns",
+        "024_job_postings_url_unique"
       ],
       "migrationChecksums": {
         "010_selected_v1_progress_and_proposals": "283cff760e35c555b3eae457881d19388b0e78328748d73e48a177f7ca5236da",
@@ -82,9 +83,10 @@
         "020_role_governance": "a3c494349dad7abc00f69ef7689af005f1f74e8a3d40597bbabb4211cd648f41",
         "021_two_approvals_and_reviews": "b74960cce99088a747d4326f878fd5486fcb5e290e7376c42b9931fb12c20f37",
         "022_analytics_query_ledger": "c7bd70a3200478cf4211e1ab243e3d38399ff7073b1eb9371872dee73b96c3a6",
-        "023_standard_record_columns": "5e95d43b0914e5a2fdaab5f49c46f54042e0aa8d40af5a3269ed2330efeed525"
+        "023_standard_record_columns": "5e95d43b0914e5a2fdaab5f49c46f54042e0aa8d40af5a3269ed2330efeed525",
+        "024_job_postings_url_unique": "4ee33af8c1263f923958d43f8c6cdc98f5ca30a9439c4f53b5ecdcc467b06027"
       },
-      "scopeRationale": "Everything added after the base tables: migrations 010 through 023.",
+      "scopeRationale": "Everything added after the base tables: migrations 010 through 024.",
       "scopeConstraint": "Forward-only. Back up a database that holds data before applying.",
       "requiredReferenceData": "None. Demo data is loaded separately.",
       "excluded": {
@@ -94,12 +96,12 @@
         "batch-007-scheduled-p3-snapshots": "Not part of this profile.",
         "batch-007-p5-ledger": "Not part of this profile."
       },
-      "profileSha256": "e6bb3be984d0460c0b06c155520b03becb35105d450e29dbd8c860786e0e622c",
+      "profileSha256": "470ed8434561534c321c2007fbcf63ae2ba4c0fba8e38f6cea45f195dee1e230",
       "approval": {
         "authority": "PO",
-        "decisionRef": "Approved g6-domain@9 by the project owner.",
-        "approvedAt": "2026-12-25T00:00:00+07:00",
-        "profileSha256": "e6bb3be984d0460c0b06c155520b03becb35105d450e29dbd8c860786e0e622c"
+        "decisionRef": "Approved g6-domain@10 by the project owner (CSV URL uniqueness).",
+        "approvedAt": "2026-12-27T01:25:00+07:00",
+        "profileSha256": "470ed8434561534c321c2007fbcf63ae2ba4c0fba8e38f6cea45f195dee1e230"
       },
       "baseProfile": {
         "id": "g5-foundation",

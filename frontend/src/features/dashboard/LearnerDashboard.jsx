@@ -98,7 +98,7 @@ export default function LearnerDashboard({
       {loading ? <SkeletonKpiStrip count={4} /> : <KpiStrip items={kpis} />}
 
       <div className="ll-dash-grid">
-        <div className="grid gap-5">
+        <div className="grid content-start gap-5">
           <section className="ll-dash-panel" aria-labelledby="learner-skills-panel">
             <div className="ll-dash-panel-header">
               <h2 id="learner-skills-panel" className="ll-dash-panel-title">{t('Phân bố xác thực kỹ năng')}</h2>

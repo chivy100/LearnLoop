@@ -1,4 +1,4 @@
-/** D3 against a real, disposable MySQL schema: severity, ownership, escalation and who may act. */
+/** Report handling against a real, disposable MySQL schema: severity, ownership, escalation and who may act. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -35,7 +35,7 @@ test('[GATED MYSQL INTEGRATION] a report keeps its severity, owner and escalatio
   const [owner, author, reporter, moderator, admin] = [await person('owner'), await person('author'), await person('reporter'), await person('moderator'), await person('admin')];
   await q("INSERT INTO platform_role_grants (user_id, role_code, status) VALUES (?, 'platform_moderator', 'active'), (?, 'platform_admin', 'active')", [moderator.id, admin.id]);
   const groupPublicId = randomUUID();
-  const groupId = (await q("INSERT INTO study_groups (public_id, visibility, name, created_by_user_id) VALUES (?, 'public', 'D3 test', ?)", [groupPublicId, owner.id])).insertId;
+  const groupId = (await q("INSERT INTO study_groups (public_id, visibility, name, created_by_user_id) VALUES (?, 'public', 'Report handling test', ?)", [groupPublicId, owner.id])).insertId;
   for (const [who, role] of [[owner, 'group_owner'], [author, 'member'], [reporter, 'member']]) {
     await q('INSERT INTO group_memberships (study_group_id, user_id, role_code) VALUES (?, ?, ?)', [groupId, who.id, role]);
   }
@@ -126,6 +126,32 @@ test('[GATED MYSQL INTEGRATION] a report keeps its severity, owner and escalatio
     await refuses(service.moderateReport({ ...onPlatform(moderator, id), payload: { action: 'hide', moderatorReason: 'x' } }), 'FORBIDDEN');
     assert.equal((await row(id)).status, 'escalated');
     await q("UPDATE platform_role_grants SET status = 'active' WHERE role_code = 'platform_moderator' AND user_id = ?", [moderator.id]);
+  });
+
+  await t.test('nobody takes or decides a report they sent, and it can still be passed on', async () => {
+    const byOwner = async () => {
+      const postId = (await q("INSERT INTO community_posts (study_group_id, author_user_id, title, body) VALUES (?, ?, 'T', 'B')", [groupId, author.id])).insertId;
+      return (await service.reportContent({ authContext: owner.auth, groupPublicId, payload: { groupId: groupPublicId, postId, reasonCategory: 'spam', details: null }, requestId: randomUUID() })).data.reportId;
+    };
+    const id = await byOwner();
+    const item = (await service.groupModerationQueue({ authContext: owner.auth, groupPublicId, limit: 100 })).items.find((entry) => String(entry.reportId) === String(id));
+    assert.equal(item.reportedByMe, true);
+    assert.equal('reporterId' in item, false);
+    await refuses(service.claimReport(inGroup(id)), 'RECUSAL_REQUIRED');
+    for (const action of ['hide', 'remove', 'warn', 'dismiss']) {
+      await refuses(service.moderateReport({ ...inGroup(id), payload: { action, moderatorReason: 'mine' } }), 'RECUSAL_REQUIRED');
+    }
+    assert.equal((await row(id)).status, 'open');
+    await service.moderateReport({ ...inGroup(id), payload: { action: 'escalate', moderatorReason: 'someone else has to decide' } });
+    // The same person holding the platform role is refused there too; an independent moderator decides.
+    await q("INSERT INTO platform_role_grants (user_id, role_code, status) VALUES (?, 'platform_moderator', 'active')", [owner.id]);
+    await refuses(service.claimReport(onPlatform(owner, id)), 'RECUSAL_REQUIRED');
+    await refuses(service.moderateReport({ ...onPlatform(owner, id), payload: { action: 'hide', moderatorReason: 'mine' } }), 'RECUSAL_REQUIRED');
+    await q("UPDATE platform_role_grants SET status = 'revoked' WHERE role_code = 'platform_moderator' AND user_id = ?", [owner.id]);
+    const seen = (await service.platformModerationQueue({ authContext: moderator.auth, limit: 100 })).items.find((entry) => String(entry.reportId) === String(id));
+    assert.equal(seen.reportedByMe, false);
+    await service.moderateReport({ ...onPlatform(moderator, id), payload: { action: 'dismiss', moderatorReason: 'checked' } });
+    assert.equal((await row(id)).status, 'dismissed');
   });
 
   await t.test('claims and decisions are in the audit log', async () => {

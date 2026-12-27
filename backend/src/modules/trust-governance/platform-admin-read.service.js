@@ -6,6 +6,7 @@ const ORG_SORTS = Object.freeze({ name: 'o.name', status: 'o.status', createdAt:
 const USER_SORTS = Object.freeze({ displayName: 'u.display_name', createdAt: 'u.created_at' });
 const STATUSES = new Set(['draft', 'approved', 'suspended']);
 const USER_STATUSES = new Set(['pending_verification', 'active', 'suspended', 'disabled_pseudonymized']);
+const SUCCESSOR_LIMIT = 50;
 const PLATFORM_ROLES = new Set(['learner', 'platform_moderator', 'platform_admin']);
 
 function invalidQuery() {
@@ -132,5 +133,36 @@ export function createPlatformAdminReadService({ coordinator, repository = creat
     });
   }
 
-  return Object.freeze({ listOrganizations, listUsers, listOrgAdmins });
+  /** Groups that need a new owner before the account can close, each with the members who may take over. */
+  async function listClosureSuccessors({ authContext, userPublicId, search = '' }) {
+    const term = search.normalize('NFC').trim().toLocaleLowerCase('en-US');
+    return withAdmin({
+      authContext,
+      action: async ({ tx }) => {
+        const items = [];
+        for (const group of await repository.listSoleOwnedGroups(tx, userPublicId)) {
+          const find = (filter, limit) => repository.listGroupSuccessorCandidates(tx, {
+            groupId: group.id,
+            excludedUserPublicId: userPublicId,
+            orgRestricted: group.visibility === 'org_restricted',
+            term: filter,
+            limit,
+          });
+          const everyone = await find('', SUCCESSOR_LIMIT + 1);
+          // Another owner keeps the group running; a group with nobody left is archived by the closure.
+          if (everyone.length === 0 || everyone[0].roleCode === 'group_owner') continue;
+          const matching = term ? await find(term, SUCCESSOR_LIMIT + 1) : everyone;
+          items.push({
+            groupPublicId: group.groupPublicId,
+            groupName: group.groupName,
+            candidates: matching.slice(0, SUCCESSOR_LIMIT).map((row) => ({ userPublicId: row.userPublicId, displayName: row.displayName })),
+            hasMore: matching.length > SUCCESSOR_LIMIT,
+          });
+        }
+        return { items };
+      },
+    });
+  }
+
+  return Object.freeze({ listOrganizations, listUsers, listOrgAdmins, listClosureSuccessors });
 }

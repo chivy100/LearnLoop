@@ -38,24 +38,39 @@ export function createMarketImportBatchController({ service, now = () => new Dat
         requestId: req.requestId,
       });
       return sendSuccess(res, {
-        data: { id: result.batchId, status: result.status, replayed: result.replayed },
+        data: {
+          id: result.batchId,
+          status: result.status,
+          replayed: result.replayed,
+          ...(result.committedRowCount !== undefined ? { committedRowCount: result.committedRowCount } : {}),
+          ...(result.duplicateRowCount !== undefined ? { duplicateRowCount: result.duplicateRowCount } : {}),
+        },
         requestId: req.requestId,
         now,
       });
     },
     async confirm(req, res) {
       if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)
-        || Object.getPrototypeOf(req.body) !== Object.prototype || Object.keys(req.body).length !== 0) {
-        throw new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message: 'Confirm request body must be an empty JSON object' });
+        || Object.getPrototypeOf(req.body) !== Object.prototype || Object.keys(req.body).join(',') !== 'sourceKind'
+        || !['real', 'synthetic'].includes(req.body.sourceKind)) {
+        throw new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message: 'Confirm request body must contain only sourceKind: real or synthetic' });
       }
       const result = await service.confirm({
+        sourceKind: req.body.sourceKind,
         authContext: req.auth,
         batchId: req.params.batchId,
         idempotencyKey: req.get('Idempotency-Key'),
         requestId: req.requestId,
       });
       return sendSuccess(res, {
-        data: { id: result.batchId, status: result.status, replayed: result.replayed },
+        data: {
+          id: result.batchId,
+          status: result.status,
+          replayed: result.replayed,
+          ...(result.committedRowCount !== undefined ? { committedRowCount: result.committedRowCount } : {}),
+          ...(result.duplicateRowCount !== undefined ? { duplicateRowCount: result.duplicateRowCount } : {}),
+          ...(result.reportCreated !== undefined ? { reportCreated: result.reportCreated } : {}),
+        },
         requestId: req.requestId,
         now,
       });

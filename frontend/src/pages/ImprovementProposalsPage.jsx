@@ -15,6 +15,7 @@ import Button from '../components/ui/button.jsx';
 import { t } from '../i18n/locale.js';
 import ProposalBoard from '../features/proposals/ProposalBoard.jsx';
 import YswdBoard from '../features/proposals/YswdBoard.jsx';
+import { formatWorkspaceName } from '../components/ui/display-hygiene.js';
 
 const EMPTY_PROPOSAL_FORM = Object.freeze({
   title: '',
@@ -225,7 +226,7 @@ export default function ImprovementProposalsPage() {
       <PageHeader
         eyebrow={t('Trí tuệ giáo dục')}
         title={t('Đề xuất cải tiến & {yswd}', { yswd: GLOSSARY_VI.yswd })}
-        description={t('{value}Quy trình đề xuất 8 trạng thái dựa trên các bản tổng hợp đủ ngưỡng riêng tư (từ {MIN_DISTINCT_CONTRIBUTORS} người đóng góp khác nhau) và bảng cập nhật {yswd} phi định danh.', { value: activeOrg ? `${activeOrg.name} — ` : '', MIN_DISTINCT_CONTRIBUTORS, yswd: GLOSSARY_VI.yswd })}
+        description={t('{value}Quy trình đề xuất 8 trạng thái dựa trên các bản tổng hợp đủ ngưỡng riêng tư (từ {MIN_DISTINCT_CONTRIBUTORS} người đóng góp khác nhau) và bảng cập nhật {yswd} phi định danh.', { value: activeOrg ? `${formatWorkspaceName(activeOrg.name)} — ` : '', MIN_DISTINCT_CONTRIBUTORS, yswd: GLOSSARY_VI.yswd })}
         titleId="edu-proposals-title"
         helpTo="/help"
         actions={(

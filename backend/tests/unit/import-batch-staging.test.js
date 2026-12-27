@@ -6,11 +6,23 @@ import { createMarketImportBatchRepository } from '../../src/modules/market/impo
 function setup({ admin = true, adminIds = ['7'], sourceStatus = 'verified_active', existingPostings = [], auditFailure = null, postingFailure = null } = {}) {
   const allowedAdmins = new Set((admin ? adminIds : []).map(String));
   const state = {
-    source: { id: '17', status: sourceStatus, geographyDefault: 'vn_onsite_hybrid' },
+    source: { id: '17', status: sourceStatus, sourceKind: 'real', geographyDefault: 'vn_onsite_hybrid' },
     batches: new Map(),
     rows: new Map(),
     existingPostings: structuredClone(existingPostings),
     postings: [],
+    skillLinks: [],
+    reports: [],
+    taxonomy: {
+      roles: [
+        { id: '3', code: 'backend-engineer', name: 'Backend Engineer', domainTrack: 'software_engineering' },
+        { id: '4', code: 'devops-cloud', name: 'DevOps / Cloud Engineer', domainTrack: 'cloud_infrastructure' },
+      ],
+      skillTerms: [
+        { id: '11', name: 'React', term: 'React' }, { id: '11', name: 'React', term: 'ReactJS' },
+        { id: '12', name: 'C', term: 'C' }, { id: '13', name: 'C++', term: 'C++' }, { id: '14', name: 'SQL', term: 'SQL' },
+      ],
+    },
     nextId: 1,
   };
   const repository = {
@@ -63,6 +75,9 @@ function setup({ admin = true, adminIds = ['7'], sourceStatus = 'verified_active
         && urls.includes(posting.sourceUrl));
     },
     async findStagedRows(_tx, id) { return state.rows.get(String(id)) ?? []; },
+    async loadTaxonomy() { return structuredClone(state.taxonomy); },
+    async linkPostingSkills(_tx, _batchId, links) { state.skillLinks.push(...structuredClone(links)); },
+    async insertImportReport(_tx, report) { state.reports.push(structuredClone(report)); },
     async insertPostings(_tx, rows) {
       if (postingFailure) throw postingFailure;
       state.postings.push(...structuredClone(rows));
@@ -311,76 +326,123 @@ test('Confirm atomically projects taxonomy-free rows, commits batch, audits, and
   await service.preview({ authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey, csvImport: csvImport() });
 
   const result = await service.confirm({
+    sourceKind: 'real',
     authContext: createPayload.authContext,
     batchId: created.batchId,
     idempotencyKey: createPayload.idempotencyKey,
     requestId: '22222222-2222-4222-8222-222222222222',
   });
-  assert.deepEqual(result, { batchId: created.batchId, status: 'committed', replayed: false });
+  assert.deepEqual(result, { batchId: created.batchId, status: 'committed', committedRowCount: 1, duplicateRowCount: 0, replayed: false });
   assert.equal(state.batches.get(created.batchId).status, 'committed');
   assert.equal(state.postings.length, 1);
   assert.deepEqual(state.postings[0], {
-    dataSourceId: '17', importBatchId: '1', title: 'Platform Engineer', careerLevel: 'unspecified',
+    dataSourceId: '17', importBatchId: '1', title: 'Platform Engineer', canonicalRoleId: null, careerLevel: 'unspecified',
     geographyScope: 'vn_onsite_hybrid', locationLabel: null, descriptionSummary: null,
     sourceUrl: 'https://jobs.example.test/1', collectedAt: '2026-12-20 00:00:00.000',
     sourcePublishedAt: null, freshnessStatus: 'unknown',
     dedupFingerprint: state.rows.get('1')[0].urlFingerprint,
+    sourceUrlFingerprint: state.rows.get('1')[0].urlFingerprint,
   });
   assert.equal(state.rows.get('1')[0].raw[0], 'Platform Engineer');
   assert.equal(state.rows.get('1')[0].validationStatus, 'committed');
   assert.equal(auditCalls.length, 1);
   assert.equal(auditCalls[0].actionCode, 'MARKET_IMPORT_BATCH_COMMITTED');
 
-  const replay = await service.confirm({ authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey });
+  const replay = await service.confirm({ sourceKind: 'real', authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey });
   assert.deepEqual(replay, { batchId: created.batchId, status: 'committed', replayed: true });
   assert.equal(state.postings.length, 1);
   assert.equal(auditCalls.length, 1);
 });
 
-test('Preview and Confirm block taxonomy-bearing rows without altering live postings', async () => {
+test('a role the taxonomy does not have is reported in Preview and imported without a role', async () => {
   const { service, state } = setup();
   const created = await service.create(createPayload);
   const importWithRole = {
     headers: ['title', 'external_ref', 'role'],
-    rows: [['Platform Engineer', 'https://jobs.example.test/1', 'Platform Engineer']],
+    rows: [['Platform Engineer', 'https://jobs.example.test/1', 'Head Gardener']],
     rowCount: 1,
     byteLength: 128,
     fileSha256: 'c'.repeat(64),
     fields: { mapping: JSON.stringify({ title: 'title', external_ref: 'external_ref', role: 'role' }) },
   };
   const preview = await service.preview({ authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey, csvImport: importWithRole });
-  assert.equal(preview.counts.newEligible, 0);
-  assert.equal(preview.counts.invalid, 1);
-  assert.equal(preview.previewRows[0].status, 'invalid');
-  assert.equal(preview.previewRows[0].errors[0].issue, 'TAXONOMY_MAPPING_REQUIRED');
-  assert.equal(preview.previewRows[0].errors[0].field, 'role');
-  const originalRows = structuredClone(state.rows.get(created.batchId));
+  assert.equal(preview.counts.newEligible, 1);
+  assert.deepEqual(preview.previewRows[0].errors, []);
+  assert.deepEqual(preview.previewRows[0].warnings.map(({ code, field, values }) => ({ code, field, values })), [
+    { code: 'ROLE_NOT_RECOGNIZED', field: 'role', values: ['Head Gardener'] },
+  ]);
+  const confirmed = await service.confirm({ sourceKind: 'real', authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey });
+  assert.equal(confirmed.committedRowCount, 1);
+  assert.equal(confirmed.reportCreated, undefined, 'without a recognised skill there is nothing to chart');
+  assert.equal(state.postings[0].canonicalRoleId, null);
+  assert.deepEqual([state.skillLinks, state.reports], [[], []]);
+});
 
-  await assert.rejects(
-    service.confirm({ authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey }),
-    (error) => error.statusCode === 422 && error.code === 'VALIDATION_ERROR',
-  );
-  assert.equal(state.postings.length, 0);
-  assert.equal(state.batches.get(created.batchId).status, 'validated');
-  assert.deepEqual(state.rows.get(created.batchId), originalRows);
+test('roles and skills the taxonomy has are linked at Confirm and summarised in a report', async () => {
+  const { service, state } = setup();
+  const created = await service.create(createPayload);
+  const step = { authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey };
+  const preview = await service.preview({
+    ...step,
+    csvImport: {
+      headers: ['title', 'external_ref', 'role', 'skills_raw', 'collected_at'],
+      rows: [
+        ['One', 'https://jobs.example.test/1', 'backend engineer', 'ReactJS; react, C | Cobol', '2026-12-20'],
+        ['Two', 'https://jobs.example.test/2', 'SRE', 'C++, SQL', '2026-12-22'],
+        ['Three', 'https://jobs.example.test/3', '', 'React', '2026-12-21'],
+      ],
+      rowCount: 3, byteLength: 256, fileSha256: 'd'.repeat(64),
+      fields: { mapping: JSON.stringify({ title: 'title', external_ref: 'external_ref', role: 'role', skills_raw: 'skills_raw', collected_at: 'collected_at' }) },
+    },
+  });
+  assert.deepEqual(preview.previewRows.map((row) => row.taxonomy.role?.name ?? null), ['Backend Engineer', 'DevOps / Cloud Engineer', null]);
+  assert.deepEqual(preview.previewRows.map((row) => row.taxonomy.skills.map((skill) => skill.name)), [['React', 'C'], ['C++', 'SQL'], ['React']]);
+  assert.deepEqual(preview.previewRows[0].warnings[0].values, ['Cobol'], 'an unknown skill is named, not dropped in silence');
+
+  const confirmed = await service.confirm({ ...step, sourceKind: 'real' });
+  assert.equal(confirmed.reportCreated, true);
+  assert.deepEqual(state.postings.map((posting) => posting.canonicalRoleId), ['3', '4', null]);
+  assert.deepEqual(state.skillLinks.map((link) => link.skillIds), [['11', '12'], ['13', '14'], ['11']]);
+  const [report] = state.reports;
+  assert.deepEqual([report.periodStart, report.periodEnd, report.sampleSize, report.freshnessUnknownCount], ['2026-12-20', '2026-12-22', 3, 3]);
+  assert.deepEqual(report.snapshot.topMetrics[0], { label: 'React', count: 2, ratioPct: '66.7' });
+  assert.deepEqual(report.snapshot.trackCounts, { software_engineering: 1, cloud_infrastructure: 1 });
+  assert.equal(report.snapshot.dataMode, 'real');
+});
+
+test('a skill retired between Preview and Confirm stops the import with nothing written', async () => {
+  const { service, state } = setup();
+  const created = await service.create(createPayload);
+  const step = { authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey };
+  await service.preview({
+    ...step,
+    csvImport: {
+      headers: ['title', 'external_ref', 'skills_raw'], rows: [['One', 'https://jobs.example.test/1', 'SQL']],
+      rowCount: 1, byteLength: 64, fileSha256: 'e'.repeat(64),
+      fields: { mapping: JSON.stringify({ title: 'title', external_ref: 'external_ref', skills_raw: 'skills_raw' }) },
+    },
+  });
+  state.taxonomy.skillTerms = state.taxonomy.skillTerms.filter((skill) => skill.id !== '14');
+  await assert.rejects(service.confirm({ ...step, sourceKind: 'real' }), (error) => error.statusCode === 409 && error.code === 'IMPORT_TAXONOMY_CHANGED');
+  assert.deepEqual([state.postings.length, state.skillLinks.length, state.batches.get(created.batchId).status], [0, 0, 'validated']);
 });
 
 test('Confirm rechecks source-scoped duplicates after Preview and refuses invalid or unauthorized attempts', async () => {
   const { service, state } = setup();
   const created = await service.create(createPayload);
   await assert.rejects(
-    service.confirm({ authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey }),
+    service.confirm({ sourceKind: 'real', authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey }),
     (error) => error.statusCode === 409 && error.code === 'BATCH_NOT_CONFIRMABLE',
   );
   await service.preview({ authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey, csvImport: csvImport() });
   state.existingPostings.push({ dataSourceId: '17', sourceUrl: 'https://jobs.example.test/1' });
 
-  const result = await service.confirm({ authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey });
-  assert.deepEqual(result, { batchId: created.batchId, status: 'committed', replayed: false });
+  const result = await service.confirm({ sourceKind: 'real', authContext: createPayload.authContext, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey });
+  assert.deepEqual(result, { batchId: created.batchId, status: 'committed', committedRowCount: 0, duplicateRowCount: 1, replayed: false });
   assert.equal(state.postings.length, 0);
   assert.equal(state.rows.get(created.batchId)[0].validationStatus, 'duplicate_skipped');
   await assert.rejects(
-    service.confirm({ authContext: { userId: '8' }, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey }),
+    service.confirm({ sourceKind: 'real', authContext: { userId: '8' }, batchId: created.batchId, idempotencyKey: createPayload.idempotencyKey }),
     (error) => error.statusCode === 403 && error.code === 'FORBIDDEN',
   );
 });
@@ -391,7 +453,7 @@ test('Confirm projection and audit failures roll back postings, row state, and b
   const first = await failedProjection.service.create(createPayload);
   await failedProjection.service.preview({ authContext: createPayload.authContext, batchId: first.batchId, idempotencyKey: createPayload.idempotencyKey, csvImport: csvImport() });
   await assert.rejects(
-    failedProjection.service.confirm({ authContext: createPayload.authContext, batchId: first.batchId, idempotencyKey: createPayload.idempotencyKey }),
+    failedProjection.service.confirm({ sourceKind: 'real', authContext: createPayload.authContext, batchId: first.batchId, idempotencyKey: createPayload.idempotencyKey }),
     (error) => error === postingFailure,
   );
   assert.equal(failedProjection.state.postings.length, 0);
@@ -402,15 +464,15 @@ test('Confirm projection and audit failures roll back postings, row state, and b
   const second = await failedAudit.service.create(createPayload);
   await failedAudit.service.preview({ authContext: createPayload.authContext, batchId: second.batchId, idempotencyKey: createPayload.idempotencyKey, csvImport: csvImport() });
   await assert.rejects(
-    failedAudit.service.confirm({ authContext: createPayload.authContext, batchId: second.batchId, idempotencyKey: createPayload.idempotencyKey }),
+    failedAudit.service.confirm({ sourceKind: 'real', authContext: createPayload.authContext, batchId: second.batchId, idempotencyKey: createPayload.idempotencyKey }),
     (error) => error === auditFailure,
   );
   assert.equal(failedAudit.state.postings.length, 0);
   assert.equal(failedAudit.state.batches.get(second.batchId).status, 'validated');
   assert.equal(failedAudit.state.rows.get(second.batchId)[0].validationStatus, 'valid');
   auditFailure = null;
-  const retried = await failedAudit.service.confirm({ authContext: createPayload.authContext, batchId: second.batchId, idempotencyKey: createPayload.idempotencyKey });
-  assert.deepEqual(retried, { batchId: second.batchId, status: 'committed', replayed: false });
+  const retried = await failedAudit.service.confirm({ sourceKind: 'real', authContext: createPayload.authContext, batchId: second.batchId, idempotencyKey: createPayload.idempotencyKey });
+  assert.deepEqual(retried, { batchId: second.batchId, status: 'committed', committedRowCount: 1, duplicateRowCount: 0, replayed: false });
   assert.equal(failedAudit.state.postings.length, 1);
 });
 
@@ -492,7 +554,8 @@ test('repository bulk projection and final ledger transition stay transaction-bo
   const insert = statements.find(({ sql }) => sql.includes('INSERT INTO job_postings'));
   assert.ok(insert);
   assert.equal((insert.sql.match(/\?/gu) ?? []).length, insert.params.length);
-  assert.ok(insert.sql.includes('(?, ?, NULL, ?, NULL,'));
+  assert.ok(insert.sql.includes('(?, ?, NULL, ?, ?,'));
+  assert.equal(insert.params[3], null, 'no role unless Preview recognised one');
   assert.equal(statements.some(({ sql }) => /job_posting_skills/i.test(sql)), false);
   assert.ok(insert.sql.includes('COALESCE(?, UTC_TIMESTAMP(3))'));
   assert.match(insert.sql, /source_url,\s+collected_at, source_published_at, freshness_status/u);
@@ -566,6 +629,7 @@ test('Confirm converts valid UTC offsets with known freshness and rejects staged
     },
   });
   const result = await service.confirm({
+    sourceKind: 'real',
     authContext: createPayload.authContext,
     batchId: created.batchId,
     idempotencyKey: createPayload.idempotencyKey,
@@ -589,6 +653,7 @@ test('Confirm converts valid UTC offsets with known freshness and rejects staged
   };
   await assert.rejects(
     rolled.service.confirm({
+      sourceKind: 'real',
       authContext: createPayload.authContext,
       batchId: second.batchId,
       idempotencyKey: createPayload.idempotencyKey,
@@ -627,6 +692,7 @@ test('Confirm preserves non-null careerLevel, location, description, raw row, an
     },
   });
   const result = await service.confirm({
+    sourceKind: 'real',
     authContext: createPayload.authContext,
     batchId: created.batchId,
     idempotencyKey: createPayload.idempotencyKey,
@@ -637,6 +703,7 @@ test('Confirm preserves non-null careerLevel, location, description, raw row, an
     dataSourceId: '17',
     importBatchId: '1',
     title: 'Backend Engineer',
+    canonicalRoleId: null,
     careerLevel: 'senior',
     geographyScope: 'vn_onsite_hybrid',
     locationLabel: 'Hanoi',
@@ -646,6 +713,7 @@ test('Confirm preserves non-null careerLevel, location, description, raw row, an
     sourcePublishedAt: null,
     freshnessStatus: 'unknown',
     dedupFingerprint: state.rows.get('1')[0].urlFingerprint,
+    sourceUrlFingerprint: state.rows.get('1')[0].urlFingerprint,
   });
   assert.deepEqual(state.rows.get('1')[0].raw, [
     'Backend Engineer', 'senior', 'Hanoi', 'Build APIs', '2026-12-20', 'https://jobs.example.test/full-1?utm_source=x',
@@ -696,6 +764,7 @@ test('invalid preview rows, all-invalid confirm, and field-constraint confirm er
   assert.equal(allInvalid.state.postings.length, 0);
   await assert.rejects(
     allInvalid.service.confirm({
+      sourceKind: 'real',
       authContext: createPayload.authContext,
       batchId: batch1.batchId,
       idempotencyKey: createPayload.idempotencyKey,
@@ -731,6 +800,7 @@ test('invalid preview rows, all-invalid confirm, and field-constraint confirm er
   assert.ok(badFieldsPreview.previewRows[0].errors.some((d) => d.field === 'description' && d.issue === 'FIELD_TOO_LONG'));
   await assert.rejects(
     badFields.service.confirm({
+      sourceKind: 'real',
       authContext: createPayload.authContext,
       batchId: batch2.batchId,
       idempotencyKey: createPayload.idempotencyKey,
@@ -775,11 +845,12 @@ test('mixed batch commits only new_eligible rows and preserves duplicate/invalid
   });
 
   const result = await service.confirm({
+    sourceKind: 'real',
     authContext: createPayload.authContext,
     batchId: created.batchId,
     idempotencyKey: createPayload.idempotencyKey,
   });
-  assert.deepEqual(result, { batchId: created.batchId, status: 'committed', replayed: false });
+  assert.deepEqual(result, { batchId: created.batchId, status: 'committed', committedRowCount: 1, duplicateRowCount: 0, replayed: false });
   assert.equal(state.postings.length, 1);
   assert.equal(state.postings[0].sourceUrl, 'https://jobs.example.test/new-1');
   assert.deepEqual(
@@ -814,6 +885,7 @@ test('a second active Platform Admin receives 404 on another admin batch without
   );
   await assert.rejects(
     service.confirm({
+      sourceKind: 'real',
       authContext: { userId: '8' },
       batchId: created.batchId,
       idempotencyKey: createPayload.idempotencyKey,
@@ -832,7 +904,7 @@ test('a second active Platform Admin receives 404 on another admin batch without
   assert.equal(state.postings.length, 0);
 });
 
-test('preview flags unmapped role/skills_raw and invalid level identically to confirm, and confirm locks existing URL lookup', async () => {
+test('preview flags overlong skills and invalid level identically to confirm, and confirm locks existing URL lookup', async () => {
   const { service, repository } = setup();
   let lockOptionSeen = null;
   const origFind = repository.findExistingPostingsBySourceUrls;
@@ -851,27 +923,28 @@ test('preview flags unmapped role/skills_raw and invalid level identically to co
     batchId: created.batchId,
     idempotencyKey: key,
     csvImport: {
-      headers: ['title', 'external_ref', 'role', 'level'],
+      headers: ['title', 'external_ref', 'skills_raw', 'level'],
       rows: [
         ['Valid Engineer', 'https://example.test/jobs/valid-1', '', 'junior'],
-        ['Unmapped Role', 'https://example.test/jobs/role-2', 'Backend Engineer', 'mid'],
+        ['Too Many Skills', 'https://example.test/jobs/role-2', 'x'.repeat(2001), 'mid'],
         ['Bad Level', 'https://example.test/jobs/level-3', '', 'principal'],
       ],
       rowCount: 3,
       byteLength: 180,
       fileSha256: 'a'.repeat(64),
-      fields: { mapping: JSON.stringify({ title: 'title', external_ref: 'external_ref', role: 'role', level: 'level' }) },
+      fields: { mapping: JSON.stringify({ title: 'title', external_ref: 'external_ref', skills_raw: 'skills_raw', level: 'level' }) },
     },
   });
   assert.equal(preview.counts.newEligible, 1);
   assert.equal(preview.counts.invalid, 2);
   assert.equal(preview.previewRows[0].status, 'new_eligible');
   assert.equal(preview.previewRows[1].status, 'invalid');
-  assert.equal(preview.previewRows[1].errors[0].code, 'TAXONOMY_MAPPING_REQUIRED');
+  assert.equal(preview.previewRows[1].errors[0].code, 'FIELD_TOO_LONG');
   assert.equal(preview.previewRows[2].status, 'invalid');
   assert.equal(preview.previewRows[2].errors[0].code, 'INVALID_CAREER_LEVEL');
 
   const confirmed = await service.confirm({
+    sourceKind: 'real',
     authContext: { userId: '7' },
     batchId: created.batchId,
     idempotencyKey: key,

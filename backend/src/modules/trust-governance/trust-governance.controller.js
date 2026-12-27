@@ -1,6 +1,7 @@
 import { sendSuccess } from '../../http/error-handler.js';
 import {
   accountStatusBodySchema,
+  closureSuccessorQuerySchema,
   createOrgBodySchema,
   incidentReviewBodySchema,
   moderatorBodySchema,
@@ -141,6 +142,13 @@ export function createPlatformAdminController({
     async listOrgAdmins(req, res) {
       const organizationPublicId = requireUuidParam(req.params.orgId, 'Organization');
       const result = await platformAdminReadService.listOrgAdmins({ authContext: req.auth, organizationPublicId });
+      return sendSuccess(res, { data: result.items, requestId: req.requestId, now });
+    },
+
+    async listClosureSuccessors(req, res) {
+      const userPublicId = requireUuidParam(req.params.userId, 'User');
+      const { q } = parsePlatformSchema(closureSuccessorQuerySchema, req.query);
+      const result = await platformAdminReadService.listClosureSuccessors({ authContext: req.auth, userPublicId, search: q });
       return sendSuccess(res, { data: result.items, requestId: req.requestId, now });
     },
 

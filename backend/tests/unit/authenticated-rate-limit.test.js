@@ -47,6 +47,7 @@ const EXPECTED_AUTHENTICATED_ROUTES = [
   ['POST', '/growth/journals/:journalId/consents'],
   ['GET', '/growth/journals/:journalId/consents'],
   ['POST', '/growth/consents/:consentId/revoke'],
+  ['GET', '/orgs/:orgId/shared-journals'],
   ['GET', '/orgs/:orgId/shared-journals/:journalId'],
   ['GET', '/orgs/:orgId/evidence-reviews'],
   ['POST', '/orgs/:orgId/evidence-reviews/:evidenceId/decision'],
@@ -169,7 +170,7 @@ test('createPersonalGrowthRouter fails closed when standard authenticated rate l
   );
 });
 
-test('route classification and middleware ordering match canonical contract (all 39 routes use standard authenticated rate limit)', (t) => {
+test('route classification and middleware ordering match canonical contract (all 40 routes use standard authenticated rate limit)', (t) => {
   const rateLimiters = createAuthRateLimiters();
   t.after(() => rateLimiters.shutdown());
   const auth = (_req, _res, next) => next();

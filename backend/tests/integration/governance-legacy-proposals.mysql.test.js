@@ -1,4 +1,4 @@
-/** D6 against a real, disposable MySQL schema: no self-approval, two reviews when the author is unknown. */
+/** Older proposals against a real, disposable MySQL schema: no self-approval, two reviews when the author is unknown. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -24,7 +24,7 @@ test('[GATED MYSQL INTEGRATION] proposal approval separates author, beneficiary 
 
   const orgPublicId = randomUUID();
   const founder = (await q("INSERT INTO users (public_id, email_normalized, email_display, display_name, status) VALUES (?, ?, ?, 'founder', 'active')", [randomUUID(), `d6-${orgPublicId}@example.invalid`, 'founder@example.invalid'])).insertId;
-  const org = (await q("INSERT INTO organizations (public_id, name, slug, status, created_by_user_id) VALUES (?, 'D6 test', ?, 'approved', ?)", [orgPublicId, `d6-${orgPublicId}`, founder])).insertId;
+  const org = (await q("INSERT INTO organizations (public_id, name, slug, status, created_by_user_id) VALUES (?, 'Old proposal test', ?, 'approved', ?)", [orgPublicId, `d6-${orgPublicId}`, founder])).insertId;
   const staff = async (label, role = 'org_admin') => {
     const publicId = randomUUID();
     const email = `d6-${label}-${publicId}@example.invalid`;

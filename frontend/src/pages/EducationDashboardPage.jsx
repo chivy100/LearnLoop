@@ -27,7 +27,20 @@ import Alert from '../components/ui/alert.jsx';
 import Button from '../components/ui/button.jsx';
 import { Card, CardContent, CardHeader } from '../components/ui/card.jsx';
 import Input from '../components/ui/input.jsx';
-import { t } from '../i18n/locale.js';
+import { intlLocale, t } from '../i18n/locale.js';
+import { formatWorkspaceName } from '../components/ui/display-hygiene.js';
+
+const REPORT_SOURCES = Object.freeze({
+  learning_pulses: t('check-in học tập của lớp'),
+  feedback_submissions: t('phản hồi an toàn đã gửi'),
+});
+
+function reportNote(report) {
+  const base = t('Dữ liệu tổng hợp ẩn danh theo kỳ đã chốt của tổ chức.');
+  const source = REPORT_SOURCES[report?.meta?.dataSource];
+  if (!source || !report.computedAt) return base;
+  return `${base} ${t('Nguồn: {source}. Tính lúc {time}.', { source, time: new Date(report.computedAt).toLocaleString(intlLocale()) })}`;
+}
 
 export default function EducationDashboardPage() {
   const { orgId } = useParams();
@@ -257,7 +270,7 @@ export default function EducationDashboardPage() {
       <PageHeader
         eyebrow={t('Trí tuệ giáo dục')}
         title={t('Phân tích tổng hợp')}
-        description={t('{value}Chỉ hỗ trợ các kỳ dữ liệu đã chốt và không chồng lấp. Mọi nhóm có ít hơn {MIN_DISTINCT_CONTRIBUTORS} người đóng góp khác nhau đều được ẩn để bảo vệ quyền riêng tư.', { value: activeOrg ? `${activeOrg.name} — ` : '', MIN_DISTINCT_CONTRIBUTORS })}
+        description={t('{value}Chỉ hỗ trợ các kỳ dữ liệu đã chốt và không chồng lấp. Mọi nhóm có ít hơn {MIN_DISTINCT_CONTRIBUTORS} người đóng góp khác nhau đều được ẩn để bảo vệ quyền riêng tư.', { value: activeOrg ? `${formatWorkspaceName(activeOrg.name)} — ` : '', MIN_DISTINCT_CONTRIBUTORS })}
         titleId="edu-analytics-title"
         helpTo="/help"
         actions={(
@@ -409,7 +422,7 @@ export default function EducationDashboardPage() {
           title={t('Biểu đồ {label}{value}', { label: reportMeta.label, value: reportData?.periodBucket ? ` · ${reportData.periodBucket}` : '' })}
           description={t('Các ô có dưới {MIN_DISTINCT_CONTRIBUTORS} người đóng góp khác nhau hoặc thuộc nhóm ẩn bổ sung hiển thị dạng sọc khóa bảo mật, tuyệt đối không tiết lộ số liệu gốc.', { MIN_DISTINCT_CONTRIBUTORS })}
           items={chartItems}
-          sourceNote={t('Dữ liệu tổng hợp ẩn danh theo kỳ đã chốt của tổ chức.')}
+          sourceNote={reportNote(reportData)}
         />
       ) : null}
 

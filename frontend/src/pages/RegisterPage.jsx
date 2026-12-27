@@ -19,8 +19,6 @@ export default function RegisterPage() {
   const [error, setError] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
   const [submitted, setSubmitted] = useState(false);
-  const [emailFailed, setEmailFailed] = useState(false);
-  const [emailQueued, setEmailQueued] = useState(false);
   const submitting = useRef(false);
 
   function update(key, value) {
@@ -52,9 +50,7 @@ export default function RegisterPage() {
     submitting.current = true;
     setBusy(true);
     try {
-      const result = await register({ displayName: form.displayName.trim(), email: form.email.trim(), password: form.password });
-      setEmailFailed(result?.verificationEmail === 'failed');
-      setEmailQueued(result?.verificationEmail === 'queued');
+      await register({ displayName: form.displayName.trim(), email: form.email.trim(), password: form.password });
       setSubmitted(true);
     } catch (submitError) {
       setError(submitError);
@@ -68,13 +64,12 @@ export default function RegisterPage() {
     return (
       <Card className="auth-card" aria-labelledby="register-success-title">
         <p className="eyebrow">{t('Đã gửi yêu cầu đăng ký')}</p>
-        <h1 id="register-success-title" className="font-editorial">{emailFailed ? t('Chưa gửi được email xác minh') : t('Kiểm tra email của bạn')}</h1>
-        <p className="notice mt-3 mb-5" role={emailFailed ? 'alert' : 'status'}>
-          {emailFailed
-            ? t('Tài khoản đã được tạo nhưng hệ thống chưa gửi được email xác minh. Hãy sang bước tiếp theo và yêu cầu gửi lại sau ít phút.')
-            : emailQueued
-              ? t('Nếu email này chưa có tài khoản, thư xác minh đang được gửi và có thể mất vài phút. Hãy mở liên kết trong thư trước khi đăng nhập. Nếu bạn đã có tài khoản, hãy đăng nhập hoặc đặt lại mật khẩu.')
-              : t('Nếu yêu cầu đăng ký được chấp nhận, hãy mở liên kết xác minh được gửi tới email trước khi đăng nhập.')}
+        <h1 id="register-success-title" className="font-editorial">{t('Kiểm tra email của bạn')}</h1>
+        <p className="notice mt-3 mb-3" role="status">
+          {t('Một thư đang được gửi tới địa chỉ bạn vừa nhập và có thể mất vài phút. Hãy mở liên kết trong thư trước khi đăng nhập.')}
+        </p>
+        <p className="muted-copy mb-5 text-sm">
+          {t('Nếu địa chỉ này đã được đăng ký trước đó, thư sẽ chứa liên kết đặt mật khẩu mới thay cho liên kết xác minh.')}
         </p>
         <Link className={`${buttonStyles({ variant: 'primary', wide: true })} button-wide`} to="/verify-email">
           {t('Tiếp tục xác minh email')}
@@ -85,7 +80,7 @@ export default function RegisterPage() {
 
   return (
     <Card className="auth-card" aria-labelledby="register-title">
-      <p className="eyebrow">{t('Tài khoản người học')}</p>
+      <p className="eyebrow">{t('Tài khoản cá nhân')}</p>
       <h1 id="register-title" className="font-editorial">{t('Tạo tài khoản mới')}</h1>
       <p className="muted-copy text-sm">{t('Tài khoản mới ở trạng thái chờ xác minh email. Vai trò quản trị không thể tự đăng ký.')}</p>
       <CanonicalErrorAlert error={error} message={typeof error === 'string' ? error : undefined} />

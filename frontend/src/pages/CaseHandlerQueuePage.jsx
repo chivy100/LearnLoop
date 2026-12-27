@@ -1,7 +1,7 @@
 import ListControls from '../components/ui/list-controls.jsx';
 import { useListQuery } from '../components/ui/use-list-query.js';
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { Inbox } from 'lucide-react';
 import { feedbackApi } from '../api/feedback.js';
 import { useAuth } from '../auth/AuthProvider.jsx';
@@ -13,10 +13,11 @@ import EmptyState from '../components/ui/empty-state.jsx';
 import { SkeletonCardList } from '../components/ui/skeleton.jsx';
 import StatusNotice from '../components/ui/status-notice.jsx';
 import { t } from '../i18n/locale.js';
-import { CASE_STATUS_LABELS } from '../features/support/case-status.js';
+import { CASE_STATUS_LABELS, caseHistoryLine, caseStatusLabel } from '../features/support/case-status.js';
+import RecipientPicker, { useRecipients } from '../components/RecipientPicker.jsx';
 
 export default function CaseHandlerQueuePage() {
-  const { orgId } = useParams();
+  const { orgId, caseRef: linkedCaseRef = '' } = useParams();
   const { orgContexts } = useAuth();
   const activeOrg = (orgContexts || []).find((ctx) => ctx.organizationPublicId === orgId) || null;
   const isOrgAdmin = Boolean(activeOrg?.roles?.map((r) => String(r).toLowerCase()).includes('org_admin'));
@@ -28,36 +29,32 @@ export default function CaseHandlerQueuePage() {
   const [details, setDetails] = useState({});
   const [draftAction, setDraftAction] = useState(null);
   const [draftText, setDraftText] = useState('');
-  const [handlers, setHandlers] = useState([]);
   const [selectedHandlerPublicId, setSelectedHandlerPublicId] = useState('');
   const [pagination, setPagination] = useState(null);
-  const list = useListQuery('createdAt', 'desc');
+  const list = useListQuery('createdAt', 'desc', linkedCaseRef);
+  const handlers = useRecipients(orgId, { enabled: isOrgAdmin && draftAction?.nextStatus === 'reassign', purpose: 'support_handler' });
 
-  useEffect(() => {
-    if (!isOrgAdmin || !orgId) {
-      setHandlers([]);
-      return undefined;
-    }
-    let active = true;
-    feedbackApi.listEligibleHandlers(orgId)
-      .then((rows) => { if (active) setHandlers(Array.isArray(rows) ? rows : []); })
-      .catch(() => { if (active) setHandlers([]); });
-    return () => { active = false; };
-  }, [isOrgAdmin, orgId]);
-
-  const load = useCallback(async (cursor = null, append = false) => {
-    if (!append) setLoading(true);
+  const load = useCallback(async () => {
+    setLoading(true);
     setError(null);
     try {
       const page = await feedbackApi.listHandlerCases(orgId, { params: list.params });
-      setItems((current) => (append ? [...current, ...page.items] : page.items));
+      setItems(page.items);
       setPagination(page.pagination);
     } catch (requestError) {
       setError(requestError);
     } finally {
-      if (!append) setLoading(false);
+      setLoading(false);
     }
   }, [orgId, list.params]);
+
+  // A link to one case opens the queue on that case with its history.
+  const { change } = list;
+  useEffect(() => {
+    if (!linkedCaseRef) return;
+    change({ q: linkedCaseRef });
+    void showDetails({ caseRef: linkedCaseRef });
+  }, [linkedCaseRef, change]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -156,10 +153,11 @@ export default function CaseHandlerQueuePage() {
               <article>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="mt-0">{item.topic}</h2>
-                  <span className="status-pill status-validated">{CASE_STATUS_LABELS[item.status] || item.status}</span>
+                  <span className="status-pill status-validated">{caseStatusLabel(item)}</span>
                 </div>
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{item.body}</p>
                 <p className="fine-print mt-2 tabular-nums">{t('Kỳ gửi: {displayPeriodBucket}', { displayPeriodBucket: item.displayPeriodBucket })}</p>
+                <p className="fine-print mt-1 font-mono break-all"><Link className="underline" to={`/orgs/${encodeURIComponent(orgId)}/support/cases/${encodeURIComponent(item.caseRef)}`}>{t('Mã hồ sơ: {ref}', { ref: item.caseRef })}</Link></p>
                 {isOrgAdmin && (
                   <p className="fine-print mt-1">
                     {t('Người xử lý hiện tại: {name}', { name: item.assignedHandlerDisplayName || t('Chưa phân công') })}
@@ -190,23 +188,17 @@ export default function CaseHandlerQueuePage() {
                 {draftAction?.caseRef === item.caseRef && (
                   <form className="mt-4 grid gap-3" onSubmit={(event) => { event.preventDefault(); void act(item, draftAction.nextStatus, draftText); }}>
                     {draftAction.nextStatus === 'reassign' && (
-                      <label className="field" htmlFor={`case-assignee-${item.caseRef}`}>
-                        <span>{t('Chọn người xử lý hợp lệ')}</span>
-                        <select
-                          id={`case-assignee-${item.caseRef}`}
-                          name={`caseAssignee_${item.caseRef}`}
-                          required
-                          value={selectedHandlerPublicId}
-                          onChange={(event) => setSelectedHandlerPublicId(event.target.value)}
-                        >
-                          <option value="">{t('— Chọn người xử lý —')}</option>
-                          {handlers
-                            .filter((h) => h.publicUserRef !== item.assignedHandlerPublicId)
-                            .map((h) => (
-                              <option key={h.publicUserRef} value={h.publicUserRef}>{h.displayName}</option>
-                            ))}
-                        </select>
-                      </label>
+                      <RecipientPicker
+                        id={`case-assignee-${item.caseRef}`}
+                        recipients={{ ...handlers, items: handlers.items.filter((person) => person.publicUserRef !== item.assignedHandlerPublicId) }}
+                        valueKey="publicUserRef"
+                        value={selectedHandlerPublicId}
+                        onChange={setSelectedHandlerPublicId}
+                        searchLabel={t('Tìm người xử lý theo tên')}
+                        label={t('Người xử lý mới')}
+                        placeholder={t('— Chọn người xử lý —')}
+                        emptyText={t('Không tìm thấy người xử lý phù hợp trong tổ chức này.')}
+                      />
                     )}
                     <label className="field" htmlFor={`case-draft-${item.caseRef}`}>
                       <span>
@@ -239,7 +231,7 @@ export default function CaseHandlerQueuePage() {
                     <h3 className="text-sm font-semibold text-teal-900">{t('Lịch sử xử lý và phản hồi')}</h3>
                     <ol className="mt-2 grid gap-1.5 text-xs text-text-secondary pl-5 list-decimal">
                       {details[item.caseRef].history.map((entry, index) => (
-                        <li key={`${entry.toStatus}-${index}`}>{CASE_STATUS_LABELS[entry.fromStatus] || entry.fromStatus || t('mới')} → {CASE_STATUS_LABELS[entry.toStatus] || entry.toStatus} · {entry.displayPeriodBucket || ''}{entry.reason ? ` · ${entry.reason}` : ''}</li>
+                        <li key={`${entry.toStatus}-${index}`}>{caseHistoryLine(entry)}</li>
                       ))}
                     </ol>
                     <ul className="mt-3 grid gap-2 list-none p-0 text-sm">

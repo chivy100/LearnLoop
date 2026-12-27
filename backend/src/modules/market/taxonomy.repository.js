@@ -74,6 +74,15 @@ export function createTaxonomyRepository({ dbGateway } = {}) {
     },
     async createProposal(tx, actorId, value) {
       requireTx(tx);
+      const normalizedTerm = value.proposedTerm.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLocaleLowerCase('en-US');
+      const [pending] = await tx.execute(
+        "SELECT id, proposed_term FROM taxonomy_proposals WHERE status = 'pending_human_review' AND proposal_kind = ? FOR UPDATE",
+        [value.proposalKind],
+      );
+      const hasDuplicate = pending.some((row) => String(row.proposed_term ?? '').normalize('NFKC').trim().replace(/\s+/gu, ' ').toLocaleLowerCase('en-US') === normalizedTerm);
+      if (hasDuplicate) {
+        throw new AppError({ statusCode: 409, code: 'TAXONOMY_CONFLICT', message: 'A pending taxonomy proposal with this term already exists' });
+      }
       const [result] = await tx.execute('INSERT INTO taxonomy_proposals (proposal_kind, proposed_term, target_skill_id, origin_type, proposed_by_user_id) VALUES (?, ?, ?, \'manual\', ?)', [value.proposalKind, value.proposedTerm, value.targetSkillId ?? null, actorId]);
       const [rows] = await tx.execute('SELECT id, proposal_kind, proposed_term, target_skill_id, target_role_id, origin_type, status, review_note, created_at, reviewed_at FROM taxonomy_proposals WHERE id = LAST_INSERT_ID()');
       if (result?.affectedRows !== 1 || !rows[0]) throw new AppError({ statusCode: 500, code: 'INTERNAL_ERROR', message: 'Taxonomy proposal could not be created' }); return proposalDto(rows[0]);
@@ -87,10 +96,13 @@ export function createTaxonomyRepository({ dbGateway } = {}) {
     },
     async reviewProposal(tx, actorId, id, decision) {
       requireTx(tx);
-      const [found] = await tx.execute('SELECT id, proposal_kind, proposed_term, target_skill_id, target_role_id, status FROM taxonomy_proposals WHERE id = ? LIMIT 1 FOR UPDATE', [id]);
+      const [found] = await tx.execute('SELECT id, proposal_kind, proposed_term, target_skill_id, target_role_id, proposed_by_user_id, status FROM taxonomy_proposals WHERE id = ? LIMIT 1 FOR UPDATE', [id]);
       const proposal = found[0];
       if (!proposal) throw new AppError({ statusCode: 404, code: 'RESOURCE_NOT_FOUND', message: 'Taxonomy proposal was not found' });
       if (proposal.status !== 'pending_human_review') throw new AppError({ statusCode: 409, code: 'TAXONOMY_PROPOSAL_ALREADY_REVIEWED', message: 'This taxonomy proposal is no longer pending' });
+      if (proposal.proposed_by_user_id != null && String(proposal.proposed_by_user_id) === String(actorId)) {
+        throw new AppError({ statusCode: 403, code: 'RECUSAL_REQUIRED', message: 'You cannot review or approve a taxonomy proposal that you created' });
+      }
       let targetRoleId = proposal.target_role_id == null ? null : String(proposal.target_role_id);
       let targetSkillId = proposal.target_skill_id == null ? null : String(proposal.target_skill_id);
       if (decision.decision === 'approve') {

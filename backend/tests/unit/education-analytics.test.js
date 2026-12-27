@@ -131,7 +131,7 @@ function createFakeAnalyticsDb({
             assert.match(sql, /\blp\.confidence_score\b/i);
             assert.match(sql, /\blp\.difficulty_level\b/i);
             // Rows without the measured value are neither averaged nor counted as contributors.
-            assert.match(sql, /AND lp\.(confidence_score|difficulty_level) IS NOT NULL/);
+            assert.match(sql, /AND (lp\.(confidence_score|difficulty_level) IS NOT NULL|\(lp\.confidence_score IS NOT NULL OR lp\.difficulty_level IS NOT NULL\))/);
             assert.match(sql, /\blp\.submitted_at\s*>=\s*\?\s+AND\s+lp\.submitted_at\s*<\s*\?/i);
             const [orgId, startIso, endIso, ...cohortIds] = params;
             const cohortSet = cohortIds.length > 0 ? new Set(cohortIds.map(String)) : null;

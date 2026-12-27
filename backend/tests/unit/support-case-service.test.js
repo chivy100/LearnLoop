@@ -48,7 +48,7 @@ test('[UNIT/MOCK] Handler queue DTO is allowlisted and only queries the requeste
   }] });
   const service = createSupportCaseService({ coordinator });
   const result = await service.list({ authContext: { userId: 9, tokenVersion: '1' }, organizationPublicId: ORG });
-  assert.deepEqual(result.data, [{ caseRef: REF, status: 'received', topic: 'Help', body: 'Please explain this topic.', displayPeriodBucket: '2026-12' }]);
+  assert.deepEqual(result.data, [{ caseRef: REF, status: 'received', topic: 'Help', body: 'Please explain this topic.', displayPeriodBucket: '2026-12', withdrawn: false }]);
   const json = JSON.stringify(result.data);
   for (const forbidden of ['sender_id', 'senderEmail', 'sender@example.test', '2026-12-20 12:00:03.123']) assert.equal(json.includes(forbidden), false);
   assert.deepEqual(coordinator.statements.at(-1).params, [20, 0, 9, 9, 26]);

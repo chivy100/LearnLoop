@@ -21,6 +21,7 @@ function fixture({ membershipStatus = 'active', membershipRole = 'learner', orga
   const row = {
     id: 91,
     confidence_score: null,
+    difficulty_level: null,
     progress_note: null,
     difficult_topic: null,
     needs_help: null,
@@ -38,9 +39,10 @@ function fixture({ membershipStatus = 'active', membershipRole = 'learner', orga
       if (sql.includes('INSERT INTO learning_pulses')) {
         if (failInsert) throw new Error('simulated insert failure');
         row.confidence_score = params[4];
-        row.progress_note = params[5];
-        row.difficult_topic = params[6];
-        row.needs_help = params[7];
+        row.difficulty_level = params[5];
+        row.progress_note = params[6];
+        row.difficult_topic = params[7];
+        row.needs_help = params[8];
         return [{ insertId: 91, affectedRows: 1 }, []];
       }
       if (sql.includes('FROM learning_pulses WHERE id = ?')) return [[row], []];
@@ -70,6 +72,10 @@ test('invalid confidence values, wrong scalar types, and mass assignment fail wi
   for (const confidenceLevel of [0, 6, 1.5, '4']) {
     assert.throws(() => parseLearningPulse({ confidenceLevel }), (error) => error instanceof AppError && error.statusCode === 422);
   }
+  for (const difficultyLevel of [0, 6, 1.5, '4']) {
+    assert.throws(() => parseLearningPulse({ difficultyLevel }), (error) => error.statusCode === 422);
+  }
+  assert.equal(parseLearningPulse({ difficultyLevel: 5 }).difficultyLevel, 5);
   assert.throws(() => parseLearningPulse({ needsHelp: 0 }), (error) => error.statusCode === 422);
   assert.throws(() => parseLearningPulse({ confidenceLevel: 4, userId: 9 }), (error) => error.statusCode === 422);
   assert.throws(() => parseLearningPulse({ difficultTopic: 5 }), (error) => error.statusCode === 422);
@@ -78,15 +84,16 @@ test('invalid confidence values, wrong scalar types, and mass assignment fail wi
 test('repository round-trip preserves each field and false remains distinct from NULL', async () => {
   const { service, calls, isCommitted } = fixture();
   const result = await service.create({ authContext: AUTH, input: {
-    confidenceLevel: 3, progressNote: 'Made steady progress.', difficultTopic: 'Fractions', needsHelp: false,
+    confidenceLevel: 3, difficultyLevel: 4, progressNote: 'Made steady progress.', difficultTopic: 'Fractions', needsHelp: false,
   } });
   assert.equal(result.statusCode, 201);
   assert.equal(result.data.confidenceLevel, 3);
+  assert.equal(result.data.difficultyLevel, 4);
   assert.equal(result.data.progressNote, 'Made steady progress.');
   assert.equal(result.data.difficultTopic, 'Fractions');
   assert.equal(result.data.needsHelp, false);
   const insert = calls.find(({ sql }) => sql.includes('INSERT INTO learning_pulses'));
-  assert.deepEqual(insert.params, [7, null, 7, null, 3, 'Made steady progress.', 'Fractions', false]);
+  assert.deepEqual(insert.params, [7, null, 7, null, 3, 4, 'Made steady progress.', 'Fractions', false]);
   assert.match(insert.sql, /difficulty_level, notes/);
   assert.equal(isCommitted(), true);
 });
@@ -95,7 +102,7 @@ test('personal pulses persist with organization_id NULL and list only that owner
   const { service, calls } = fixture();
   await service.create({ authContext: AUTH, input: { needsHelp: false } });
   const insert = calls.find(({ sql }) => sql.includes('INSERT INTO learning_pulses'));
-  assert.deepEqual(insert.params, [7, null, 7, null, null, null, null, false]);
+  assert.deepEqual(insert.params, [7, null, 7, null, null, null, null, null, false]);
   const listed = await service.list({ authContext: AUTH });
   assert.equal(listed.statusCode, 200);
   const list = calls.find(({ sql }) => /FROM learning_pulses\s+WHERE user_id/u.test(sql));

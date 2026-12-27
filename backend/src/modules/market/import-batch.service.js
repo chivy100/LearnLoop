@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { AppError } from '../../shared/errors/app-error.js';
 import {
   assertImportCreateReplay,
@@ -11,6 +12,12 @@ import {
 } from './import-idempotency.js';
 import { mapMarketImportRows } from './import-mapping.js';
 import { normalizeMarketSourceId } from './import-source-preflight.js';
+import {
+  buildImportReport,
+  buildImportTaxonomyResolver,
+  hasImportTaxonomyText,
+  importTaxonomyErrors,
+} from './import-taxonomy.js';
 import {
   classifyInFileImportRows,
   parseImportTimestampToMysqlUtc3,
@@ -39,17 +46,7 @@ function normalizeSqlTimestamp(value) {
 function projectionErrorsForMappedRow(mapped, rowNumber = null) {
   const errors = [];
   const prefix = rowNumber !== null ? { rowNumber } : {};
-  for (const field of ['role', 'skills_raw']) {
-    if (mapped[field] !== undefined && mapped[field] !== null && mapped[field] !== '') {
-      errors.push({
-        ...prefix,
-        code: 'TAXONOMY_MAPPING_REQUIRED',
-        field,
-        issue: 'TAXONOMY_MAPPING_REQUIRED',
-        message: 'This row contains taxonomy text without an approved deterministic mapping',
-      });
-    }
-  }
+  for (const issue of importTaxonomyErrors(mapped)) errors.push({ ...prefix, ...issue });
   const level = mapped.level;
   if (level !== undefined && level !== null && level !== '' && !CAREER_LEVELS.has(level)) {
     errors.push({
@@ -85,14 +82,32 @@ function projectionErrors(rows) {
   return errors;
 }
 
-export function createMarketImportBatchService({ repository, auditWriter } = {}) {
+export function createMarketImportBatchService({ repository, auditWriter, now = () => new Date() } = {}) {
   if (!repository?.withPlatformAdmin || !repository?.findByIdempotencyKey
     || !repository?.findSource || !repository?.insertCreated
     || !repository?.findBatchById || !repository?.stageMappedRows
     || !repository?.findExistingPostingsBySourceUrls || !repository?.cancelBatch
     || !repository?.findStagedRows || !repository?.insertPostings || !repository?.commitBatch
+    || !repository?.loadTaxonomy || !repository?.linkPostingSkills || !repository?.insertImportReport
     || typeof auditWriter?.record !== 'function') {
     throw new Error('createMarketImportBatchService requires an import repository and transactional audit writer');
+  }
+
+  /** The preview showed which role and skills would be linked; a term retired since then needs a new preview. */
+  async function assertTaxonomyStillActive(tx, rows) {
+    if (!rows.some((row) => row.taxonomy?.role || row.taxonomy?.skills?.length > 0)) return;
+    const { roles, skillTerms } = await repository.loadTaxonomy(tx);
+    const roleIds = new Set(roles.map((role) => String(role.id)));
+    const skillIds = new Set(skillTerms.map((skill) => String(skill.id)));
+    const changed = rows.some((row) => (row.taxonomy?.role && !roleIds.has(row.taxonomy.role.id))
+      || (row.taxonomy?.skills ?? []).some((skill) => !skillIds.has(skill.id)));
+    if (changed) {
+      throw new AppError({
+        statusCode: 409,
+        code: 'IMPORT_TAXONOMY_CHANGED',
+        message: 'A role or skill in this preview is no longer active; cancel this batch and preview the file again',
+      });
+    }
   }
 
   async function create({ authContext, payload, idempotencyKey } = {}) {
@@ -226,10 +241,12 @@ export function createMarketImportBatchService({ repository, auditWriter } = {})
         .filter((row) => row.validation.valid)
         .map((row) => row.validation.canonicalUrl))];
       const existing = await repository.findExistingPostingsBySourceUrls(tx, batch.dataSourceId, urls);
-      const existingByUrl = new Map(existing.map((posting) => [posting.sourceUrl, posting]));
+      const existingByUrl = new Map(existing.map((posting) => [String(posting.sourceUrl ?? '').toLowerCase(), posting]));
+      const resolveTaxonomy = mappedRows.some(hasImportTaxonomyText)
+        ? buildImportTaxonomyResolver(await repository.loadTaxonomy(tx)) : null;
       const classifiedRows = inFileClassified.map((row) => {
         if (row.status !== 'new_eligible') return row;
-        const posting = existingByUrl.get(row.validation.canonicalUrl);
+        const posting = existingByUrl.get(String(row.validation.canonicalUrl ?? '').toLowerCase());
         if (!posting) return row;
         const knownContentDiffers = posting.title !== String(row.mapped.title ?? '').trim()
           || (posting.locationLabel ?? null) !== (String(row.mapped.location ?? '').trim() || null)
@@ -262,6 +279,9 @@ export function createMarketImportBatchService({ repository, auditWriter } = {})
         contentDiffers: row.contentDiffers === undefined ? false : row.contentDiffers,
         contentComparisonComplete: row.contentComparisonComplete ?? true,
         errors: row.errors,
+        // Only rows that will be written carry a match, so a warning always describes a real import.
+        ...(resolveTaxonomy && row.status === 'new_eligible'
+          ? resolveTaxonomy(row.mapped) : { taxonomy: { role: null, skills: [] }, warnings: [] }),
         validationStatus: row.status === 'new_eligible' ? 'valid'
           : row.status === 'invalid' ? 'invalid' : 'duplicate_skipped',
       }));
@@ -342,7 +362,7 @@ export function createMarketImportBatchService({ repository, auditWriter } = {})
     }, { retrySafe: true });
   }
 
-  async function confirm({ authContext, batchId, idempotencyKey, requestId } = {}) {
+  async function confirm({ authContext, batchId, idempotencyKey, requestId, sourceKind } = {}) {
     const actorUserId = authContext?.userId;
     if (actorUserId === undefined || actorUserId === null) {
       throw new AppError({ statusCode: 401, code: 'UNAUTHORIZED', message: 'Authentication is required' });
@@ -361,6 +381,14 @@ export function createMarketImportBatchService({ repository, auditWriter } = {})
 
       const source = await repository.findSource(tx, batch.dataSourceId, { forUpdate: true });
       if (!source || source.status !== 'verified_active') throw notImportable();
+      // The admin approved the import as real or demo data; never write it to the other kind.
+      if (sourceKind !== source.sourceKind) {
+        throw new AppError({
+          statusCode: 409,
+          code: 'IMPORT_SOURCE_KIND_MISMATCH',
+          message: 'The source is not of the kind this import was approved for; cancel this batch and choose the source again',
+        });
+      }
       if (!['vn_onsite_hybrid', 'vn_eligible_remote', 'international_labeled'].includes(source.geographyDefault)) {
         throw new AppError({ statusCode: 409, code: 'DATA_SOURCE_NOT_IMPORTABLE', message: 'Market data source geography is unavailable' });
       }
@@ -389,9 +417,10 @@ export function createMarketImportBatchService({ repository, auditWriter } = {})
         eligibleRows.map((row) => row.canonicalUrl),
         { forUpdate: true },
       );
-      const existingUrls = new Set(existing.map((posting) => posting.sourceUrl));
-      const racedDuplicates = eligibleRows.filter((row) => existingUrls.has(row.canonicalUrl));
-      const rowsToInsert = eligibleRows.filter((row) => !existingUrls.has(row.canonicalUrl));
+      const existingUrls = new Set(existing.map((posting) => String(posting.sourceUrl ?? '').toLowerCase()));
+      const racedDuplicates = eligibleRows.filter((row) => existingUrls.has(String(row.canonicalUrl ?? '').toLowerCase()));
+      const rowsToInsert = eligibleRows.filter((row) => !existingUrls.has(String(row.canonicalUrl ?? '').toLowerCase()));
+      await assertTaxonomyStillActive(tx, rowsToInsert);
       const postings = rowsToInsert.map((row) => {
         const collectedAt = normalizeSqlTimestamp(row.mapped.collected_at);
         const sourcePublishedAt = normalizeSqlTimestamp(row.mapped.source_published_at);
@@ -399,6 +428,7 @@ export function createMarketImportBatchService({ repository, auditWriter } = {})
           dataSourceId: batch.dataSourceId,
           importBatchId: batch.id,
           title: row.mapped.title.trim(),
+          canonicalRoleId: row.taxonomy?.role?.id ?? null,
           careerLevel: row.mapped.level || 'unspecified',
           geographyScope: source.geographyDefault,
           locationLabel: row.mapped.location || null,
@@ -408,10 +438,31 @@ export function createMarketImportBatchService({ repository, auditWriter } = {})
           sourcePublishedAt,
           freshnessStatus: sourcePublishedAt ? 'known' : 'unknown',
           dedupFingerprint: row.urlFingerprint,
+          sourceUrlFingerprint: row.urlFingerprint,
         };
       });
 
       await repository.insertPostings(tx, postings);
+      const skillLinks = rowsToInsert
+        .filter((row) => (row.taxonomy?.skills ?? []).length > 0)
+        .map((row) => ({ urlFingerprint: row.urlFingerprint, skillIds: row.taxonomy.skills.map((skill) => skill.id) }));
+      if (skillLinks.length > 0) {
+        await repository.linkPostingSkills(tx, batch.id, skillLinks);
+        // Without a recognised skill there is nothing to chart, so no report is made.
+        const importedAt = now().toISOString();
+        const collected = postings.map((posting) => posting.collectedAt ?? importedAt.slice(0, 23).replace('T', ' ')).sort();
+        await repository.insertImportReport(tx, {
+          publicId: randomUUID(),
+          sourceId: batch.dataSourceId,
+          geographyScope: source.geographyDefault,
+          generatedByUserId: liveActorId,
+          ...buildImportReport(rowsToInsert, {
+            sourceKind: source.sourceKind,
+            collectedDates: collected.map((value) => value.slice(0, 10)),
+            collectedRange: { start: `${collected[0].replace(' ', 'T')}Z`, end: `${collected.at(-1).replace(' ', 'T')}Z` },
+          }),
+        });
+      }
       const result = await repository.commitBatch(tx, batch.id, {
         committedRowNumbers: rowsToInsert.map((row) => row.rowNumber),
         duplicateRowNumbers: racedDuplicates.map((row) => row.rowNumber),
@@ -429,7 +480,14 @@ export function createMarketImportBatchService({ repository, auditWriter } = {})
           duplicateRowCount: result.duplicateRowCount,
         },
       });
-      return Object.freeze({ batchId: batch.id, status: 'committed', replayed: false });
+      return Object.freeze({
+        batchId: batch.id,
+        status: 'committed',
+        committedRowCount: result.committedRowCount,
+        duplicateRowCount: result.duplicateRowCount,
+        ...(skillLinks.length > 0 ? { reportCreated: true } : {}),
+        replayed: false,
+      });
     }, { retrySafe: true });
   }
 

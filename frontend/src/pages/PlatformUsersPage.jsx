@@ -14,6 +14,7 @@ import { PLATFORM_ROLE_LABELS_VI } from '../i18n/vi.js';
 import { intlLocale, t } from '../i18n/locale.js';
 import { ROLE_GRANT_LABELS } from '../components/ui/code-labels.js';
 import PageHeader from '../components/ui/page-header.jsx';
+import ClosureSuccessors from '../features/platform/ClosureSuccessors.jsx';
 import PlatformGovernance from '../features/platform/PlatformGovernance.jsx';
 
 const platformRoleList = (roles) => (roles.length ? roles.map((role) => PLATFORM_ROLE_LABELS_VI[role] || role).join(', ') : t('Không có'));
@@ -52,6 +53,8 @@ export default function PlatformUsersPage() {
   const [incidentRef, setIncidentRef] = useState('');
   const [statusPassword, setStatusPassword] = useState('');
   const [closureConfirmed, setClosureConfirmed] = useState(false);
+  // null until every group this account alone owns has a new owner.
+  const [successors, setSuccessors] = useState(null);
 
   const [modReason, setModReason] = useState('');
   const [modPassword, setModPassword] = useState('');
@@ -106,6 +109,7 @@ export default function PlatformUsersPage() {
     setIncidentRef('');
     setStatusPassword('');
     setClosureConfirmed(false);
+    setSuccessors(null);
     setModReason('');
     setModPassword('');
     setActionError(null);
@@ -115,7 +119,7 @@ export default function PlatformUsersPage() {
   async function handleStatusSubmit(event) {
     event.preventDefault();
     if (actionBusy || !selectedUser || !allowedNextStatuses.includes(nextStatus) || !statusReason.trim() || !statusPassword) return;
-    if (nextStatus === 'disabled_pseudonymized' && !closureConfirmed) return;
+    if (nextStatus === 'disabled_pseudonymized' && (!closureConfirmed || (!isPlatformAdminTarget && !successors))) return;
     setActionBusy(true);
     setActionError(null);
     setActionNotice('');
@@ -125,9 +129,11 @@ export default function PlatformUsersPage() {
         reason: statusReason.trim(),
         stepUpPassword: statusPassword,
         ...(needsIncident && { incidentRef: incidentRef.trim() }),
+        ...(nextStatus === 'disabled_pseudonymized' && successors?.length > 0 && { communityOwnerSuccessors: successors }),
       });
       setStatusReason('');
       setClosureConfirmed(false);
+      setSuccessors(null);
       setActionNotice(t('Đã cập nhật trạng thái tài khoản sang {status}.', { status: USER_STATUS_VI[updated.status] || updated.status }));
       const transitions = NEXT_USER_STATUSES[updated.status] ?? [];
       setNextStatus(transitions[0] ?? 'suspended');
@@ -247,6 +253,9 @@ export default function PlatformUsersPage() {
                 {needsIncident && (
                   <label className="field sm:col-span-3">{t('Mã sự cố bảo mật *')}<Input name="platform_users_incident" value={incidentRef} maxLength={100} onChange={(event) => setIncidentRef(event.target.value)} required disabled={actionBusy} /><span className="text-sm text-muted">{t('Chỉ khóa tài khoản Quản trị viên nền tảng khi có sự cố bảo mật thật. Muốn lấy lại quyền thì dùng đề nghị ở mục "Quyền nền tảng". Người khác sẽ hậu kiểm.')}</span></label>
                 )}
+                {nextStatus === 'disabled_pseudonymized' && !isPlatformAdminTarget && (
+                  <ClosureSuccessors key={selectedUser.userPublicId} userPublicId={selectedUser.userPublicId} disabled={actionBusy} onChange={setSuccessors} />
+                )}
                 {nextStatus === 'disabled_pseudonymized' && (
                   <label className="sm:col-span-3 flex items-start gap-3 text-sm text-ink">
                     <input name="platform_users_f10" className="mt-1 size-4 accent-teal-700" type="checkbox" checked={closureConfirmed} onChange={(event) => setClosureConfirmed(event.target.checked)} disabled={actionBusy} />
@@ -254,7 +263,7 @@ export default function PlatformUsersPage() {
                   </label>
                 )}
                 <div className="sm:col-span-3">
-                  <Button type="submit" variant={nextStatus === 'disabled_pseudonymized' ? 'danger' : 'secondary'} disabled={actionBusy || !statusReason.trim() || !statusPassword || (needsIncident && incidentRef.trim().length < 3) || (nextStatus === 'disabled_pseudonymized' && !closureConfirmed)}>{actionBusy ? t('Đang lưu…') : nextStatus === 'disabled_pseudonymized' ? t('Đóng tài khoản') : t('Cập nhật trạng thái')}</Button>
+                  <Button type="submit" variant={nextStatus === 'disabled_pseudonymized' ? 'danger' : 'secondary'} disabled={actionBusy || !statusReason.trim() || !statusPassword || (needsIncident && incidentRef.trim().length < 3) || (nextStatus === 'disabled_pseudonymized' && (!closureConfirmed || (!isPlatformAdminTarget && !successors)))}>{actionBusy ? t('Đang lưu…') : nextStatus === 'disabled_pseudonymized' ? t('Đóng tài khoản') : t('Cập nhật trạng thái')}</Button>
                 </div>
               </form>
             )}

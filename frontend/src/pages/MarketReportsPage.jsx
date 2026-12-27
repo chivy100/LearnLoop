@@ -153,6 +153,11 @@ export default function MarketReportsPage() {
                       limitation={hasSynthetic ? t('Mẫu dữ liệu này có bao gồm dữ liệu minh họa, không phản ánh toàn bộ thị trường tuyển dụng.') : null}
                     />
                   </div>
+                  {report.sampleSize <= 10 && (
+                    <p className="notice" role="note">
+                      {t('Lưu ý cỡ mẫu nhỏ ({count} tin tuyển dụng): chỉ nên dùng để tham khảo xu hướng ban đầu, không đại diện toàn bộ thị trường.', { count: report.sampleSize })}
+                    </p>
+                  )}
 
                   <KpiStrip
                     items={[
@@ -259,7 +264,9 @@ export default function MarketReportsPage() {
                 <aside className="rounded-2xl bg-subtle p-5 h-fit border border-hairline" aria-label={t('Thông tin nguồn gốc dữ liệu')}>
                   <p className="eyebrow">{t('Nguồn gốc & giới hạn mẫu')}</p>
                   <p className="text-sm leading-relaxed text-ink">
-                    {report.metrics?.dataMode === 'real'
+                    {report.metrics?.dataOrigin === 'csv_import'
+                      ? t('Tổng hợp từ các tin được thêm trong một lượt nhập tệp CSV của nguồn ghi bên dưới.')
+                      : report.metrics?.dataMode === 'real'
                       ? t('Tổng hợp từ tin tuyển dụng của các nguồn ghi bên dưới. Không trộn dữ liệu minh họa.')
                       : cleanSyntheticTitle(report.provenanceSummary) || t('Hãy đối chiếu nguồn thu thập và cỡ mẫu trước khi rút ra nhận định.')}
                   </p>

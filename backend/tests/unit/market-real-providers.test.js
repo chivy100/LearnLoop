@@ -264,7 +264,7 @@ test('persistMarketSyncToDb handles updates without forced reactivation, reconci
   const fakeRepo = {
     withTransaction: (fn) => fn({}),
     async findActivePlatformAdminId() { return 1; },
-    async findDataSourceByKey(_tx, key) { return state.sources.get(key) ?? null; },
+    async findDataSourceRecordByKey(_tx, key) { return state.sources.has(key) ? { id: state.sources.get(key), status: state.statuses?.get(key) ?? 'verified_active' } : null; },
     async updateDataSourceNameIfMatches() {},
     async insertDataSource(_tx, { sourceKey }) { const id = state.nextId++; state.sources.set(sourceKey, id); return id; },
     async findCanonicalRoleByCodeOrName(_tx, { code }) { return state.roles.get(code) ?? null; },
@@ -326,6 +326,8 @@ test('persistMarketSyncToDb handles updates without forced reactivation, reconci
   };
 
   // First sync: partial provider (snapshotComplete: false) inserts job-1 (Node.js) and job-2 (React).
+  // Pre-seed partial-src as verified_active (a newly found source starts as 'candidate').
+  state.sources.set('partial-src', 1);
   const first = await persistMarketSyncToDb({
     repository: fakeRepo,
     syncResult: {

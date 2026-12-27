@@ -462,7 +462,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
         if (!group) throw notFound();
         return dbGateway.withConnection((tx) => queryComments(tx, group));
       }
-      return transact({ authContext, groupPublicId, action: async ({ tx, liveContext }) => {
+      return transact({ authContext, groupPublicId, readOnly: true, action: async ({ tx, liveContext }) => {
         const group = liveContext.community.group;
         if (group.status !== 'active') throw notFound();
         if (group.visibility !== 'public' && (!liveContext.community.groupMembership || liveContext.community.groupMembership.status !== 'active')) throw notFound();
@@ -564,12 +564,12 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
       const list = parseListQuery(query, QUEUE_LIST);
       const pageSize = parsePageSize(limit === undefined ? undefined : String(limit));
       const pageOffset = parsePageOffset(offset === undefined ? undefined : String(offset));
-      return transact({ authContext, groupPublicId, action: async ({ tx, liveContext }) => {
+      return transact({ authContext, groupPublicId, readOnly: true, action: async ({ tx, liveContext }) => {
         const group = requireActiveGroup(liveContext);
         const roleCode = requireMember(liveContext).role_code;
         if (!['group_owner', 'group_moderator'].includes(roleCode)) throw fail(403, 'FORBIDDEN', 'Group Moderator access is required');
         const hiddenView = query?.view === 'hidden';
-        const result = await repository.listGroupModerationQueue(tx, { groupId: group.id, hiddenView, pageSize, pageOffset, list });
+        const result = await repository.listGroupModerationQueue(tx, { groupId: group.id, viewerUserId: authContext.userId, hiddenView, pageSize, pageOffset, list });
         // Counted after the page is read, over the whole queue.
         const countAll = () => (hiddenView ? 0 : repository.countOverdueGroupQueue(tx, group.id));
         if (result.found) {
@@ -587,7 +587,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
       const pageOffset = parsePageOffset(offset === undefined ? undefined : String(offset));
       return transact({ authContext, requiredPlatformRoles: ['platform_moderator'], action: async ({ tx }) => {
         const hiddenView = query?.view === 'hidden';
-        const result = await repository.listPlatformModerationQueue(tx, { hiddenView, pageSize, pageOffset, list });
+        const result = await repository.listPlatformModerationQueue(tx, { viewerUserId: authContext.userId, hiddenView, pageSize, pageOffset, list });
         // Counted after the page is read, over the whole queue.
         const countAll = () => (hiddenView ? 0 : repository.countOverduePlatformQueue(tx));
         if (result.found) {
@@ -635,6 +635,9 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
           }
           const targetType = report.post_id ? 'post' : 'comment';
           const targetId = report.post_id ?? report.comment_id;
+          // A moderator never decides a report they sent. Passing it to the platform is not a decision, and it
+          // is the way out for a group that has no other moderator.
+          if (input.action !== 'escalate' && isReporter(report, authContext.userId)) throw ownReport();
           // Nobody clears a report about their own content: not by dismissing, warning or restoring it.
           if (['dismiss', 'warn', 'restore'].includes(input.action)) {
             const authorUserId = await repository.findContentAuthorUserId(tx, targetType, targetId);
@@ -713,6 +716,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
           if (!report) throw notFound();
           const waiting = platform ? report.status === 'escalated' : ['open', 'under_review'].includes(report.status);
           if (!waiting) throw fail(409, 'STATE_CONFLICT', 'This report is no longer waiting');
+          if (isReporter(report, authContext.userId)) throw ownReport();
           const previous = report.assigned_to_user_id;
           const takingOver = previous != null && String(previous) !== String(authContext.userId);
           if (takingOver && payload?.takeOver !== true) throw fail(409, 'REPORT_ALREADY_CLAIMED', 'Another moderator has taken this report');
@@ -742,8 +746,12 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
 const HIGH_SEVERITY_REASONS = new Set(['harassment', 'privacy']);
 
 /** What a moderator sees about a waiting report; the internal id of its owner is not sent. */
+const isReporter = (report, userId) => report.reporter_user_id != null && String(report.reporter_user_id) === String(userId);
+const ownReport = () => fail(403, 'RECUSAL_REQUIRED', 'Another moderator has to decide a report that you submitted yourself');
+
+/** The reporter's identity stays in the database: a moderator only learns that a report is their own. */
 function queueItem({ assigneeId, priority, ...row }, userId) {
-  return { ...row, assignedToMe: assigneeId != null && String(assigneeId) === String(userId), overdue: Boolean(Number(row.overdue ?? 0)) };
+  return { ...row, reportedByMe: Boolean(Number(row.reportedByMe ?? 0)), assignedToMe: assigneeId != null && String(assigneeId) === String(userId), overdue: Boolean(Number(row.overdue ?? 0)) };
 }
 
 function publicGroup(group) {

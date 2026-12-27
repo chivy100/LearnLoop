@@ -1,4 +1,5 @@
-import { t } from '../../i18n/locale.js';
+import { intlLocale, t } from '../../i18n/locale.js';
+import { ORG_ROLE_LABELS_VI } from '../../i18n/vi.js';
 
 export const CASE_STATUS_LABELS = Object.freeze({
   received: t('Đã tiếp nhận'),
@@ -10,3 +11,22 @@ export const CASE_STATUS_LABELS = Object.freeze({
   rejected: t('Đã từ chối'),
   closed: t('Đã đóng'),
 });
+
+/** A case that its sender took back before anyone handled it is stored as closed. */
+export function caseStatusLabel(item) {
+  if (item.withdrawn) return t('Người gửi đã rút');
+  return CASE_STATUS_LABELS[item.status] || item.status;
+}
+
+/** One line of the case history: step, who took it, when, and why. */
+export function caseHistoryLine(entry) {
+  const step = entry.fromStatus && entry.fromStatus === entry.toStatus
+    ? t('Phân công lại')
+    : CASE_STATUS_LABELS[entry.toStatus] || entry.toStatus;
+  const role = entry.actorRole === 'learner' ? t('Người gửi') : ORG_ROLE_LABELS_VI[entry.actorRole] ?? null;
+  const actor = entry.actorName && role ? `${entry.actorName} (${role})` : role;
+  const when = entry.changedAt
+    ? new Date(entry.changedAt).toLocaleDateString(intlLocale())
+    : entry.displayPeriodBucket ?? null;
+  return [step, actor, when, entry.reason].filter(Boolean).join(' · ');
+}

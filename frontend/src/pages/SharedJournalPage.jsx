@@ -5,7 +5,7 @@ import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
 import { Card } from '../components/ui/card.jsx';
 import StatusNotice from '../components/ui/status-notice.jsx';
 import { buttonStyles } from '../components/ui/button.jsx';
-import { t } from '../i18n/locale.js';
+import { intlLocale, t } from '../i18n/locale.js';
 import { CONSENT_PURPOSE_LABELS_VI } from '../i18n/vi.js';
 
 /**
@@ -53,7 +53,7 @@ export default function SharedJournalPage() {
             <CanonicalErrorAlert error={error} onRetry={() => setReloadTick((n) => n + 1)} />
             <p className="fine-print">{t('Nội dung này chỉ hiển thị khi người học đang cấp quyền chia sẻ còn hiệu lực cho bạn trong tổ chức tương ứng.')}</p>
             <div className="mt-5">
-              <Link className={buttonStyles({ variant: 'secondary' })} to="/app">{t('Quay lại không gian làm việc')}</Link>
+              <Link className={buttonStyles({ variant: 'secondary' })} to={`/orgs/${encodeURIComponent(orgId)}/shared-journals`}>{t('Quay lại danh sách nhật ký')}</Link>
             </div>
           </>
         ) : journal ? (
@@ -71,7 +71,7 @@ export default function SharedJournalPage() {
               {journal.consentGrantedAt && (
                 <div>
                   <dt>{t('Ngày cấp quyền')}</dt>
-                  <dd className="tabular-nums">{String(journal.consentGrantedAt).slice(0, 10)}</dd>
+                  <dd className="tabular-nums">{new Date(journal.consentGrantedAt).toLocaleDateString(intlLocale())}</dd>
                 </div>
               )}
             </dl>
@@ -80,7 +80,7 @@ export default function SharedJournalPage() {
             </article>
             <p className="fine-print mt-6">{t('Chế độ chỉ đọc. Không hỗ trợ chỉnh sửa, xuất tệp hoặc chuyển tiếp nội dung nhật ký cá nhân.')}</p>
             <div className="mt-4">
-              <Link className={buttonStyles({ variant: 'secondary' })} to="/app">{t('Quay lại không gian làm việc')}</Link>
+              <Link className={buttonStyles({ variant: 'secondary' })} to={`/orgs/${encodeURIComponent(orgId)}/shared-journals`}>{t('Quay lại danh sách nhật ký')}</Link>
             </div>
           </>
         ) : null}

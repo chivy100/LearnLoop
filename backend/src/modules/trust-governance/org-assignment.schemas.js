@@ -114,6 +114,8 @@ export const orgListQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).max(1_000_000).optional().default(0),
 }).strict();
 
+export const closureSuccessorQuerySchema = z.object({ q: z.string().max(100).optional().default('') }).strict();
+
 export const userListQuerySchema = z.object({
   search: z.string().max(255).optional().default(''),
   status: z.enum(['pending_verification', 'active', 'suspended', 'disabled_pseudonymized']).optional().nullable(),

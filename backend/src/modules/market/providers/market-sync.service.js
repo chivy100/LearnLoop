@@ -56,6 +56,18 @@ export function summarizeCrossSourceDuplicates(jobRecords) {
   });
 }
 
+function countRecords(jobRecords) {
+  const trackCounts = {};
+  const levelCounts = {};
+  let freshnessKnownCount = 0;
+  for (const job of jobRecords) {
+    if (job.freshnessStatus === 'known') freshnessKnownCount += 1;
+    if (job.domainTrack) trackCounts[job.domainTrack] = (trackCounts[job.domainTrack] ?? 0) + 1;
+    levelCounts[job.careerLevel] = (levelCounts[job.careerLevel] ?? 0) + 1;
+  }
+  return { trackCounts, levelCounts, freshnessKnownCount, freshnessUnknownCount: jobRecords.length - freshnessKnownCount };
+}
+
 /** Share of the synced postings that mention each approved skill. */
 function rankSkills(postingsBySkill, skillNames, sampleSize) {
   return [...postingsBySkill]
@@ -154,17 +166,10 @@ export async function runMarketProviderSync({
   }
 
   const dedupSummary = summarizeCrossSourceDuplicates(jobRecords);
-  const trackCounts = {};
-  const levelCounts = {};
+  const { trackCounts, levelCounts, freshnessKnownCount, freshnessUnknownCount } = countRecords(jobRecords);
   const skillCounts = {};
-  let freshnessKnownCount = 0;
-  let freshnessUnknownCount = 0;
 
   for (const job of jobRecords) {
-    if (job.freshnessStatus === 'known') freshnessKnownCount += 1;
-    else freshnessUnknownCount += 1;
-    if (job.domainTrack) trackCounts[job.domainTrack] = (trackCounts[job.domainTrack] ?? 0) + 1;
-    levelCounts[job.careerLevel] = (levelCounts[job.careerLevel] ?? 0) + 1;
     for (const rawSkill of job.skillsRaw ?? []) {
       const k = rawSkill.trim();
       if (k) skillCounts[k] = (skillCounts[k] ?? 0) + 1;
@@ -229,6 +234,7 @@ export async function persistMarketSyncToDb({
 
   const counters = {
     dataSourcesUpserted: 0,
+    skippedUnverifiedSources: [],
     canonicalRolesCreated: 0,
     jobsInserted: 0,
     jobsUpdated: 0,
@@ -257,15 +263,21 @@ export async function persistMarketSyncToDb({
 
     for (const entry of allSources) {
       const r = entry.result;
-      const existingId = await repo.findDataSourceByKey(tx, r.sourceKey);
+      const existing = await repo.findDataSourceRecordByKey(tx, r.sourceKey);
       const generatedName = r.provider.toUpperCase() + ' Verified Real Source';
       const sourceName = (r.sourceName ?? generatedName).slice(0, 150);
-      if (existingId) {
-        await repo.updateDataSourceNameIfMatches(tx, { id: existingId, sourceName, previousName: generatedName });
-        sourceIdsByKey.set(r.sourceKey, existingId);
+      if (existing) {
+        await repo.updateDataSourceNameIfMatches(tx, { id: existing.id, sourceName, previousName: generatedName });
+        if (existing.status === 'verified_active') {
+          sourceIdsByKey.set(r.sourceKey, existing.id);
+        } else {
+          counters.skippedUnverifiedSources.push({ sourceKey: r.sourceKey, status: existing.status });
+        }
         continue;
       }
-      const insertedId = await repo.insertDataSource(tx, {
+      // A source found by the sync starts as 'candidate': its data is stored only after the nine-criteria
+      // review and activation by a second Platform Admin.
+      await repo.insertDataSource(tx, {
         sourceKey: r.sourceKey,
         sourceName,
         publisherOwner: r.provider,
@@ -275,16 +287,23 @@ export async function persistMarketSyncToDb({
           : (r.sourceKey === 'arbeitnow-job-board' || r.sourceKey === 'eu-esco-taxonomy') ? 'international_labeled'
             : 'vn_eligible_remote',
         legalBasis: r.attributionText.slice(0, 500),
-        tosDataRightsNotes: `Auto-registered by LearnLoop real-data sync (cadence: ${r.refreshCadence}).`,
+        tosDataRightsNotes: `Registered as candidate by LearnLoop real-data sync (cadence: ${r.refreshCadence}). Requires 9-criteria review and second-admin activation.`,
         actorUserId: resolvedActorId,
       });
-      sourceIdsByKey.set(r.sourceKey, insertedId);
       counters.dataSourcesUpserted += 1;
+      counters.skippedUnverifiedSources.push({ sourceKey: r.sourceKey, status: 'candidate' });
     }
+
+    // Nothing from a source that is not active is stored: no posting, no role and no figure in the report.
+    const fromActiveSource = (record) => sourceIdsByKey.has(record.sourceKey);
+    const jobRecords = syncResult.jobRecords.filter(fromActiveSource);
+    const taxonomyRecords = syncResult.taxonomyRecords.filter(fromActiveSource);
+    const indicatorRecords = syncResult.indicatorRecords.filter(fromActiveSource);
+    const activeCounts = countRecords(jobRecords);
 
     // Ensure canonical role rows for deterministic classification.
     const roleIdsByCode = new Map();
-    for (const job of syncResult.jobRecords) {
+    for (const job of jobRecords) {
       if (!job.roleCode || roleIdsByCode.has(job.roleCode)) continue;
       // An active role with the same name is reused, so a role is never listed twice.
       const existingRoleId = await repo.findCanonicalRoleByCodeOrName(tx, {
@@ -307,7 +326,7 @@ export async function persistMarketSyncToDb({
     // Source tags are linked only to skills the taxonomy already holds (by name or alias).
     const skillNames = new Map();
     const skillTerms = [];
-    if (syncResult.jobRecords.length > 0) {
+    if (jobRecords.length > 0) {
       const skills = await repo.listActiveSkillTerms(tx);
       for (const skill of skills) {
         skillNames.set(skill.id, skill.name);
@@ -318,9 +337,8 @@ export async function persistMarketSyncToDb({
     const postingsBySkill = new Map();
 
     const jobsContributedBySource = new Map();
-    for (const job of syncResult.jobRecords) {
+    for (const job of jobRecords) {
       const dataSourceId = sourceIdsByKey.get(job.sourceKey);
-      if (!dataSourceId) continue;
       const roleId = job.roleCode ? (roleIdsByCode.get(job.roleCode) ?? null) : null;
       const existingJobId = await repo.findJobPostingId(tx, {
         dataSourceId,
@@ -358,7 +376,7 @@ export async function persistMarketSyncToDb({
       // Distinguish absent skill payload (leave existing skills intact) from present payload (reconcile).
       const hasSkillPayload = job.matchText !== undefined || Array.isArray(job.skillsRaw);
       if (hasSkillPayload) {
-        const skillIds = matchSkills(job.matchText ?? [job.title, ...(job.skillsRaw ?? [])].join('\n'));
+        const skillIds = matchSkills(job.matchText ?? [job.title, ...(job.skillsRaw ?? [])].join('\n'), job.skillsRaw);
         if (existingJobId && persistedJobId && typeof repo.deleteStaleJobPostingSkills === 'function') {
           await repo.deleteStaleJobPostingSkills(tx, {
             jobPostingId: persistedJobId,
@@ -388,7 +406,7 @@ export async function persistMarketSyncToDb({
         counters.staleDeactivationSkippedProviders.push({
           provider: provider.provider,
           sourceKey: provider.sourceKey,
-          reason: provider.ok === true ? 'MISSING_DATA_SOURCE' : (provider.snapshotCompletenessReason ?? 'PROVIDER_FETCH_FAILED'),
+          reason: provider.ok === true ? 'SOURCE_NOT_ACTIVE' : (provider.snapshotCompletenessReason ?? 'PROVIDER_FETCH_FAILED'),
         });
         continue;
       }
@@ -417,18 +435,18 @@ export async function persistMarketSyncToDb({
     }
 
     // Create/refresh one daily REAL-only market report snapshot (strictly excluding synthetic sources).
-    if (syncResult.totals.jobRecords > 0) {
+    if (jobRecords.length > 0) {
       const periodDate = syncResult.completedAt.slice(0, 10);
       const reportPublicId = deterministicUuidFromSeed(`learnloop-real-market-report:${periodDate}`);
       const snapshotJson = JSON.stringify({
         dataMode: 'real',
         syntheticMixed: false,
-        topMetrics: rankSkills(postingsBySkill, skillNames, syncResult.totals.jobRecords),
-        trackCounts: syncResult.trackCounts,
-        levelCounts: syncResult.levelCounts,
-        dedupSummary: syncResult.dedupSummary,
-        laborIndicators: syncResult.indicatorRecords.slice(0, 5),
-        escoSampleCount: syncResult.taxonomyRecords.length,
+        topMetrics: rankSkills(postingsBySkill, skillNames, jobRecords.length),
+        trackCounts: activeCounts.trackCounts,
+        levelCounts: activeCounts.levelCounts,
+        dedupSummary: summarizeCrossSourceDuplicates(jobRecords),
+        laborIndicators: indicatorRecords.slice(0, 5),
+        escoSampleCount: taxonomyRecords.length,
         collectedRange: { start: syncResult.startedAt, end: syncResult.completedAt },
       });
       const contributing = syncResult.providerResults
@@ -442,8 +460,8 @@ export async function persistMarketSyncToDb({
         reportId = existingReportId;
         await repo.updateMarketReport(tx, {
           reportId,
-          sampleSize: syncResult.totals.jobRecords,
-          freshnessUnknownCount: syncResult.totals.freshnessUnknownCount,
+          sampleSize: jobRecords.length,
+          freshnessUnknownCount: activeCounts.freshnessUnknownCount,
           provenanceSummary,
           snapshotJson,
         });
@@ -451,8 +469,8 @@ export async function persistMarketSyncToDb({
         reportId = await repo.insertMarketReport(tx, {
           publicId: reportPublicId,
           periodDate,
-          sampleSize: syncResult.totals.jobRecords,
-          freshnessUnknownCount: syncResult.totals.freshnessUnknownCount,
+          sampleSize: jobRecords.length,
+          freshnessUnknownCount: activeCounts.freshnessUnknownCount,
           provenanceSummary,
           snapshotJson,
           actorUserId: resolvedActorId,

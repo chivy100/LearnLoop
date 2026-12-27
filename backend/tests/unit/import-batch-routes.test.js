@@ -78,19 +78,22 @@ test('create and multipart preview routes pass auth, idempotency and parsed boun
   const confirmResponse = await fetch(`${base}/42/confirm`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'create-42' },
-    body: '{}',
+    body: JSON.stringify({ sourceKind: 'real' }),
   });
   assert.equal(confirmResponse.status, 200);
   assert.deepEqual((await confirmResponse.json()).data, { id: '42', status: 'committed', replayed: false });
   assert.equal(seen[2].kind, 'confirm');
+  assert.equal(seen[2].sourceKind, 'real');
   assert.equal(seen[2].authContext.userId, '7');
   assert.equal(seen[2].requestId?.length, 36);
-  const invalidConfirmResponse = await fetch(`${base}/42/confirm`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'create-42' },
-    body: JSON.stringify({ updateExisting: true }),
-  });
-  assert.equal(invalidConfirmResponse.status, 422);
+  for (const body of [{}, { sourceKind: 'demo' }, { sourceKind: 'real', updateExisting: true }]) {
+    const invalidConfirmResponse = await fetch(`${base}/42/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'create-42' },
+      body: JSON.stringify(body),
+    });
+    assert.equal(invalidConfirmResponse.status, 422);
+  }
   assert.equal(seen.length, 3);
 
   const cancelResponse = await fetch(`${base}/42/cancel`, {

@@ -9,7 +9,6 @@ import {
   extractImportErrorDetails,
   formatFreshnessState,
   generateImportIdempotencyKey,
-  hasNonEmptyTaxonomyData,
   isConfirmableBatch,
   MARKET_IMPORT_LIMITS,
   validateColumnMappingClient,
@@ -70,6 +69,9 @@ test('import model helpers validate files, alias auto-mapping, taxonomy warnings
     custom_col: '',
   });
   assert.equal(validateColumnMappingClient(Object.keys(mapped), mapped).valid, false);
+  assert.deepEqual(buildInitialColumnMapping(['title', 'role', 'skills_raw']), { title: 'title', role: 'role', skills_raw: 'skills_raw' });
+  assert.equal(validateColumnMappingClient(['a', 'b', 'c', 'd'], { a: 'title', b: 'external_ref', c: '__skip__', d: '__skip__' }).valid, true, 'several columns may be skipped');
+  assert.match(validateColumnMappingClient(['a', 'b'], { a: 'title', b: '__skip__' }).error, /URL nguồn/u);
   assert.equal(
     validateColumnMappingClient(['a', 'b'], { a: 'title', b: 'title' }).valid,
     false,
@@ -79,8 +81,6 @@ test('import model helpers validate files, alias auto-mapping, taxonomy warnings
     true,
   );
 
-  assert.equal(hasNonEmptyTaxonomyData([{ status: 'new_eligible', mapped: { role: 'Backend' } }]), true);
-  assert.equal(hasNonEmptyTaxonomyData([{ status: 'duplicate_existing', mapped: { role: 'Backend' } }]), false);
   assert.equal(formatFreshnessState('').status, 'unknown');
   assert.equal(formatFreshnessState('2026-12-01').status, 'known');
   assert.equal(isConfirmableBatch({ status: 'validated', counts: { newEligible: 0, duplicateExisting: 0, duplicateInFile: 0, duplicateConflict: 0 } }), false);
@@ -91,13 +91,17 @@ test('import model helpers validate files, alias auto-mapping, taxonomy warnings
   );
   assert.deepEqual(
     extractImportErrorDetails({
-      response: { data: { error: { details: [{ rowNumber: 1, field: 'role', issue: 'TAXONOMY_MAPPING_REQUIRED', message: 'Blocked' }] } } },
+      response: { data: { error: { details: [{ rowNumber: 1, field: 'level', issue: 'INVALID_CAREER_LEVEL', message: 'Blocked' }] } } },
     }),
-    [{ key: '1-role-TAXONOMY_MAPPING_REQUIRED', rowNumber: 1, field: 'role', issue: 'TAXONOMY_MAPPING_REQUIRED', message: 'Chưa thể nhập "Vai trò (nguyên văn)" vì chưa có quy tắc đối chiếu với danh mục. Hãy để trống cột này.' }],
+    [{ key: '1-level-INVALID_CAREER_LEVEL', rowNumber: 1, field: 'level', issue: 'INVALID_CAREER_LEVEL', message: 'Cấp độ không hợp lệ. Dùng một trong: intern, fresher, junior, mid, senior, lead_other, unspecified.' }],
+  );
+  assert.deepEqual(
+    collectImportRowIssues([{ rowNumber: 3, status: 'new_eligible', errors: [], warnings: [{ field: 'skills_raw', code: 'SKILLS_NOT_RECOGNIZED', values: ['Cobol', 'Fortran'] }] }]).map((issue) => issue.message),
+    ['Kỹ năng chưa có trong danh mục: Cobol, Fortran. Tin vẫn được nhập, chỉ không gắn các kỹ năng này.'],
   );
 });
 
-test('mock import lifecycle enforces admin auth, verified source, taxonomy block, cancel, confirm, replay, and duplicate detection', async () => {
+test('mock import lifecycle enforces admin auth, verified source, taxonomy match, cancel, confirm, replay, and duplicate detection', async () => {
   const client = makeClient();
   const api = createMarketImportBatchesApi(client);
 
@@ -116,26 +120,25 @@ test('mock import lifecycle enforces admin auth, verified source, taxonomy block
 
   const sourceId = await createSource(client, 'verified_active');
 
-  // taxonomy-bearing row must fail closed at Confirm, then cancel cleanly
+  // a role and skills are matched with the taxonomy, the rest is named; then cancel cleanly
   const key1 = 'batch-key-taxonomy-1';
   const batch1 = await api.createBatch({ sourceId, originalFilename: 'tax.csv', idempotencyKey: key1 });
   assert.equal(batch1.status, 'created');
-  const taxFile = makeCsvFile('title,external_ref,role\nBackend Dev,https://jobs.example.test/tax-1,Backend Engineer\n', 'tax.csv');
+  const taxFile = makeCsvFile('title,external_ref,role,skills\nBackend Dev,https://jobs.example.test/tax-1,Backend Engineer,"sql, Cobol"\n', 'tax.csv');
   const inspect1 = await api.previewBatch({ batchId: batch1.id, file: taxFile, idempotencyKey: key1 });
   assert.equal(inspect1.requiresMapping, true);
-  assert.deepEqual(inspect1.headers, ['title', 'external_ref', 'role']);
+  assert.deepEqual(inspect1.headers, ['title', 'external_ref', 'role', 'skills']);
   const staged1 = await api.previewBatch({
     batchId: batch1.id,
     file: taxFile,
-    mapping: { title: 'title', external_ref: 'external_ref', role: 'role' },
+    mapping: buildInitialColumnMapping(inspect1.headers),
     idempotencyKey: key1,
   });
   assert.equal(staged1.status, 'validated');
   assert.equal(staged1.counts.newEligible, 1);
-  await assert.rejects(
-    api.confirmBatch({ batchId: batch1.id, idempotencyKey: key1 }),
-    (error) => error.response?.status === 422 && error.response?.data?.error?.details?.[0]?.issue === 'TAXONOMY_MAPPING_REQUIRED',
-  );
+  assert.equal(staged1.previewRows[0].taxonomy.role.name, 'Backend Engineer');
+  assert.deepEqual(staged1.previewRows[0].taxonomy.skills.map((skill) => skill.name), ['SQL']);
+  assert.deepEqual(staged1.previewRows[0].warnings.map((warning) => warning.values), [['Cobol']]);
   const cancelled = await api.cancelBatch({ batchId: batch1.id, idempotencyKey: key1 });
   assert.deepEqual(cancelled, { id: batch1.id, status: 'cancelled', replayed: false });
   const cancelledReplay = await api.cancelBatch({ batchId: batch1.id, idempotencyKey: key1 });
@@ -186,9 +189,13 @@ test('mock import lifecycle enforces admin auth, verified source, taxonomy block
     duplicateConflict: 2,
     invalid: 1,
   });
-  const committed = await api.confirmBatch({ batchId: batch2.id, idempotencyKey: key2 });
-  assert.deepEqual(committed, { id: batch2.id, status: 'committed', replayed: false });
-  const committedReplay = await api.confirmBatch({ batchId: batch2.id, idempotencyKey: key2 });
+  await assert.rejects(
+    api.confirmBatch({ batchId: batch2.id, idempotencyKey: key2, sourceKind: 'real' }),
+    (error) => error.response?.status === 409 && error.response?.data?.error?.code === 'IMPORT_SOURCE_KIND_MISMATCH',
+  );
+  const committed = await api.confirmBatch({ batchId: batch2.id, idempotencyKey: key2, sourceKind: 'synthetic' });
+  assert.deepEqual(committed, { id: batch2.id, status: 'committed', replayed: false, committedRowCount: 2, duplicateRowCount: 3 });
+  const committedReplay = await api.confirmBatch({ batchId: batch2.id, idempotencyKey: key2, sourceKind: 'synthetic' });
   assert.equal(committedReplay.replayed, true);
   await assert.rejects(
     api.cancelBatch({ batchId: batch2.id, idempotencyKey: key2 }),

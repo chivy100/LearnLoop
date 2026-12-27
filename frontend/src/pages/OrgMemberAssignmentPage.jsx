@@ -15,6 +15,7 @@ import { StatusDistributionBar } from '../components/ui/data-viz.jsx';
 import { SkeletonCardList } from '../components/ui/skeleton.jsx';
 import { ORG_ROLE_LABELS_VI } from '../i18n/vi.js';
 import { t } from '../i18n/locale.js';
+import { formatWorkspaceName } from '../components/ui/display-hygiene.js';
 
 const SHAREABLE_ITEMS = Object.freeze([
   ['ORG_COMPARABLE_COHORT_PULSE', t('Báo cáo so sánh tổng hợp các nhóm lớp')],
@@ -192,7 +193,9 @@ export default function OrgMemberAssignmentPage() {
       setRoles([]);
       setReason('');
     } catch (error) {
-      setRequestError(error);
+      setRequestError(error?.response?.status === 404
+        ? t('Không tìm thấy tài khoản đang hoạt động và đã xác minh với email này. Hãy kiểm tra lại địa chỉ, hoặc nhờ người đó đăng ký và xác minh email trước.')
+        : error);
     } finally {
       setBusy(false);
     }
@@ -205,7 +208,7 @@ export default function OrgMemberAssignmentPage() {
   return (
     <div className="grid gap-5 ll-enter">
       <PageHeader
-        eyebrow={context.name}
+        eyebrow={formatWorkspaceName(context.name)}
         title={t('Quản lý thành viên tổ chức')}
         description={t('Gán trực tiếp người dùng LearnLoop đang hoạt động và đã xác minh bằng địa chỉ email chính xác.')}
         titleId="members-title"

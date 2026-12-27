@@ -9,4 +9,5 @@ export const onboardingApi = Object.freeze({
   ...api,
   active: localized(api.active),
   update: localized(api.update),
+  skipTour: localized((programVersion, scope) => api.update({ programVersion, action: 'dismiss_major_tour' }, scope)),
 });

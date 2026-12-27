@@ -16,6 +16,14 @@ test('approved skill names and aliases are found as whole terms', () => {
   assert.deepEqual(found('Senior .NET developer (React)'), [6, 7]);
 });
 
+test('a one-letter skill counts only as a tag, never as a letter in a sentence', () => {
+  const letters = buildSkillMatcher([{ id: 1, term: 'C' }, { id: 2, term: 'R' }, { id: 3, term: 'C++' }, { id: 4, term: 'Go' }]);
+  const seen = (text, tags) => [...letters(text, tags)].sort((a, b) => a - b);
+  assert.deepEqual(seen('Plan C for the C-level. R & D in vitamin C, ready to go. Written in C++.'), [3]);
+  assert.deepEqual(seen('Statistician', ['R', 'c', 'Excel']), [1, 2]);
+  assert.deepEqual(seen('Backend developer (Go)', []), [4]);
+});
+
 test('a skill inside another word, or a plain English word, is not counted', () => {
   assert.deepEqual(found('NoSQL stores and javascripting'), []);
   assert.deepEqual(found('You react quickly to incidents'), []);

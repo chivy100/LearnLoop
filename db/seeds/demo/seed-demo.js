@@ -369,7 +369,7 @@ export async function runDemoSeed({
           selectSql: 'SELECT id FROM membership_roles WHERE org_membership_id = ? AND role_code = ? LIMIT 1',
           selectParams: [memId, roleCode],
           insertSql: `INSERT INTO membership_roles (org_membership_id, role_code, status, assigned_by_user_id, created_at, updated_at)
-                      VALUES (?, ?, 'active', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+                      VALUES (?, ?, 'active', ?, UTC_TIMESTAMP(3) - INTERVAL 60 DAY, UTC_TIMESTAMP(3) - INTERVAL 60 DAY)`,
           insertParams: [memId, roleCode, orgAdminId],
         });
       }
@@ -393,7 +393,7 @@ export async function runDemoSeed({
         selectSql: 'SELECT id FROM membership_roles WHERE org_membership_id = ? AND role_code = ? LIMIT 1',
         selectParams: [memId, roleCode],
         insertSql: `INSERT INTO membership_roles (org_membership_id, role_code, status, assigned_by_user_id, created_at, updated_at)
-                    VALUES (?, ?, 'active', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+                    VALUES (?, ?, 'active', ?, UTC_TIMESTAMP(3) - INTERVAL 60 DAY, UTC_TIMESTAMP(3) - INTERVAL 60 DAY)`,
         insertParams: [memId, roleCode, platformAdminId],
       });
     }
@@ -741,19 +741,19 @@ export async function runDemoSeed({
     const snapshotId = await ensureRow(tx, {
       table: 'aggregate_snapshots',
       summary,
-      selectSql: "SELECT id FROM aggregate_snapshots WHERE organization_id = ? AND cohort_id = ? AND report_catalogue_code = 'COHORT_PULSE_SUMMARY' AND period_bucket_key = ? LIMIT 1",
+      selectSql: "SELECT id FROM aggregate_snapshots WHERE organization_id = ? AND cohort_id = ? AND report_catalogue_code = 'COHORT_PULSE_CONFIDENCE' AND period_bucket_key = ? LIMIT 1",
       selectParams: [activeOrgId, visibleCohortId, prevMonthBucket],
       insertSql: `INSERT INTO aggregate_snapshots (organization_id, program_id, cohort_id, report_catalogue_code, period_bucket_key, distinct_contributors_count, suppression_state, metrics_payload_json, computed_at, created_at, updated_at)
-                  VALUES (?, ?, ?, 'COHORT_PULSE_SUMMARY', ?, 10, 'visible', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+                  VALUES (?, ?, ?, 'COHORT_PULSE_CONFIDENCE', ?, 10, 'visible', ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
       insertParams: [activeOrgId, programIds.get('DEMO-PROG-SE'), visibleCohortId, prevMonthBucket, JSON.stringify({ avgConfidence: 4.0, distinctContributors: 10 })],
     });
     await ensureRow(tx, {
       table: 'aggregate_snapshots',
       summary,
-      selectSql: "SELECT id FROM aggregate_snapshots WHERE organization_id = ? AND cohort_id = ? AND report_catalogue_code = 'COHORT_PULSE_SUMMARY' AND period_bucket_key = ? LIMIT 1",
+      selectSql: "SELECT id FROM aggregate_snapshots WHERE organization_id = ? AND cohort_id = ? AND report_catalogue_code = 'COHORT_PULSE_CONFIDENCE' AND period_bucket_key = ? LIMIT 1",
       selectParams: [activeOrgId, suppressedCohortId, prevMonthBucket],
       insertSql: `INSERT INTO aggregate_snapshots (organization_id, program_id, cohort_id, report_catalogue_code, period_bucket_key, distinct_contributors_count, suppression_state, metrics_payload_json, computed_at, created_at, updated_at)
-                  VALUES (?, ?, ?, 'COHORT_PULSE_SUMMARY', ?, 9, 'primary_suppressed', NULL, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+                  VALUES (?, ?, ?, 'COHORT_PULSE_CONFIDENCE', ?, 9, 'primary_suppressed', NULL, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
       insertParams: [activeOrgId, programIds.get('DEMO-PROG-SE'), suppressedCohortId, prevMonthBucket],
     });
     const proposalId = await ensureRow(tx, {
@@ -834,11 +834,11 @@ export async function runDemoSeed({
       insertParams: [postId, comment1Id, sampleLearnerId],
     });
 
-    // 13. Onboarding progress baseline (010) — exact context-scoped PENDING markers for all 26 demo users
+    // 13. Onboarding progress baseline (010) — context-scoped PENDING markers so every demo account is greeted once
     for (const u of usersCatalog) {
       const userId = userIdsByEmail.get(u.email);
       const programKeys = [];
-      if (u.platformRoles.includes('learner')) programKeys.push('learnloop-core');
+      if (u.platformRoles.length === 0) programKeys.push('learnloop-core');
       if (u.platformRoles.includes('platform_admin')) programKeys.push('learnloop-core:platform:platform_admin');
       if (u.platformRoles.includes('platform_moderator')) programKeys.push('learnloop-core:platform:platform_moderator');
       for (const role of u.orgRoles) {

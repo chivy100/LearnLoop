@@ -81,14 +81,16 @@ export function createRemotiveAdapter(options = {}) {
     id: 'remotive',
     category: 'job_postings',
     source: REMOTIVE_SOURCE,
-    async fetch({ limit = 25, timeoutMs = 12_000, maxRetries = 2 } = {}) {
+    // The publisher allows four syncs a day and two requests a minute, so at most one retry.
+    dailyFetchLimit: 4,
+    async fetch({ limit = 25, timeoutMs = 12_000, maxRetries = 1 } = {}) {
       const safeLimit = Math.max(1, Math.min(100, Number(limit) || 25));
       const url = `https://remotive.com/api/remote-jobs?category=software-dev&limit=${safeLimit}`;
       const collectedAt = (options.now ? options.now() : new Date()).toISOString();
       const response = await fetchJsonWithRetry(url, {
         fetchImpl: options.fetchImpl,
         timeoutMs,
-        maxRetries,
+        maxRetries: Math.min(1, maxRetries),
       });
       const records = normalizeRemotiveJobs(response.payload, { collectedAt, limit: safeLimit });
       return {

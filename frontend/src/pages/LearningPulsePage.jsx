@@ -13,10 +13,34 @@ import { SkeletonCardList } from '../components/ui/skeleton.jsx';
 import StatusNotice from '../components/ui/status-notice.jsx';
 import { learningPulseApi } from '../api/learning-pulses.js';
 import { canUseOrganizationPulses } from '../api/learning-pulse-access.js';
-import { t } from '../i18n/locale.js';
+import { intlLocale, t } from '../i18n/locale.js';
+import { formatWorkspaceName } from '../components/ui/display-hygiene.js';
 
-const EMPTY_FORM = Object.freeze({ confidenceLevel: '', progressNote: '', difficultTopic: '', needsHelp: '' });
+const EMPTY_FORM = Object.freeze({ confidenceLevel: '', difficultyLevel: '', progressNote: '', difficultTopic: '', needsHelp: '' });
 const CONFIDENCE_LABELS = ['', t('Chưa tự tin'), t('Hơi thiếu tự tin'), t('Khá tự tin'), t('Tự tin'), t('Rất tự tin')];
+
+const DIFFICULTY_LABELS = ['', t('Rất dễ'), t('Dễ'), t('Vừa sức'), t('Khó'), t('Rất khó')];
+
+function ScorePicker({ name, legend, labels, value, onChange }) {
+  return (
+    <fieldset className="field">
+      <legend className="text-sm font-semibold text-ink mb-2">{legend}</legend>
+      <div className="flex flex-wrap gap-2">
+        {['', 1, 2, 3, 4, 5].map((score) => (
+          <button
+            key={score}
+            type="button"
+            className={`ll-pill-tab ${value === String(score) ? 'is-active' : ''}`}
+            aria-pressed={value === String(score)}
+            onClick={() => onChange(name, String(score))}
+          >
+            {score === '' ? t('Bỏ qua') : `${score} · ${labels[score]}`}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 
 function ConfidenceDots({ level }) {
   if (level === null || level === undefined) {
@@ -37,11 +61,26 @@ function ConfidenceDots({ level }) {
   );
 }
 
+/** Asking for help never sends anything by itself: it opens the feedback form with the check-in filled in. */
+function HelpLinks({ pulse, organizations }) {
+  if (organizations.length === 0) {
+    return <span>{t('Bạn chưa là học viên của tổ chức nào, nên chưa có người phụ trách để gửi yêu cầu.')}</span>;
+  }
+  const state = { topic: pulse.difficultTopic || '', body: pulse.progressNote || '' };
+  return organizations.map((organization) => (
+    <Link key={organization.organizationPublicId} className="mr-3 underline font-semibold" state={state} to={`/orgs/${encodeURIComponent(organization.organizationPublicId)}/support/feedback`}>
+      {t('Gửi yêu cầu hỗ trợ tới {name}', { name: formatWorkspaceName(organization.name) })}
+    </Link>
+  ));
+}
+
 export default function LearningPulsePage({ scope = 'personal' }) {
   const { orgId } = useParams();
   const { orgContexts } = useAuth();
   const organizationPublicId = scope === 'organization' ? orgId : null;
   const organizationContext = orgContexts.find((context) => context.organizationPublicId === organizationPublicId);
+  const helpOrganizations = orgContexts.filter((context) => (!organizationPublicId || context.organizationPublicId === organizationPublicId)
+    && context.roles.some((role) => String(role).toLowerCase() === 'learner'));
   // Decided from the URL's organization membership only; personal or platform roles never count.
   let deniedMessage = null;
   if (scope === 'organization' && !organizationContext) {
@@ -58,6 +97,7 @@ export default function LearningPulsePage({ scope = 'personal' }) {
   const submitLockRef = useRef(false);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState('');
+  const [helpPulse, setHelpPulse] = useState(null);
 
   const load = useCallback(async (signal) => {
     setLoading(true);
@@ -91,18 +131,15 @@ export default function LearningPulsePage({ scope = 'personal' }) {
   async function submit(event) {
     event.preventDefault();
     if (submitLockRef.current) return;
-    const confidenceLevel = form.confidenceLevel === '' ? null : Number(form.confidenceLevel);
-    if (confidenceLevel !== null && (!Number.isInteger(confidenceLevel) || confidenceLevel < 1 || confidenceLevel > 5)) {
-      setError(t('Vui lòng chọn mức độ tự tin từ 1 đến 5 hoặc để trống.'));
-      return;
-    }
     submitLockRef.current = true;
     setSubmitting(true);
     setError(null);
     setMessage('');
+    setHelpPulse(null);
     try {
       const created = await learningPulseApi.create({
-        confidenceLevel,
+        confidenceLevel: form.confidenceLevel === '' ? null : Number(form.confidenceLevel),
+        difficultyLevel: form.difficultyLevel === '' ? null : Number(form.difficultyLevel),
         progressNote: form.progressNote === '' ? null : form.progressNote,
         difficultTopic: form.difficultTopic === '' ? null : form.difficultTopic,
         needsHelp: form.needsHelp === '' ? null : form.needsHelp === 'true',
@@ -110,6 +147,7 @@ export default function LearningPulsePage({ scope = 'personal' }) {
       setItems((current) => [created, ...current]);
       setForm({ ...EMPTY_FORM });
       setMessage(t('Đã lưu lượt check-in học tập.'));
+      if (created.needsHelp) setHelpPulse(created);
     } catch (requestError) {
       setError(requestError);
     } finally {
@@ -144,42 +182,16 @@ export default function LearningPulsePage({ scope = 'personal' }) {
         <CanonicalErrorAlert error={error} onRetry={() => { void load(); }} />
         {message && <StatusNotice variant="success" onDismiss={() => setMessage('')}>{message}</StatusNotice>}
 
+        {helpPulse && (
+          <StatusNotice variant="info" onDismiss={() => setHelpPulse(null)}>
+            {t('Bạn vừa ghi là cần hỗ trợ. Check-in không tự gửi cho ai.')}{' '}
+            <HelpLinks pulse={helpPulse} organizations={helpOrganizations} />
+          </StatusNotice>
+        )}
+
         <form className="grid gap-4" onSubmit={submit} aria-busy={submitting}>
-          <fieldset className="field">
-            <legend className="text-sm font-semibold text-ink mb-2">{t('Mức độ tự tin hiện tại (tùy chọn)')}</legend>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className={`ll-pill-tab ${form.confidenceLevel === '' ? 'is-active' : ''}`}
-                onClick={() => update('confidenceLevel', '')}
-              >
-                {t('Bỏ qua')}
-              </button>
-              {[1, 2, 3, 4, 5].map((score) => (
-                <button
-                  key={score}
-                  type="button"
-                  className={`ll-pill-tab ${String(form.confidenceLevel) === String(score) ? 'is-active' : ''}`}
-                  onClick={() => update('confidenceLevel', String(score))}
-                  aria-pressed={String(form.confidenceLevel) === String(score)}
-                >
-                  {score} · {CONFIDENCE_LABELS[score]}
-                </button>
-              ))}
-            </div>
-            <label className="sr-only" htmlFor="pulse-confidence">{t('Mức độ tự tin hiện tại')}</label>
-            <select
-              id="pulse-confidence"
-              name="confidenceLevel"
-              className="sr-only"
-              tabIndex={-1}
-              value={form.confidenceLevel}
-              onChange={(event) => update('confidenceLevel', event.target.value)}
-            >
-              <option value="">{t('Không muốn chia sẻ')}</option>
-              {[1, 2, 3, 4, 5].map((score) => <option value={score} key={score}>{score} — {CONFIDENCE_LABELS[score]}</option>)}
-            </select>
-          </fieldset>
+          <ScorePicker name="confidenceLevel" legend={t('Mức độ tự tin hiện tại (tùy chọn)')} labels={CONFIDENCE_LABELS} value={form.confidenceLevel} onChange={update} />
+          <ScorePicker name="difficultyLevel" legend={t('Nội dung đang học khó đến mức nào? (tùy chọn)')} labels={DIFFICULTY_LABELS} value={form.difficultyLevel} onChange={update} />
 
           <label className="field" htmlFor="pulse-progress-note">
             <span>{t('Ghi chú tiến độ (tùy chọn)')}</span>
@@ -199,6 +211,11 @@ export default function LearningPulsePage({ scope = 'personal' }) {
               </select>
             </label>
           </div>
+          {form.needsHelp === 'true' && (
+            <p className="notice" role="status">
+              {t('Lựa chọn này chỉ lưu vào lịch sử check-in, không tự gửi cho giảng viên. Sau khi lưu, bạn có thể gửi yêu cầu hỗ trợ với nội dung đã điền sẵn.')}
+            </p>
+          )}
           <div>
             <Button type="submit" disabled={submitting || Object.values(form).every((value) => String(value).trim() === '')}>{submitting ? t('Đang lưu…') : t('Lưu check-in')}</Button>
           </div>
@@ -225,7 +242,10 @@ export default function LearningPulsePage({ scope = 'personal' }) {
             {items.map((item) => (
               <li className="rounded-xl border border-hairline bg-subtle p-4" key={item.id}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <ConfidenceDots level={item.confidenceLevel} />
+                  <div className="flex flex-wrap items-center gap-3">
+                    <ConfidenceDots level={item.confidenceLevel} />
+                    {item.submittedAt && <time className="text-xs text-muted tabular-nums" dateTime={item.submittedAt}>{new Date(item.submittedAt).toLocaleDateString(intlLocale())}</time>}
+                  </div>
                   {item.needsHelp !== null && (
                     <span className={`status-pill ${item.needsHelp ? 'status-candidate' : ''}`}>
                       {item.needsHelp ? t('Cần hỗ trợ') : t('Ổn định')}
@@ -233,7 +253,9 @@ export default function LearningPulsePage({ scope = 'personal' }) {
                   )}
                 </div>
                 {item.progressNote && <p className="mt-2 text-sm whitespace-pre-wrap leading-relaxed text-ink">{item.progressNote}</p>}
+                {item.difficultyLevel && <p className="mt-1.5 text-sm text-text-secondary">{t('Độ khó: {value}', { value: `${item.difficultyLevel}/5 · ${DIFFICULTY_LABELS[item.difficultyLevel]}` })}</p>}
                 {item.difficultTopic && <p className="mt-1.5 text-sm text-text-secondary">{t('Chủ đề khó: {difficultTopic}', { difficultTopic: item.difficultTopic })}</p>}
+                {item.needsHelp && <p className="mt-2 text-sm"><HelpLinks pulse={item} organizations={helpOrganizations} /></p>}
               </li>
             ))}
           </ol>

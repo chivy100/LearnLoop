@@ -1,7 +1,7 @@
 import ListControls from '../components/ui/list-controls.jsx';
 import { useListQuery } from '../components/ui/use-list-query.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { MessageSquarePlus, Plus, ShieldCheck } from 'lucide-react';
 import { communityApi } from '../api/community.js';
 import { useAuth } from '../auth/AuthProvider.jsx';
@@ -19,6 +19,7 @@ import { VISIBILITY_META } from '../features/community/community-shared.js';
 
 export default function CommunityPage() {
   const { groupId } = useParams();
+  const location = useLocation();
   const { status } = useAuth();
   const [groups, setGroups] = useState([]);
   const [group, setGroup] = useState(null);
@@ -50,7 +51,10 @@ export default function CommunityPage() {
   const [groupsPagination, setGroupsPagination] = useState(null);
 
   // Progressive disclosure dialogs (never form-first!)
-  const [charterOpen, setCharterOpen] = useState(false);
+  const [charterOpen, setCharterOpen] = useState(() => location.pathname === '/community/charter');
+  useEffect(() => {
+    if (location.pathname === '/community/charter') setCharterOpen(true);
+  }, [location.pathname]);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [showModerators, setShowModerators] = useState(false);

@@ -203,6 +203,7 @@ export async function fetchJsonWithRetry(url, {
     try {
       const response = await fetchImpl(url, {
         method: 'GET',
+        redirect: 'error',
         headers: {
           Accept: 'application/json',
           'User-Agent': userAgent,
@@ -240,11 +241,37 @@ export async function fetchJsonWithRetry(url, {
         throw err;
       }
 
-      const rawText = await response.text();
-      if (Buffer.byteLength(rawText, 'utf8') > maxBytes) {
-        const err = new Error(`Provider response exceeded ${maxBytes} bytes`);
-        err.code = 'PROVIDER_RESPONSE_TOO_LARGE';
-        throw err;
+      let rawText;
+      let receivedBytes = 0;
+      if (response.body && typeof response.body.getReader === 'function') {
+        const reader = response.body.getReader();
+        const chunks = [];
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            receivedBytes += value.byteLength;
+            if (receivedBytes > maxBytes) {
+              await reader.cancel().catch(() => {});
+              const err = new Error(`Provider response exceeded ${maxBytes} bytes`);
+              err.code = 'PROVIDER_RESPONSE_TOO_LARGE';
+              throw err;
+            }
+            chunks.push(Buffer.from(value));
+          }
+        } finally {
+          reader.releaseLock?.();
+        }
+        rawText = Buffer.concat(chunks, receivedBytes).toString('utf8');
+      } else {
+        rawText = await response.text();
+        receivedBytes = Buffer.byteLength(rawText, 'utf8');
+        if (receivedBytes > maxBytes) {
+          const err = new Error(`Provider response exceeded ${maxBytes} bytes`);
+          err.code = 'PROVIDER_RESPONSE_TOO_LARGE';
+          throw err;
+        }
       }
 
       let payload;
@@ -259,7 +286,7 @@ export async function fetchJsonWithRetry(url, {
       return {
         payload,
         httpStatus: response.status,
-        bytes: Buffer.byteLength(rawText, 'utf8'),
+        bytes: receivedBytes,
         durationMs: Math.max(0, now() - startedAt),
         attempts: attempt + 1,
       };

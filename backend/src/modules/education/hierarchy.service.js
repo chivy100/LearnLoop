@@ -467,8 +467,8 @@ async function assertEligibleTargetUserAndRole({
  * - fail-closed auditWriter.record (generic reasonText: null, zero sensitive free-text)
  * - retrySafe: false on mutations
  * - soft archive / soft revoke only (zero hard deletes)
- * - re-adding a previously revoked cohort membership returns 409 DUPLICATE_RESOURCE
- *   (no reactivation via Add in V1; revoked membership history is preserved)
+ * - re-adding a revoked cohort member or instructor reactivates the same record and keeps its history;
+ *   an active or completed one returns 409 DUPLICATE_RESOURCE
  */
 export function createEducationHierarchyService({
   dbGateway = null,
@@ -1372,22 +1372,33 @@ export function createEducationHierarchyService({
           cohortId: normalizedCohortId,
           userId: eligible.userId,
         });
-        if (existing) {
+        if (existing && existing.status === 'active') {
           throwDuplicateResource('Cohort membership already exists for this learner', AppError);
         }
 
         let membershipId;
-        try {
-          membershipId = await repository.insertCohortMember(tx, {
+        let reactivated = false;
+        if (existing && existing.status === 'revoked') {
+          membershipId = String(existing.id);
+          await repository.reactivateCohortMember(tx, {
+            id: membershipId,
             cohortId: normalizedCohortId,
             orgMembershipId: eligible.orgMembershipId,
-            userId: eligible.userId,
           });
-        } catch (err) {
-          if (isDuplicateEntryError(err)) {
-            throwDuplicateResource('Cohort membership already exists for this learner', AppError);
+          reactivated = true;
+        } else {
+          try {
+            membershipId = await repository.insertCohortMember(tx, {
+              cohortId: normalizedCohortId,
+              orgMembershipId: eligible.orgMembershipId,
+              userId: eligible.userId,
+            });
+          } catch (err) {
+            if (isDuplicateEntryError(err)) {
+              throwDuplicateResource('Cohort membership already exists for this learner', AppError);
+            }
+            throw err;
           }
-          throw err;
         }
         if (!membershipId) {
           fail(500, 'INTERNAL_ERROR', 'Failed to obtain created cohort membership identifier', undefined, AppError);
@@ -1399,10 +1410,14 @@ export function createEducationHierarchyService({
           requestId,
           actorUserId: auth.actorUserId,
           organizationId: auth.organizationId,
-          actionCode: 'EDU_COHORT_MEMBER_ADDED',
+          actionCode: reactivated ? 'EDU_COHORT_MEMBER_REACTIVATED' : 'EDU_COHORT_MEMBER_ADDED',
           targetType: 'cohort_membership',
           targetRef: membershipId,
-          metadata: { cohortId: normalizedCohortId, newStatus: 'active' },
+          metadata: {
+            cohortId: normalizedCohortId,
+            previousStatus: reactivated ? 'revoked' : null,
+            newStatus: 'active',
+          },
           AppError,
         });
 
@@ -1413,6 +1428,7 @@ export function createEducationHierarchyService({
           userId: eligible.userId,
           status: 'active',
           revokedAt: null,
+          reactivated,
         });
       });
     },
@@ -1565,24 +1581,36 @@ export function createEducationHierarchyService({
           userId: eligible.userId,
           roleScope,
         });
-        if (existing) {
+        if (existing && existing.status === 'active') {
           throwDuplicateResource('Instructor assignment already exists for this user, cohort, and role scope', AppError);
         }
 
         let assignmentId;
-        try {
-          assignmentId = await repository.insertInstructorAssignment(tx, {
+        let reactivated = false;
+        if (existing && existing.status === 'revoked') {
+          assignmentId = String(existing.id);
+          await repository.reactivateInstructorAssignment(tx, {
+            id: assignmentId,
             cohortId: normalizedCohortId,
-            orgMembershipId: eligible.orgMembershipId,
-            userId: eligible.userId,
             organizationId: auth.organizationId,
-            roleScope,
+            orgMembershipId: eligible.orgMembershipId,
           });
-        } catch (err) {
-          if (isDuplicateEntryError(err)) {
-            throwDuplicateResource('Instructor assignment already exists for this user, cohort, and role scope', AppError);
+          reactivated = true;
+        } else {
+          try {
+            assignmentId = await repository.insertInstructorAssignment(tx, {
+              cohortId: normalizedCohortId,
+              orgMembershipId: eligible.orgMembershipId,
+              userId: eligible.userId,
+              organizationId: auth.organizationId,
+              roleScope,
+            });
+          } catch (err) {
+            if (isDuplicateEntryError(err)) {
+              throwDuplicateResource('Instructor assignment already exists for this user, cohort, and role scope', AppError);
+            }
+            throw err;
           }
-          throw err;
         }
         if (!assignmentId) {
           fail(500, 'INTERNAL_ERROR', 'Failed to obtain created instructor assignment identifier', undefined, AppError);
@@ -1594,10 +1622,15 @@ export function createEducationHierarchyService({
           requestId,
           actorUserId: auth.actorUserId,
           organizationId: auth.organizationId,
-          actionCode: 'EDU_INSTRUCTOR_ASSIGNED',
+          actionCode: reactivated ? 'EDU_INSTRUCTOR_REACTIVATED' : 'EDU_INSTRUCTOR_ASSIGNED',
           targetType: 'instructor_assignment',
           targetRef: assignmentId,
-          metadata: { cohortId: normalizedCohortId, roleScope, newStatus: 'active' },
+          metadata: {
+            cohortId: normalizedCohortId,
+            roleScope,
+            previousStatus: reactivated ? 'revoked' : null,
+            newStatus: 'active',
+          },
           AppError,
         });
 

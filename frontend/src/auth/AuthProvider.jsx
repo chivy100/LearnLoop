@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { authApi } from '../api/auth.js';
-import { getMyContexts } from '../api/contexts.js';
+import { getMyContexts, markRolesSeen } from '../api/contexts.js';
 import { invalidateOrganizationRequests } from '../api/context-scope.js';
 import { setApiLifecycleHandlers } from '../api/client.js';
 import {
@@ -239,6 +239,17 @@ export function AuthProvider({ children }) {
     return true;
   }, [session.orgContexts]);
 
+  const markNewRolesSeen = useCallback(async () => {
+    const seenUntil = session.orgContexts.map((context) => context.newRolesGrantedAt).filter(Boolean).sort().at(-1);
+    if (!seenUntil) return;
+    setSession((current) => ({
+      ...current,
+      orgContexts: current.orgContexts.map((context) => ({ ...context, newRoles: [], newRolesGrantedAt: null })),
+    }));
+    // If this is not saved, the notice simply appears again next time.
+    try { await markRolesSeen(seenUntil); } catch { /* nothing the person needs to act on */ }
+  }, [session.orgContexts]);
+
   const retrySessionRecovery = useCallback(async () => {
     advanceAccessTokenSessionGeneration();
     sessionEpochRef.current += 1;
@@ -256,9 +267,10 @@ export function AuthProvider({ children }) {
     closeAccount,
     clearSuspendedState,
     setActiveOrganizationPublicId,
+    markNewRolesSeen,
     retrySessionRecovery,
     refreshContexts,
-  }), [session, login, register, logout, closeAccount, clearSuspendedState, setActiveOrganizationPublicId, retrySessionRecovery, refreshContexts]);
+  }), [session, login, register, logout, closeAccount, clearSuspendedState, setActiveOrganizationPublicId, markNewRolesSeen, retrySessionRecovery, refreshContexts]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

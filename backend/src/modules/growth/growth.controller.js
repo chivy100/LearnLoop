@@ -182,6 +182,10 @@ export function createPersonalGrowthController({
       checkId(req.params.consentId, 'Consent');
       return success(res, req, await service.revokeJournalConsent({ authContext: req.auth, consentId: req.params.consentId, requestId: req.requestId }));
     },
+    async listSharedJournals(req, res) {
+      checkOrgUuid(req.params.orgId);
+      return sendPaginated(res, req, await service.listSharedJournals({ query: req.query, authContext: req.auth, organizationPublicId: req.params.orgId, pagination: parseListPagination(req.query), paginated: true }));
+    },
     async getSharedJournal(req, res) {
       checkOrgUuid(req.params.orgId);
       checkId(req.params.journalId, 'Journal');

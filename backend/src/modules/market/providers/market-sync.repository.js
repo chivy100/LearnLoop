@@ -29,13 +29,14 @@ export function createMarketSyncRepository({ dbGateway } = {}) {
       return admins[0]?.id ?? null;
     },
 
-    async findDataSourceByKey(tx, sourceKey) {
+    /** Locked, so a source cannot be suspended while its postings are being written. */
+    async findDataSourceRecordByKey(tx, sourceKey) {
       requireTransaction(tx);
       const [existing] = await tx.execute(
-        'SELECT id FROM data_sources WHERE source_key = ? LIMIT 1',
+        'SELECT id, status FROM data_sources WHERE source_key = ? LIMIT 1 FOR UPDATE',
         [sourceKey],
       );
-      return existing[0]?.id ?? null;
+      return existing[0] ? { id: existing[0].id, status: existing[0].status } : null;
     },
 
     async updateDataSourceNameIfMatches(tx, { id, sourceName, previousName }) {
@@ -62,8 +63,8 @@ export function createMarketSyncRepository({ dbGateway } = {}) {
         `INSERT INTO data_sources
           (source_key, name, publisher_owner, reference_url, evidence_reference_url,
            source_kind, geography_default, tos_legal_basis, tos_data_rights_notes,
-           status, created_by_user_id, verified_by_user_id, verified_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'real', ?, ?, ?, 'verified_active', ?, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+           rubric_score_json, status, created_by_user_id, verified_by_user_id, verified_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'real', ?, ?, ?, NULL, 'candidate', ?, NULL, NULL, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
         [
           sourceKey,
           sourceName,
@@ -73,7 +74,6 @@ export function createMarketSyncRepository({ dbGateway } = {}) {
           geographyDefault,
           legalBasis,
           tosDataRightsNotes,
-          actorUserId,
           actorUserId,
         ],
       );

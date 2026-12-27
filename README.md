@@ -38,7 +38,7 @@ Dự án phân biệt rõ hai loại dữ liệu:
 | Nhóm chức năng | Người dùng có thể làm gì? |
 |---|---|
 | **Tài khoản và tổ chức** | Đăng ký, đăng nhập, khôi phục mật khẩu, tự đóng tài khoản, sử dụng không gian cá nhân và tham gia nhiều tổ chức. Mỗi tổ chức có phạm vi dữ liệu và quyền truy cập riêng. |
-| **Thị trường việc làm công nghệ thông tin** | Tìm hiểu tin tuyển dụng, xem báo cáo thị trường, tra cứu nghề nghiệp và kỹ năng, lưu tin tuyển dụng cần theo dõi. Người có quyền quản trị có thể nhập tệp CSV (bảng dữ liệu dạng văn bản, tối đa 5 MB và 5.000 dòng) và quản lý các nguồn dữ liệu. Muốn kích hoạt một nguồn mới, một quản trị đăng ký và chấm đủ 9 tiêu chí, rồi **một quản trị khác** bấm kích hoạt. |
+| **Thị trường việc làm công nghệ thông tin** | Tìm hiểu tin tuyển dụng, xem báo cáo thị trường, tra cứu nghề nghiệp và kỹ năng, lưu tin tuyển dụng cần theo dõi. Người có quyền quản trị có thể nhập tệp CSV (bảng dữ liệu dạng văn bản, tối đa 5 MB và 5.000 dòng; vai trò và kỹ năng trong tệp được đối chiếu với danh mục đã duyệt; người nhập phải tự chọn nguồn Thực tế hoặc Demo) và quản lý các nguồn dữ liệu. Muốn kích hoạt một nguồn mới, một quản trị đăng ký và chấm đủ 9 tiêu chí, rồi **một quản trị khác** bấm kích hoạt. |
 | **Phát triển cá nhân** | Tạo hồ sơ kỹ năng, đặt mục tiêu nghề nghiệp, xem khoảng cách giữa kỹ năng hiện có và kỹ năng cần có, xây dựng lộ trình học tập, làm bài đánh giá và gửi minh chứng năng lực. Người học chọn riêng phạm vi hiển thị cho tiêu đề và phần giới thiệu; thành viên chung nhóm học tập bấm vào tên để xem hồ sơ. Với minh chứng là đường dẫn bên ngoài, người học tự quản lý quyền truy cập đường dẫn đó. |
 | **Hỗ trợ học tập** | Theo dõi quá trình học, gửi câu hỏi hoặc yêu cầu hỗ trợ, tiếp nhận phản hồi từ giảng viên và cố vấn. Việc truy cập thông tin nhạy cảm cần có sự cho phép phù hợp và được ghi nhận. |
 | **Phân tích giáo dục** | Xem báo cáo tổng hợp về lớp học và chương trình đào tạo, quản lý cơ cấu đào tạo, gửi đề xuất cải tiến và theo dõi kết quả phản hồi của đơn vị. Báo cáo chỉ hiển thị khi nhóm có ít nhất 10 người học, nhằm hạn chế việc nhận diện từng cá nhân từ dữ liệu tổng hợp. |
@@ -110,11 +110,9 @@ Không sao chép thư mục `node_modules` từ máy khác. Hãy cài các thư 
 Mở cửa sổ dòng lệnh và chạy:
 
 ```bash
-git clone <địa-chỉ-kho-mã-nguồn>
+git clone https://github.com/chivy100/LearnLoop.git
 cd LearnLoop
 ```
-
-Thay `<địa-chỉ-kho-mã-nguồn>` bằng địa chỉ kho mã nguồn LearnLoop mà bạn được cung cấp.
 
 ### Bước 2. Cài đặt các thư viện cần thiết
 
@@ -321,7 +319,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 
 Không dùng chung hai khóa và không chia sẻ chúng công khai.
 
-Nếu máy chủ MySQL không sử dụng cổng `3307`, cấu hình thêm `LEARNLOOP_LOCAL_SERVER_UUID` bằng mã máy chủ lấy từ chính máy chủ MySQL đó thông qua câu lệnh:
+Nếu máy chủ MySQL không dùng cổng `3307` (cổng ghi sẵn trong `.env.example`), cấu hình thêm `LEARNLOOP_LOCAL_SERVER_UUID` bằng mã máy chủ lấy từ chính máy chủ MySQL đó thông qua câu lệnh:
 
 ```sql
 SELECT @@server_uuid;
@@ -468,7 +466,7 @@ Một số thiết lập quan trọng:
 | `MYSQL_SSL_CA`, `MYSQL_TLS_SERVER_NAME` | Thông tin chứng chỉ dùng để bảo vệ kết nối đến MySQL. |
 | `MYSQL_MIGRATOR_USER`, `MYSQL_MIGRATOR_PASSWORD` | Tài khoản riêng dùng khi cập nhật cấu trúc cơ sở dữ liệu. |
 | `JWT_SIGNING_SECRET`, `SUPPORT_SENDER_REF_KEY` | Các khóa bảo mật của ứng dụng; cần tạo giá trị ngẫu nhiên riêng biệt và giữ bí mật. |
-| `CORS_ALLOWED_ORIGINS` | Danh sách địa chỉ giao diện được phép kết nối đến phần xử lý phía máy chủ. |
+| `CORS_ALLOWED_ORIGINS` | Danh sách địa chỉ trang web được phép gửi yêu cầu đến phần xử lý phía máy chủ. |
 | `MAIL_TRANSPORT_MODE`, `PUBLIC_APP_URL` | Cấu hình cách gửi thư và địa chỉ ứng dụng được gắn vào thư. |
 | `LEARNLOOP_DEMO_SEED_PASSWORD` | Mật khẩu dùng chung cho các tài khoản mẫu khi chủ động nạp dữ liệu mẫu. |
 | `AI_PROVIDER_MODE` | Bật, tắt hoặc chọn cách cung cấp chức năng AI. |
@@ -545,7 +543,14 @@ Thực hiện lấy dữ liệu và ghi kết quả vào cơ sở dữ liệu:
 npm run data:sync -- --apply --limit=25
 ```
 
-Lệnh thử nghiệm không ghi dữ liệu. Chỉ dùng lệnh có `--apply` sau khi đã kiểm tra nguồn dữ liệu và chắc chắn muốn lưu kết quả. Việc đồng bộ cần có tài khoản quản trị nền tảng đang hoạt động và thiết lập `MARKET_SYNC_ENABLED=true`.
+Lệnh thử nghiệm không ghi dữ liệu. Chỉ dùng lệnh có `--apply` sau khi đã kiểm tra nguồn dữ liệu và chắc chắn muốn lưu kết quả. Việc đồng bộ cần có tài khoản quản trị nền tảng đang hoạt động và thiết lập `MARKET_SYNC_ENABLED=true`. Nếu không ghi `--limit`, lệnh dùng số tin tối đa trong biến `MARKET_SYNC_MAX_RECORDS_PER_SOURCE`. Nguồn Remotive chỉ cho gọi 4 lần trong 24 giờ; khi đủ lượt, lệnh bỏ qua nguồn này, báo thời điểm chạy lại và kết thúc với mã lỗi nếu không còn nguồn nào khác để lấy.
+
+**Lần đầu đồng bộ, tin chưa được lưu ngay.** Mỗi nguồn mới phải được hai quản trị nền tảng khác nhau kiểm tra trước khi sử dụng:
+
+1. Chạy lệnh có `--apply` một lần. LearnLoop ghi nhận các nguồn ở trạng thái **Ứng viên** và cho biết nguồn nào đang chờ kiểm tra.
+2. Đăng nhập bằng tài khoản quản trị nền tảng, ví dụ `platform-admin@example.test`. Mở **Nguồn dữ liệu IT**, chọn từng nguồn và chấm đủ 9 tiêu chí.
+3. Đăng xuất, đăng nhập bằng quản trị thứ hai, ví dụ `platform-admin-2@example.test`. Mở lại nguồn đó và bấm kích hoạt.
+4. Chạy lại lệnh có `--apply`. Lần này tin tuyển dụng và báo cáo được lưu; xem ở trang **Việc làm IT** với chế độ dữ liệu **Thực tế**.
 
 Nếu cơ sở dữ liệu chưa có danh mục kỹ năng, có thể cần nhập danh mục trước khi đồng bộ:
 
@@ -697,6 +702,8 @@ npm run build
 ```
 
 Trước khi đưa lên máy chủ thật, tối thiểu cần: chạy qua HTTPS, đặt `COOKIE_SECURE=true`, khai báo đúng địa chỉ trang web trong `CORS_ALLOWED_ORIGINS`, dùng khóa và mật khẩu riêng. Phiên bản V1 hiện mới được kiểm chứng trên máy cá nhân; máy chủ chủ động từ chối khởi động ở `APP_ENV=production` cho đến khi hoàn tất bộ giới hạn tốc độ phân tán.
+
+Giao diện và API phải được phục vụ trên cùng một địa chỉ web: máy chủ web trả các tệp trong `frontend/dist` và chuyển tiếp đường dẫn `/api` đến backend, giống cách `npm run dev` đang làm. `CORS_ALLOWED_ORIGINS` chỉ dùng để kiểm tra nguồn gửi yêu cầu; đặt giao diện và API ở hai địa chỉ khác nhau chưa được hỗ trợ.
 
 ### Tài liệu đi kèm dự án
 

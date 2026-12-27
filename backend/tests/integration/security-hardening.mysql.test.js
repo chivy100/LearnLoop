@@ -10,6 +10,8 @@ import { createOrgAssignmentService } from '../../src/modules/trust-governance/o
 import { createAccountLifecycleService } from '../../src/modules/identity/account-lifecycle.service.js';
 import { createAuthRepository } from '../../src/modules/identity/auth.repository.js';
 import { createAuthService } from '../../src/modules/identity/auth.service.js';
+import { createMailDispatcher } from '../../src/modules/identity/mail-dispatcher.js';
+import { createMailOutboxRepository } from '../../src/modules/identity/mail-outbox.repository.js';
 import { generateOpaqueRefreshToken, hashOpaqueTokenSha256 } from '../../src/shared/security/opaque-token.js';
 import { AppError } from '../../src/shared/errors/app-error.js';
 
@@ -195,4 +197,51 @@ test('[GATED MYSQL INTEGRATION] race & token revocation', {
       (err) => err instanceof AppError && err.statusCode === 401 && err.code === 'INVALID_RESET_TOKEN',
     );
   });
+
+  for (const mode of ['immediate', 'queued']) {
+    await t.test(`a stranger who registers someone else's address first never gets the account (${mode} mail)`, async () => {
+      const auditWriter = createAuditWriter();
+      const authRepository = createAuthRepository({ dbGateway: gatewayA, auditWriter });
+      const inbox = [];
+      const mailer = {
+        mode: 'test',
+        sendVerificationEmail: async (mail) => { inbox.push({ kind: 'verify', to: mail.toEmail, token: mail.oneTimeToken }); },
+        sendPasswordResetEmail: async (mail) => { inbox.push({ kind: 'reset', to: mail.toEmail, token: mail.oneTimeToken }); },
+      };
+      // A moving clock steps over the pause between two messages of the same kind.
+      let offset = 0;
+      const now = () => new Date(Date.now() + offset);
+      const outbox = mode === 'queued' ? createMailOutboxRepository({ dbGateway: gatewayA, auditWriter }) : null;
+      const dispatcher = outbox ? createMailDispatcher({ outbox, authRepository, mailer, now }) : null;
+      const auth = createAuthService({ config: {}, jwtService: {}, mailer, authRepository, outbox, dispatcher, now });
+      const settle = async () => { await dispatcher?.kick(); offset += 61_000; };
+      const email = `b1-takeover-${mode}-${randomUUID()}@example.invalid`;
+      const mine = (kind) => inbox.filter((mail) => mail.to === email && mail.kind === kind);
+
+      const first = await auth.register({ payload: { email, password: 'Stranger-Chosen-Secret-1', displayName: 'Stranger' }, requestId: randomUUID() });
+      await settle();
+      assert.equal(mine('verify').length, 1);
+
+      const second = await auth.register({ payload: { email, password: 'Owner-Typed-Secret-22', displayName: 'Owner' }, requestId: randomUUID() });
+      assert.deepEqual(Object.keys(second).sort(), Object.keys(first).sort());
+      assert.equal(second.verificationEmail, first.verificationEmail);
+      await settle();
+      assert.equal(mine('reset').length, 1);
+
+      // Neither the first link nor a requested new one can activate the stranger's password.
+      await assert.rejects(auth.verifyEmail({ payload: { token: mine('verify')[0].token }, requestId: randomUUID() }), { code: 'TOKEN_INVALID_OR_EXPIRED' });
+      await auth.resendEmailVerification({ payload: { email }, requestId: randomUUID() });
+      await settle();
+      assert.equal(mine('verify').length, 1, 'no further verification link is sent');
+      assert.equal(mine('reset').length, 2, 'the owner gets a set-password link instead');
+      await assert.rejects(auth.login({ payload: { email, password: 'Stranger-Chosen-Secret-1' }, requestId: randomUUID() }), { code: 'INVALID_CREDENTIALS' });
+
+      await auth.confirmPasswordReset({ payload: { token: mine('reset')[1].token, newPassword: 'Owner-Final-Secret-333' }, requestId: randomUUID() });
+      const [[account]] = await exec(gatewayA, 'SELECT u.status, u.email_verified_at, c.hash_algorithm FROM users u JOIN credentials c ON c.user_id = u.id WHERE u.email_normalized = ?', [email]);
+      assert.equal(account.status, 'active');
+      assert.ok(account.email_verified_at);
+      assert.equal(account.hash_algorithm, 'argon2id');
+      await assert.rejects(auth.login({ payload: { email, password: 'Stranger-Chosen-Secret-1' }, requestId: randomUUID() }), { code: 'INVALID_CREDENTIALS' });
+    });
+  }
 });

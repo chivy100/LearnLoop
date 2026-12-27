@@ -78,7 +78,7 @@ test('FeedbackCasesPage withdrawal, CaseHandlerQueuePage reassignment, and resol
   const handlerPage = read('../src/pages/CaseHandlerQueuePage.jsx');
   assert.match(feedbackPage, /Rút phản hồi/u);
   assert.match(feedbackPage, /!item\.isAssigned/u);
-  assert.match(handlerPage, /listEligibleHandlers/u);
+  assert.match(handlerPage, /purpose: 'support_handler'/u);
   assert.match(handlerPage, /feedbackApi\.assign/u);
   assert.match(handlerPage, /Phân công lại/u);
 

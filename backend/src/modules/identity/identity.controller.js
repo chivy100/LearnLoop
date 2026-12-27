@@ -168,6 +168,11 @@ export function createIdentityController({
         now,
       });
     },
+
+    async markRolesSeen(req, res) {
+      const data = await authService.markRolesSeen({ authContext: req.auth, seenUntil: req.body.seenUntil });
+      return sendSuccess(res, { data, requestId: req.requestId, now });
+    },
   });
 }
 

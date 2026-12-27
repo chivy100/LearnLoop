@@ -462,7 +462,7 @@ function createStatefulAuthMockDb({
     }
 
     if (sql.includes('FROM org_memberships om INNER JOIN organizations o ON o.id = om.organization_id')) {
-      const [userId] = params;
+      const [, userId] = params;
       const joined = [];
       for (const m of state.orgMemberships) {
         if (m.user_id !== userId || m.status !== 'active') continue;
@@ -688,14 +688,39 @@ function createStatefulAuthMockDb({
       return [{ affectedRows: count }];
     }
 
-    if (sql === 'UPDATE users SET token_version = token_version + 1, updated_at = ? WHERE id = ?') {
-      const [updatedAt, userId] = params;
+    if (
+      sql === 'UPDATE users SET token_version = token_version + 1, updated_at = ? WHERE id = ?'
+      || sql.startsWith("UPDATE users SET token_version = token_version + 1, status = 'active'")
+    ) {
+      const userId = params[params.length - 1];
+      const updatedAt = params[params.length - 2];
       const u = state.users.find((x) => x.id === userId);
       if (u) {
         u.token_version = (BigInt(u.token_version) + 1n).toString(10);
         u.updated_at = parseSqlDate(updatedAt);
+        if (sql.includes("status = 'active'")) {
+          u.status = 'active';
+          if (!u.email_verified_at) u.email_verified_at = parseSqlDate(params[0]);
+        }
       }
       return [{ affectedRows: u ? 1 : 0 }];
+    }
+
+    if (sql === "SELECT id FROM user_security_tokens WHERE user_id = ? AND token_purpose = 'email_verification' AND consumed_at IS NULL AND revoked_at IS NULL ORDER BY id ASC FOR UPDATE") {
+      return [state.userSecurityTokens.filter((t) => t.user_id === params[0] && t.token_purpose === 'email_verification' && !t.consumed_at && !t.revoked_at).map((t) => ({ id: t.id }))];
+    }
+
+    if (sql === "UPDATE user_security_tokens SET revoked_at = ?, updated_at = ? WHERE user_id = ? AND token_purpose = 'email_verification' AND consumed_at IS NULL AND revoked_at IS NULL") {
+      const [revokedAt, updatedAt, userId] = params;
+      let count = 0;
+      for (const t of state.userSecurityTokens) {
+        if (t.user_id === userId && t.token_purpose === 'email_verification' && !t.consumed_at && !t.revoked_at) {
+          t.revoked_at = parseSqlDate(revokedAt);
+          t.updated_at = parseSqlDate(updatedAt);
+          count += 1;
+        }
+      }
+      return [{ affectedRows: count }];
     }
 
     if (sql === "SELECT id FROM auth_sessions WHERE user_id = ? AND status = 'active' ORDER BY id ASC FOR UPDATE") {
@@ -769,6 +794,18 @@ function createStatefulAuthMockDb({
       }]];
     }
 
+    if (sql === 'SELECT hash_algorithm FROM credentials WHERE user_id = ? LIMIT 1') {
+      const c = state.credentials.find((x) => x.user_id === params[0]);
+      return [c ? [{ hash_algorithm: c.hash_algorithm }] : []];
+    }
+
+    if (sql === 'UPDATE credentials SET password_hash = ?, hash_algorithm = ?, password_updated_at = ?, updated_at = ? WHERE user_id = ?') {
+      const [hash, algorithm, , , userId] = params;
+      const c = state.credentials.find((x) => x.user_id === userId);
+      if (c) Object.assign(c, { password_hash: hash, hash_algorithm: algorithm });
+      return [{ affectedRows: c ? 1 : 0 }];
+    }
+
     if (sql === 'SELECT user_id FROM credentials WHERE user_id = ? LIMIT 1 FOR UPDATE') {
       const [userId] = params;
       const c = state.credentials.find((x) => x.user_id === userId);
@@ -780,6 +817,7 @@ function createStatefulAuthMockDb({
       const c = state.credentials.find((x) => x.user_id === userId);
       if (c) {
         c.password_hash = hash;
+        c.hash_algorithm = 'argon2id';
         c.password_updated_at = parseSqlDate(passwordUpdatedAt);
         c.updated_at = parseSqlDate(updatedAt);
       }
@@ -3074,7 +3112,7 @@ test('[IN-MEMORY MOCK HTTP] GROUP E1 (MAIL-01/02): disabled mailer behavior, com
   assert.equal(failedReg.status, 201);
   const failedRegBody = await failedReg.json();
   assert.equal(failedRegBody.data.user.status, 'pending_verification');
-  assert.equal(failedRegBody.data.verificationEmail, 'failed'); // never reported as sent
+  assert.equal(failedRegBody.data.verificationEmail, 'queued'); // never reported as sent, and the failure is not revealed
   assert.equal(verificationLogLines.length, 1);
   assert.equal(JSON.parse(verificationLogLines[0]).context.incidentCode, 'AUTH_VERIFICATION_DELIVERY_FAILED');
   assert.equal(regFailCtx.dbGateway.state.users.length, 1);
@@ -3137,7 +3175,7 @@ test('[IN-MEMORY MOCK HTTP] GROUP E1 (MAIL-01/02): disabled mailer behavior, com
   assert.equal(retryReg.status, 201);
   const retryBody = (await retryReg.json()).data;
   assert.equal(retryBody.user.status, 'pending_verification');
-  assert.equal(retryBody.verificationEmail, 'sent');
+  assert.equal(retryBody.verificationEmail, 'queued');
   assert.equal(regFailCtx.dbGateway.state.users.filter((user) => user.email_normalized === 'stranded-pending@example.com').length, 1);
 });
 
@@ -3394,8 +3432,8 @@ test('[PURE UNIT & IN-MEMORY MOCK HTTP] Default 23 isolated stores including Per
   // 1. Verify default createAuthRateLimiters creates 23 independent BoundedMemoryStores (10,000 maxEntries each)
   const defaultLimiters = createAuthRateLimiters();
   try {
-    assert.equal(defaultLimiters.trackedStores.length, 23);
-    assert.equal(new Set(defaultLimiters.trackedStores).size, 23);
+    assert.equal(defaultLimiters.trackedStores.length, 25);
+    assert.equal(new Set(defaultLimiters.trackedStores).size, 25);
     for (const store of defaultLimiters.trackedStores) {
       assert.equal(store instanceof BoundedMemoryStore, true);
       assert.equal(store.maxEntries, 10_000);

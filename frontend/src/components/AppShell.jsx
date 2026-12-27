@@ -28,6 +28,7 @@ import SkipLink from './SkipLink.jsx';
 import BrandLogo from './BrandLogo.jsx';
 import ContextSwitcher from './ContextSwitcher.jsx';
 import CanonicalErrorAlert from './CanonicalErrorAlert.jsx';
+import NewRoleNotice from './NewRoleNotice.jsx';
 import RenderErrorBoundary from './RenderErrorBoundary.js';
 import Button from './ui/button.jsx';
 import ThemeSwitcher from './ui/theme-switcher.jsx';
@@ -233,10 +234,16 @@ export default function AppShell() {
                   </NavLink>
                 )}
                 {mayReviewEvidence && (
-                  <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/reviews/evidence`} title={t('Duyệt minh chứng')} data-tour-anchor="organization.evidence_review">
-                    <ClipboardCheck size={16} aria-hidden="true" />
-                    <span>{t('Duyệt minh chứng')}</span>
-                  </NavLink>
+                  <>
+                    <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/reviews/evidence`} title={t('Duyệt minh chứng')} data-tour-anchor="organization.evidence_review">
+                      <ClipboardCheck size={16} aria-hidden="true" />
+                      <span>{t('Duyệt minh chứng')}</span>
+                    </NavLink>
+                    <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/shared-journals`} title={t('Nhật ký được chia sẻ')}>
+                      <Inbox size={16} aria-hidden="true" />
+                      <span>{t('Nhật ký được chia sẻ')}</span>
+                    </NavLink>
+                  </>
                 )}
                 {educationCaps.canViewAnalytics && (
                   <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/analytics`} title={t('Phân tích giáo dục')} data-tour-anchor="education.analytics">
@@ -383,7 +390,12 @@ export default function AppShell() {
                     {canUseOrgPulses && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/pulses`}><HeartPulse size={16} aria-hidden="true" /><span>{t('Check-in tổ chức')}</span></NavLink>}
                     {canSubmitFeedback && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/feedback`}><MessageSquareText size={16} aria-hidden="true" /><span>{t('Gửi phản hồi an toàn')}</span></NavLink>}
                     {canHandleCases && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/cases`}><Inbox size={16} aria-hidden="true" /><span>{t('Hàng đợi hỗ trợ')}</span></NavLink>}
-                    {mayReviewEvidence && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/reviews/evidence`}><ClipboardCheck size={16} aria-hidden="true" /><span>{t('Duyệt minh chứng')}</span></NavLink>}
+                    {mayReviewEvidence && (
+                      <>
+                        <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/reviews/evidence`}><ClipboardCheck size={16} aria-hidden="true" /><span>{t('Duyệt minh chứng')}</span></NavLink>
+                        <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/shared-journals`}><Inbox size={16} aria-hidden="true" /><span>{t('Nhật ký được chia sẻ')}</span></NavLink>
+                      </>
+                    )}
                     {educationCaps.canViewAnalytics && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/analytics`}><BarChart3 size={16} aria-hidden="true" /><span>{t('Phân tích giáo dục')}</span></NavLink>}
                     {educationCaps.canViewProposals && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/proposals`}><ClipboardList size={16} aria-hidden="true" /><span>{t('Đề xuất cải tiến')}</span></NavLink>}
                     {!educationCaps.canViewProposals && educationCaps.canViewYswd && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/proposals`}><ClipboardList size={16} aria-hidden="true" /><span>{GLOSSARY_VI.yswd}</span></NavLink>}
@@ -491,6 +503,7 @@ export default function AppShell() {
         <main id="noi-dung" tabIndex={-1} className="app-content">
           {message && <p className="notice mb-4" role="status">{message}</p>}
           <CanonicalErrorAlert error={error} />
+          <NewRoleNotice />
           <div id="ll-onboarding-hint-slot" className="mb-4 empty:hidden" />
           <RenderErrorBoundary region={t('nội dung không gian làm việc')}>
             <Outlet />

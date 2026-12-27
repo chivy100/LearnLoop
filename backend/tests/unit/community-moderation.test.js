@@ -27,6 +27,9 @@ function fixture({ role = 'group_moderator', platformRoles = [], execute = async
   return { service: createCommunityService({ dbGateway, coordinator, auditWriter }), auditEvents, tx, liveContext };
 }
 
+// The queue may only ask whether the viewer sent the report; the answer is yes or no.
+const withoutViewerCheck = (sql) => sql.replace('cr.reporter_user_id <=> ? AS reportedByMe', '');
+
 test('report parser enforces a single target and rejects unapproved fields', () => {
   assert.deepEqual(parseContentReport({ groupId: 'group-a', postId: '41', reasonCategory: 'spam' }), {
     groupPublicId: 'group-a', targetType: 'post', targetId: '41', reasonCategory: 'spam', details: null,
@@ -77,7 +80,7 @@ test('group queue is restricted to owner/moderator and does not select reporter 
   assert.equal(result.items[0].reportId, 91);
   assert.deepEqual(result.pagination, { limit: 20, offset: 0, hasMore: false, overdueTotal: 0 });
   assert.match(query, /cr\.study_group_id = \?/u);
-  assert.doesNotMatch(query, /reporter_user_id|reporterEmail/u);
+  assert.doesNotMatch(withoutViewerCheck(query), /reporter_user_id|reporterEmail/u);
   const denied = fixture({ role: 'member' }).service;
   await assert.rejects(denied.groupModerationQueue({ authContext: AUTH, groupPublicId: 'group-a' }), (error) => error.statusCode === 403);
 });
@@ -96,9 +99,9 @@ test('group moderation queue uses deleted-author fallback and exposes no sender 
   assert.equal(result.items[0].contentBody, 'Preserved body');
   assert.match(query, /CASE WHEN pu\.status = 'disabled_pseudonymized' THEN '\[Deleted User\]'/u);
   assert.match(query, /CASE WHEN cu\.status = 'disabled_pseudonymized' THEN '\[Deleted User\]'/u);
-  const selectProjection = query.split(/\bFROM\b/iu)[0];
+  const selectProjection = withoutViewerCheck(query).split(/\bFROM\b/iu)[0];
   assert.doesNotMatch(selectProjection, /reporter_user_id|author_user_id|email_normalized|email_display|private_profile/iu);
-  assert.doesNotMatch(query, /reporter_user_id|email_normalized|email_display|private_profile/iu);
+  assert.doesNotMatch(withoutViewerCheck(query), /reporter_user_id|email_normalized|email_display|private_profile/iu);
   assert.doesNotMatch(query, /^\s*(INSERT|UPDATE|DELETE)\b/iu);
   assert.equal(Object.hasOwn(result.items[0], 'senderId'), false);
   assert.equal(Object.hasOwn(result.items[0], 'email'), false);
@@ -207,13 +210,13 @@ test('platform moderation queue displays deleted-author fallback, preserves acti
   }
   assert.equal(executed.length, 2, 'the page, then the overdue count');
   const query = executed[0].sql;
-  const selectProjection = query.split(/\bFROM\b/iu)[0];
+  const selectProjection = withoutViewerCheck(query).split(/\bFROM\b/iu)[0];
   assert.match(query, /CASE WHEN pu\.status = 'disabled_pseudonymized' THEN '\[Deleted User\]' ELSE pu\.display_name END/u);
   assert.match(query, /CASE WHEN cu\.status = 'disabled_pseudonymized' THEN '\[Deleted User\]' ELSE cu\.display_name END/u);
   assert.match(query, /cr\.status = 'escalated'/u);
   assert.match(query, /o\.status = 'approved'/u);
   assert.doesNotMatch(selectProjection, /reporter_user_id|author_user_id|email_normalized|email_display|private_profile/iu);
-  assert.doesNotMatch(query, /reporter_user_id|email_normalized|email_display|private_profile/iu);
+  assert.doesNotMatch(withoutViewerCheck(query), /reporter_user_id|email_normalized|email_display|private_profile/iu);
   assert.doesNotMatch(query, /^\s*(INSERT|UPDATE|DELETE)\b/iu);
 });
 
@@ -389,7 +392,7 @@ test('moderation queues use pageSize + 1 lookahead pagination for exact and over
     },
   });
   const groupExactRes = await groupExact.service.groupModerationQueue({ authContext: AUTH, groupPublicId: 'group-a', limit: 2, offset: 0 });
-  assert.equal(groupParams[0][1], 3);
+  assert.equal(groupParams[0][2], 3);
   assert.equal(groupExactRes.items.length, 2);
   assert.deepEqual(groupExactRes.pagination, { limit: 2, offset: 0, hasMore: false, overdueTotal: 0 });
 
@@ -401,8 +404,8 @@ test('moderation queues use pageSize + 1 lookahead pagination for exact and over
     },
   });
   const groupOverflowRes = await groupOverflow.service.groupModerationQueue({ authContext: AUTH, groupPublicId: 'group-a', limit: 2, offset: 2 });
-  assert.equal(groupParams[1][1], 3);
-  assert.equal(groupParams[1][2], 2);
+  assert.equal(groupParams[1][2], 3);
+  assert.equal(groupParams[1][3], 2);
   assert.equal(groupOverflowRes.items.length, 2);
   assert.deepEqual(groupOverflowRes.items.map((item) => item.reportId), [1, 2]);
   assert.deepEqual(groupOverflowRes.pagination, { limit: 2, offset: 2, hasMore: true, overdueTotal: 0 });
@@ -417,7 +420,7 @@ test('moderation queues use pageSize + 1 lookahead pagination for exact and over
     },
   });
   const platformExactRes = await platformExact.service.platformModerationQueue({ authContext: AUTH, limit: 2, offset: 0 });
-  assert.equal(platformParams[0][0], 3);
+  assert.equal(platformParams[0][1], 3);
   assert.equal(platformExactRes.items.length, 2);
   assert.deepEqual(platformExactRes.pagination, { limit: 2, offset: 0, hasMore: false, overdueTotal: 0 });
 
@@ -430,8 +433,8 @@ test('moderation queues use pageSize + 1 lookahead pagination for exact and over
     },
   });
   const platformOverflowRes = await platformOverflow.service.platformModerationQueue({ authContext: AUTH, limit: 2, offset: 4 });
-  assert.equal(platformParams[1][0], 3);
-  assert.equal(platformParams[1][1], 4);
+  assert.equal(platformParams[1][1], 3);
+  assert.equal(platformParams[1][2], 4);
   assert.equal(platformOverflowRes.items.length, 2);
   assert.deepEqual(platformOverflowRes.items.map((item) => item.reportId), [1, 2]);
   assert.deepEqual(platformOverflowRes.pagination, { limit: 2, offset: 4, hasMore: true, overdueTotal: 0 });

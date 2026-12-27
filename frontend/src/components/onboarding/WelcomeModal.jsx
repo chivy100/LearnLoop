@@ -19,6 +19,7 @@ export default function WelcomeModal({
   busy = false,
   onStart,
   onPause,
+  onDismiss,
 }) {
   if (!item) return null;
 
@@ -51,13 +52,20 @@ export default function WelcomeModal({
       closeLabel={t('Để sau')}
       closeOnBackdrop={false}
       footer={(
-        <div className="flex w-full items-center justify-end gap-2">
-          <Button variant="secondary" disabled={busy} onClick={onPause} className="whitespace-nowrap">
-            {t('Để sau')}
-          </Button>
-          <Button disabled={busy} onClick={onStart} className="whitespace-nowrap">
-            {primaryLabel}
-          </Button>
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          {onDismiss && (
+            <Button variant="quiet" disabled={busy} onClick={onDismiss} className="whitespace-nowrap">
+              {t('Bỏ qua hướng dẫn')}
+            </Button>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            <Button variant="secondary" disabled={busy} onClick={onPause} className="whitespace-nowrap">
+              {t('Để sau')}
+            </Button>
+            <Button disabled={busy} onClick={onStart} className="whitespace-nowrap">
+              {primaryLabel}
+            </Button>
+          </div>
         </div>
       )}
     >

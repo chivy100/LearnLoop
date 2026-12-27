@@ -55,7 +55,7 @@ function createImportHarness({
   logger = null,
 } = {}) {
   const db = {
-    source: { id: '17', status: sourceStatus, geography_default: 'vn_onsite_hybrid' },
+    source: { id: '17', status: sourceStatus, source_kind: 'real', geography_default: 'vn_onsite_hybrid' },
     batches: [],
     importRows: [],
     postings: [],
@@ -267,7 +267,7 @@ function createImportHarness({
                 })), []];
               }
               if (normalized.startsWith('INSERT INTO job_postings')) {
-                const colCount = 13;
+                const colCount = 15;
                 const rowCount = params.length / colCount;
                 for (let i = 0; i < rowCount; i += 1) {
                   const base = i * colCount;
@@ -276,16 +276,16 @@ function createImportHarness({
                     data_source_id: String(params[base]),
                     import_batch_id: String(params[base + 1]),
                     title: params[base + 2],
-                    career_level: params[base + 3],
-                    geography_scope: params[base + 4],
-                    location_label: params[base + 5],
-                    description_summary: params[base + 6],
-                    source_url: params[base + 7],
-                    collected_at: params[base + 8] ?? '2026-12-21 00:00:00.000',
-                    source_published_at: params[base + 9],
-                    freshness_status: params[base + 10],
-                    dedup_fingerprint: params[base + 11],
-                    fingerprint_version: params[base + 12],
+                    career_level: params[base + 4],
+                    geography_scope: params[base + 5],
+                    location_label: params[base + 6],
+                    description_summary: params[base + 7],
+                    source_url: params[base + 8],
+                    collected_at: params[base + 9] ?? '2026-12-21 00:00:00.000',
+                    source_published_at: params[base + 10],
+                    freshness_status: params[base + 11],
+                    dedup_fingerprint: params[base + 12],
+                    fingerprint_version: params[base + 13],
                   });
                 }
                 return [{ affectedRows: rowCount }, []];
@@ -348,13 +348,14 @@ test('[1213] confirm retries on a fresh connection after audit-stage deadlock wi
   injectDeadlock = true;
 
   const result = await h.service.confirm({
+    sourceKind: 'real',
     authContext: AUTH_CONTEXT,
     batchId: created.batchId,
     idempotencyKey: CREATE_INPUT.idempotencyKey,
     requestId: REQUEST_ID,
   });
 
-  assert.deepEqual(result, { batchId: created.batchId, status: 'committed', replayed: false });
+  assert.deepEqual(result, { batchId: created.batchId, status: 'committed', committedRowCount: 1, duplicateRowCount: 0, replayed: false });
   const confirmConns = h.connections.slice(confirmStartConnCount);
   assert.equal(confirmConns.length, 2);
   assert.notEqual(confirmConns[0].id, confirmConns[1].id);
@@ -470,6 +471,7 @@ test('[1213] retry re-evaluates live Platform Admin authorization and aborts 403
   inject = true;
   await assert.rejects(
     () => h.service.confirm({
+      sourceKind: 'real',
       authContext: AUTH_CONTEXT,
       batchId: created.batchId,
       idempotencyKey: CREATE_INPUT.idempotencyKey,
@@ -510,6 +512,7 @@ test('[1213] exhaustion stops after 2 retries (3 attempts) and returns 503 TRANS
   inject = true;
   await assert.rejects(
     () => h.service.confirm({
+      sourceKind: 'real',
       authContext: AUTH_CONTEXT,
       batchId: created.batchId,
       idempotencyKey: CREATE_INPUT.idempotencyKey,
@@ -554,6 +557,7 @@ test('[1205] lock wait timeout runs exactly 1 attempt without retrying and maps 
   inject = true;
   await assert.rejects(
     () => h.service.confirm({
+      sourceKind: 'real',
       authContext: AUTH_CONTEXT,
       batchId: created.batchId,
       idempotencyKey: CREATE_INPUT.idempotencyKey,
@@ -624,28 +628,28 @@ test('[no-retry] business, validation, auth errors, non-1213 DB errors, and AppE
 
   idx = h.connections.length;
   await assert.rejects(
-    () => h.service.confirm({ authContext: AUTH_CONTEXT, batchId: created.batchId, idempotencyKey: CREATE_INPUT.idempotencyKey }),
+    () => h.service.confirm({ sourceKind: 'real', authContext: AUTH_CONTEXT, batchId: created.batchId, idempotencyKey: CREATE_INPUT.idempotencyKey }),
     (error) => error.statusCode === 409 && error.code === 'BATCH_NOT_CONFIRMABLE',
   );
   assert.equal(h.connections.slice(idx).length, 1);
 
-  // 422 VALIDATION_ERROR on taxonomy-bearing row
+  // 422 VALIDATION_ERROR on a batch whose only row is invalid
   await h.service.preview({
     authContext: AUTH_CONTEXT,
     batchId: created.batchId,
     idempotencyKey: CREATE_INPUT.idempotencyKey,
     csvImport: {
-      headers: ['title', 'external_ref', 'role'],
-      rows: [['Backend', 'https://jobs.example.test/role-1', 'Backend Engineer']],
+      headers: ['title', 'external_ref', 'level'],
+      rows: [['Backend', 'https://jobs.example.test/role-1', 'principal']],
       rowCount: 1,
       byteLength: 100,
       fileSha256: 'b'.repeat(64),
-      fields: { mapping: JSON.stringify({ title: 'title', external_ref: 'external_ref', role: 'role' }) },
+      fields: { mapping: JSON.stringify({ title: 'title', external_ref: 'external_ref', level: 'level' }) },
     },
   });
   idx = h.connections.length;
   await assert.rejects(
-    () => h.service.confirm({ authContext: AUTH_CONTEXT, batchId: created.batchId, idempotencyKey: CREATE_INPUT.idempotencyKey }),
+    () => h.service.confirm({ sourceKind: 'real', authContext: AUTH_CONTEXT, batchId: created.batchId, idempotencyKey: CREATE_INPUT.idempotencyKey }),
     (error) => error.statusCode === 422 && error.code === 'VALIDATION_ERROR',
   );
   assert.equal(h.connections.slice(idx).length, 1);
@@ -707,13 +711,14 @@ test('[1213] rollback failure destroys tainted connection and throwing logger.wa
   confirmStart = h.connections.length;
   inject = true;
   const result = await h.service.confirm({
+    sourceKind: 'real',
     authContext: AUTH_CONTEXT,
     batchId: created.batchId,
     idempotencyKey: CREATE_INPUT.idempotencyKey,
     requestId: REQUEST_ID,
   });
 
-  assert.deepEqual(result, { batchId: created.batchId, status: 'committed', replayed: false });
+  assert.deepEqual(result, { batchId: created.batchId, status: 'committed', committedRowCount: 1, duplicateRowCount: 0, replayed: false });
   const confirmConns = h.connections.slice(confirmStart);
   assert.equal(confirmConns.length, 2);
   assert.equal(confirmConns[0].destroyed, true);

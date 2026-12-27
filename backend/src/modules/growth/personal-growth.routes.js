@@ -73,6 +73,7 @@ export function createPersonalGrowthRouter({
   router.post('/growth/journals/:journalId/consents', rlAuthStd, requireJsonBody, controller.grantJournalConsent);
   router.get('/growth/journals/:journalId/consents', rlAuthStd, controller.listJournalConsents);
   router.post('/growth/consents/:consentId/revoke', rlAuthStd, allowEmptyJsonBody, controller.revokeJournalConsent);
+  router.get('/orgs/:orgId/shared-journals', rlAuthStd, controller.listSharedJournals);
   router.get('/orgs/:orgId/shared-journals/:journalId', rlAuthStd, controller.getSharedJournal);
 
   return router;

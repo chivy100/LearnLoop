@@ -1,5 +1,6 @@
 import { apiClient } from './client.js';
 import {
+  getClosureSuccessors,
   getPlatformGovernanceView,
   getPlatformOrgAdmins,
   postPlatformRoleDecision,
@@ -41,6 +42,8 @@ export const removePlatformOrgAdmin = (organizationPublicId, input) =>
 
 export const updatePlatformModeratorRole = (userPublicId, input) =>
   patchPlatformModeratorRole(apiClient, userPublicId, input);
+
+export const listClosureSuccessors = (userPublicId, options) => getClosureSuccessors(apiClient, userPublicId, options);
 
 export const changePlatformUserStatus = (userPublicId, input) =>
   patchPlatformUserStatus(apiClient, userPublicId, input);
