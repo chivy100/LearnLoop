@@ -268,7 +268,7 @@ export default function ProposalBoard({
 
         {proposals.length === 0 ? (
           <p role="status" data-empty className="rounded-lg border border-hairline p-4 text-sm text-muted">
-            {t('Không có đề xuất cải tiến nào phù hợp bộ lọc hiện tại.')}
+            {capabilities.canMutateProposals || filter ? t('Không có đề xuất cải tiến nào phù hợp bộ lọc hiện tại.') : t('Bạn chưa được giao phụ trách đề xuất nào.')}
           </p>
         ) : (
           <div className="space-y-4">

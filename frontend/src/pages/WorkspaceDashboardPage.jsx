@@ -107,8 +107,11 @@ export default function WorkspaceDashboardPage() {
         ]);
       } else if (archetype === 'instructor_mentor' && orgId) {
         await Promise.all([
-          capture('evidenceReviews', evidenceReviewApi.listEvidenceReviews(orgId)),
-          total('reviewsTotal', `${org}/evidence-reviews`, { sortBy: 'createdAt' }),
+          // Reviews and proposals are for instructors: a mentor is never assigned to a class.
+          ...(teaches(activeContext?.roles) ? [
+            capture('evidenceReviews', evidenceReviewApi.listEvidenceReviews(orgId)),
+            total('reviewsTotal', `${org}/evidence-reviews`, { sortBy: 'createdAt' }),
+          ] : []),
           casesTotal(),
           capture('casesPage', feedbackApi.listHandlerCases(orgId, { limit: 25 })),
           // A mentor may not read proposals or class reports, so nothing is asked for them.

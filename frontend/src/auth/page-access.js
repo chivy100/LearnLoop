@@ -11,7 +11,8 @@ export const ORG_PAGES = Object.freeze({
   pulses: { path: /^\/support\/pulses$/, roles: ['learner'], allows: canUseOrganizationPulses },
   feedback: { path: /^\/support\/feedback(\/|$)/, roles: ['learner'] },
   cases: { path: /^\/support\/cases(\/|$)/, roles: ['instructor', 'mentor', 'org_admin'] },
-  evidence: { path: /^\/reviews\/evidence$/, roles: ['instructor', 'mentor'] },
+  // Only an instructor can be assigned to a class, and a review needs that assignment.
+  evidence: { path: /^\/reviews\/evidence$/, roles: ['instructor'] },
   journals: { path: /^\/shared-journals(\/|$)/, roles: ['instructor', 'mentor'] },
   analytics: { path: /^\/education\/(analytics|reports)$/, roles: ['org_admin', 'instructor', 'employer'], allows: (roles) => getEducationCapabilities(roles).canViewAnalytics },
   improvements: { path: /^\/education\/you-said-we-did$/, roles: ['learner', 'instructor', 'mentor', 'employer', 'org_admin'], allows: (roles) => getEducationCapabilities(roles).canViewYswd },

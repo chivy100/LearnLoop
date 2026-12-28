@@ -3,6 +3,7 @@ import { listRecipients } from '../api/recipients.js';
 import Button from './ui/button.jsx';
 import Input from './ui/input.jsx';
 import { t } from '../i18n/locale.js';
+import { ORG_ROLE_LABELS_VI } from '../i18n/vi.js';
 
 /** One lookup shared by every picker on a screen, so a list of forms does not repeat the request. */
 export function useRecipients(orgId, { enabled = true, purpose, cohortId } = {}) {
@@ -37,7 +38,8 @@ export default function RecipientPicker({
   // A choice that the latest search no longer returns must not be sent unseen.
   const listed = (id_) => recipients.items.some((item) => item[valueKey] === id_);
   const selected = listed(value) || (current && value === current) ? value : '';
-  const option = (item) => <option key={item[valueKey]} value={item[valueKey]}>{item.displayName}</option>;
+  const roleNames = (item) => (item.roles ?? []).map((role) => ORG_ROLE_LABELS_VI[role]).filter(Boolean).join(', ');
+  const option = (item) => <option key={item[valueKey]} value={item[valueKey]}>{roleNames(item) ? `${item.displayName} · ${roleNames(item)}` : item.displayName}</option>;
   const own = recipients.items.filter((item) => item.inCohort);
   const others = recipients.items.filter((item) => !item.inCohort);
   useEffect(() => {
@@ -74,6 +76,9 @@ export default function RecipientPicker({
         </select>
         {error && <small className="text-red-800">{error}</small>}
       </label>
+      {!recipients.loading && !recipients.failed && recipients.term && recipients.items.length > 0 && (
+        <p className="text-sm text-muted" role="status">{t('Tìm thấy {count} kết quả. Hãy chọn trong ô “{label}”.', { count: recipients.items.length, label })}</p>
+      )}
       {!recipients.loading && recipients.failed && <p className="text-sm text-muted" role="alert">{t('Không tải được danh sách người nhận. Hãy thử tìm lại.')}</p>}
       {!recipients.loading && !recipients.failed && recipients.items.length === 0 && (
         <p className="text-sm text-muted" role="status">{emptyText}</p>

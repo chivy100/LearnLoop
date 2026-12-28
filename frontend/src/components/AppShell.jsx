@@ -236,16 +236,16 @@ function Shell() {
                   </NavLink>
                 )}
                 {mayOpen('evidence') && (
-                  <>
-                    <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/reviews/evidence`} title={t('Duyệt minh chứng')} data-tour-anchor="organization.evidence_review">
-                      <ClipboardCheck size={16} aria-hidden="true" />
-                      <span>{t('Duyệt minh chứng')}</span>
-                    </NavLink>
+                  <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/reviews/evidence`} title={t('Duyệt minh chứng')} data-tour-anchor="organization.evidence_review">
+                    <ClipboardCheck size={16} aria-hidden="true" />
+                    <span>{t('Duyệt minh chứng')}</span>
+                  </NavLink>
+                )}
+                {mayOpen('journals') && (
                     <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/shared-journals`} title={t('Nhật ký được chia sẻ')}>
                       <Inbox size={16} aria-hidden="true" />
                       <span>{t('Nhật ký được chia sẻ')}</span>
                     </NavLink>
-                  </>
                 )}
                 {mayOpen('analytics') && (
                   <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/analytics`} title={t('Phân tích giáo dục')} data-tour-anchor="education.analytics">
@@ -253,7 +253,7 @@ function Shell() {
                     <span>{t('Phân tích giáo dục')}</span>
                   </NavLink>
                 )}
-                {educationCaps.canViewProposals && (
+                {mayOpen('proposals') && (
                   <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/proposals`} title={t('Đề xuất cải tiến')} data-tour-anchor="education.proposals">
                     <ClipboardList size={16} aria-hidden="true" />
                     <span>{t('Đề xuất cải tiến')}</span>
@@ -391,14 +391,10 @@ function Shell() {
                     <p className="sidebar-group-title">{t('Tổ chức hiện tại')}</p>
                     {mayOpen('feedback') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/feedback`}><MessageSquareText size={16} aria-hidden="true" /><span>{t('Gửi phản hồi an toàn')}</span></NavLink>}
                     {mayOpen('cases') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/cases`}><Inbox size={16} aria-hidden="true" /><span>{t('Hàng đợi hỗ trợ')}</span>{casesCount}</NavLink>}
-                    {mayOpen('evidence') && (
-                      <>
-                        <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/reviews/evidence`}><ClipboardCheck size={16} aria-hidden="true" /><span>{t('Duyệt minh chứng')}</span></NavLink>
-                        <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/shared-journals`}><Inbox size={16} aria-hidden="true" /><span>{t('Nhật ký được chia sẻ')}</span></NavLink>
-                      </>
-                    )}
+                    {mayOpen('evidence') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/reviews/evidence`}><ClipboardCheck size={16} aria-hidden="true" /><span>{t('Duyệt minh chứng')}</span></NavLink>}
+                    {mayOpen('journals') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/shared-journals`}><Inbox size={16} aria-hidden="true" /><span>{t('Nhật ký được chia sẻ')}</span></NavLink>}
                     {mayOpen('analytics') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/analytics`}><BarChart3 size={16} aria-hidden="true" /><span>{t('Phân tích giáo dục')}</span></NavLink>}
-                    {educationCaps.canViewProposals && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/proposals`}><ClipboardList size={16} aria-hidden="true" /><span>{t('Đề xuất cải tiến')}</span></NavLink>}
+                    {mayOpen('proposals') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/proposals`}><ClipboardList size={16} aria-hidden="true" /><span>{t('Đề xuất cải tiến')}</span></NavLink>}
                     {educationCaps.canViewYswd && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/you-said-we-did`}><ClipboardList size={16} aria-hidden="true" /><span>{GLOSSARY_VI.yswd}</span></NavLink>}
                     {isOrgAdminApproved && (
                       <>

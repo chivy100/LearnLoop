@@ -256,6 +256,37 @@ Môi trường tạo bằng `npm run setup:local` đã được cấu hình đ�
 
 Nếu chỉ muốn trải nghiệm sản phẩm, bạn có thể dùng các tài khoản mẫu và không cần cài Mailpit.
 
+### Muốn gửi thư thật đến hộp thư của bạn?
+
+Phần này dùng Gmail làm ví dụ. Nhà cung cấp khác cũng được, miễn là họ cho gửi thư qua SMTP.
+
+1. Đăng nhập `https://myaccount.google.com`, mở mục **Bảo mật** và bật **Xác minh 2 bước**.
+2. Tìm **Mật khẩu ứng dụng**, đặt tên (ví dụ `LearnLoop`) rồi tạo. Sao chép 16 ký tự, bỏ dấu cách. Đây không phải mật khẩu đăng nhập Gmail.
+3. Mở tệp `.env` ở thư mục gốc và sửa các dòng sau. Không gửi tệp này hay mật khẩu ứng dụng cho người khác.
+
+```text
+MAIL_TRANSPORT_MODE=smtp
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURITY=starttls
+SMTP_USER=dia-chi-cua-ban@gmail.com
+SMTP_PASSWORD=mat-khau-ung-dung-16-ky-tu
+MAIL_FROM_ADDRESS=dia-chi-cua-ban@gmail.com
+MAIL_FROM_NAME=LearnLoop
+PUBLIC_APP_URL=http://127.0.0.1:5173
+MAIL_ALLOW_LOOPBACK_LINKS=true
+```
+
+4. Gửi một thư kiểm tra:
+
+```powershell
+npm run mail:check --prefix backend -- dia-chi-nhan@example.com
+```
+
+5. Khởi động lại `npm run dev`.
+
+Liên kết trong thư trỏ về `127.0.0.1`, nên chỉ mở được trên chính máy đang chạy LearnLoop. Các tài khoản mẫu dùng địa chỉ không có thật, vì vậy đừng yêu cầu gửi thư cho chúng.
+
 ---
 
 ## 5. Cài đặt bằng MySQL có sẵn
@@ -319,7 +350,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 
 Không dùng chung hai khóa và không chia sẻ chúng công khai.
 
-Nếu máy chủ MySQL không dùng cổng `3307` (cổng ghi sẵn trong `.env.example`), cấu hình thêm `LEARNLOOP_LOCAL_SERVER_UUID` bằng mã máy chủ lấy từ chính máy chủ MySQL đó thông qua câu lệnh:
+Nếu máy chủ MySQL không dùng cổng `3307` (tệp `.env.example` đang để cổng mặc định `3306`), cấu hình thêm `LEARNLOOP_LOCAL_SERVER_UUID` bằng mã máy chủ lấy từ chính máy chủ MySQL đó thông qua câu lệnh:
 
 ```sql
 SELECT @@server_uuid;

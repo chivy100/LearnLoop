@@ -21,7 +21,7 @@ const PURPOSES = Object.freeze({
     excludeCaller: false,
     verifiedEmailOnly: false,
     roleCodes: ['learner', 'instructor', 'mentor', 'org_admin'],
-    toResult: (row) => ({ userId: String(row.id), displayName: row.display_name }),
+    toResult: (row) => ({ userId: String(row.id), displayName: row.display_name, roles: String(row.roleCodes ?? '').split(',').filter(Boolean) }),
   }),
   // Support case handler reassignment: Org Admin picks an active verified handler inside the same org.
   support_handler: Object.freeze({

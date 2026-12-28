@@ -336,13 +336,12 @@ export default function PersonalGrowthPage() {
 
   const gapChartItems = useMemo(() => (state.gap?.items || []).map((item) => {
     const isMet = item.status === 'met' || item.evidenceState === 'verified';
-    const isPartial = item.evidenceState === 'assessed' || item.status === 'partially_met';
     return {
       key: item.canonicalSkillId,
       label: item.name,
       value: Number(item.weightPct) || 0,
       displayValue: `${item.weightPct}% · ${IMPORTANCE_LABELS[item.importance] || item.importance}`,
-      tone: isMet ? 'success' : isPartial ? 'info' : 'warning',
+      tone: isMet ? 'success' : item.status === 'missing' ? 'danger' : item.status === 'partially_met' ? 'warning' : null,
       sublabel: t('{value} · Độ tin cậy: {value2}{value3}', { value: GAP_STATUS_LABELS[item.status] ?? t('Trạng thái minh chứng: {value}', { value: VERIFICATION_LABELS[item.evidenceState] || item.evidenceState }), value2: CONFIDENCE_LABELS[item.confidence] || item.confidence, value3: '' }),
     };
   }), [state.gap]);

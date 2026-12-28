@@ -23,7 +23,8 @@ export function caseHistoryLine(entry) {
   let step = CASE_STATUS_LABELS[entry.toStatus] || entry.toStatus;
   if (entry.fromStatus && entry.fromStatus === entry.toStatus) step = entry.toStatus === 'responded' ? t('Bổ sung câu trả lời') : t('Phân công lại');
   else if (entry.fromStatus === 'responded' && entry.toStatus === 'in_progress') step = t('Chưa giải quyết, trao đổi tiếp');
-  const role = entry.actorRole === 'learner' ? t('Người gửi') : ORG_ROLE_LABELS_VI[entry.actorRole] ?? null;
+  const role = entry.actorRole === 'learner' ? t('Người gửi')
+    : String(entry.actorRole ?? '').split('+').map((code) => ORG_ROLE_LABELS_VI[code]).filter(Boolean).join(', ') || null;
   const actor = entry.actorName && role ? `${entry.actorName} (${role})` : role;
   const when = entry.changedAt
     ? new Date(entry.changedAt).toLocaleDateString(intlLocale())

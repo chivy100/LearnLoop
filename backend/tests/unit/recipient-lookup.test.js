@@ -35,7 +35,7 @@ function harness({ actorRoles = ['learner'], actorMembership = 'active', orgStat
       const term = like?.slice(1, -1).replace(/\\(.)/gu, '$1').toLowerCase();
       return [all.filter((p) => p.org === org && p.id !== self && p.membership === 'active' && (p.status ?? 'active') === 'active' && (!text.includes('email_verified_at') || p.verified !== false)
         && (!text.includes('membership_roles mr') || p.roles.some((r) => text.split('mr.role_code IN (')[1].split(')')[0].includes(`'${r}'`))) && (!term || p.name.toLowerCase().includes(term)))
-        .map((p) => ({ id: p.id, public_id: `ref-${p.id}`, display_name: p.name, email: 'must-not-leak@example.com' }))];
+        .map((p) => ({ id: p.id, public_id: `ref-${p.id}`, display_name: p.name, roleCodes: p.roles.join(','), email: 'must-not-leak@example.com' }))];
     }
     throw new Error(`unexpected statement: ${text}`);
   }
@@ -94,8 +94,8 @@ test('proposal owners are any active insider (never an employer), offered only t
   const { service } = harness({ actorRoles: ['org_admin'], people });
   const query = { purpose: 'proposal_owner' };
   assert.deepEqual(await service.list({ authContext: auth, organizationPublicId: ORG_ID, query }), [
-    { userId: '1', displayName: 'Actor' }, { userId: '2', displayName: 'An Instructor' },
-    { userId: '4', displayName: 'Org Admin' }, { userId: '5', displayName: 'Learner' },
+    { userId: '1', displayName: 'Actor', roles: ['org_admin'] }, { userId: '2', displayName: 'An Instructor', roles: ['instructor'] },
+    { userId: '4', displayName: 'Org Admin', roles: ['org_admin'] }, { userId: '5', displayName: 'Learner', roles: ['learner'] },
   ]);
   assert.deepEqual((await service.list({ authContext: auth, organizationPublicId: ORG_ID, query: { ...query, q: 'learn' } })).map((r) => r.userId), ['5']);
   for (const actorRoles of [['learner'], ['mentor'], ['employer']]) {

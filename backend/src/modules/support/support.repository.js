@@ -225,6 +225,8 @@ export function createSupportRepository() {
       // Staff of the chosen class come first, so they are never cut off by the limit.
       const [rows] = await tx.execute(
         `SELECT u.id, u.public_id, u.display_name,
+                    (SELECT GROUP_CONCAT(r.role_code ORDER BY r.role_code) FROM membership_roles r
+                      WHERE r.org_membership_id = om.id AND r.status = 'active') AS roleCodes,
                     EXISTS (SELECT 1 FROM instructor_assignments ia
                              WHERE ia.user_id = u.id AND ia.organization_id = om.organization_id
                                AND ia.cohort_id = ? AND ia.status = 'active') AS inCohort

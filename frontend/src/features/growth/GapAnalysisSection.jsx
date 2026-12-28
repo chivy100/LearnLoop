@@ -80,7 +80,7 @@ export default function GapAnalysisSection({
           </Card>
           <HorizontalBarChart
             title={t('Trọng số kỹ năng yêu cầu theo mục tiêu')}
-            description={t('Biểu đồ thể hiện trọng số chuẩn của từng kỹ năng đối với vai trò mục tiêu và trạng thái minh chứng hiện tại của bạn.')}
+            description={t('Độ dài thanh là trọng số của kỹ năng trong vai trò mục tiêu. Màu đỏ: chưa có trong hồ sơ. Màu vàng: tự khai, chưa có minh chứng. Màu xanh lá: đã duyệt minh chứng. Màu còn lại: đã có minh chứng hoặc đã tự đánh giá.')}
             items={gapChartItems}
             maxValue={100}
             sourceNote={t('Phân tích tất định dựa trên kỹ năng bạn đã khai báo và khung kỹ năng chuẩn. Khung chuẩn chưa quy định mức thành thạo, nên không kỹ năng nào được kết luận là đã đạt. Không dùng AI và không đọc nhật ký.')}

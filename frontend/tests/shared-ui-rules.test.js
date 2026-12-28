@@ -130,7 +130,7 @@ test('every organization and platform address in the app is covered by a rule', 
 });
 
 test('refusals name the reason: wrong role, not a member, or an unavailable organization', () => {
-  assert.deepEqual(pageRefusal('/orgs/org-1/reviews/evidence', member(['org_admin'])), { reason: 'role', roles: ['instructor', 'mentor'] });
+  assert.deepEqual(pageRefusal('/orgs/org-1/reviews/evidence', member(['org_admin'])), { reason: 'role', roles: ['instructor'] });
   assert.equal(pageRefusal('/orgs/org-2/admin/members', member(['org_admin'])).reason, 'not_member');
   assert.equal(pageRefusal('/orgs/org-1/admin/members', member(['org_admin'], 'suspended')).reason, 'org_unavailable');
   assert.equal(pageRefusal('/platform-admin/moderation', { platformRoles: ['platform_admin'] }).roles[0], 'platform_moderator');

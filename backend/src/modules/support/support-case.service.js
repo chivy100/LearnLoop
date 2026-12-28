@@ -5,6 +5,8 @@ import { createSupportRepository } from './support.repository.js';
 import { createNotificationWriter } from '../notifications/notification.writer.js';
 
 const HANDLER_ROLES = ['instructor', 'mentor', 'org_admin'];
+// Instructor and Mentor may be held together; the history then names both.
+const handlerRoleLabel = (roles) => (roles.includes('org_admin') ? 'org_admin' : HANDLER_ROLES.filter((role) => roles.includes(role)).join('+'));
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const ASSIGNABLE_STATUSES = ['received', 'classified', 'assigned', 'in_progress'];
 const TRANSITIONS = Object.freeze({
@@ -325,7 +327,7 @@ export function createSupportCaseService({
             fromStatus: item.status,
             toStatus: nextStatus,
             changedByUserId: auth.userId,
-            actorRoleLabel: roles.includes('org_admin') ? 'org_admin' : roles.find((role) => HANDLER_ROLES.includes(role)),
+            actorRoleLabel: handlerRoleLabel(roles),
             reasonText: messageToSender,
             internalNote: note,
           });
@@ -365,7 +367,7 @@ export function createSupportCaseService({
             fromStatus: item.status,
             toStatus: 'responded',
             changedByUserId: auth.userId,
-            actorRoleLabel: roles.includes('org_admin') ? 'org_admin' : roles.find((role) => HANDLER_ROLES.includes(role)),
+            actorRoleLabel: handlerRoleLabel(roles),
             internalNote: note,
           });
           return { statusCode: 201, data: { caseRef, status: 'responded' }, auditOverrides: { targetType: 'support_case', targetRef: caseRef, outcome: 'success', reasonText: null, metadata: { transition: 'responded' } } };
