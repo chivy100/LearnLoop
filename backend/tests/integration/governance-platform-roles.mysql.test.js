@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { parseEnv } from '../../src/config/env.js';
 import { createDbGateway } from '../../src/db/gateway.js';
-import { operatorApprove } from '../../src/cli/platform-operator.js';
+import { describeOperatorRequest, operatorApprove } from '../../src/cli/platform-operator.js';
 import { createAccountLifecycleService } from '../../src/modules/identity/account-lifecycle.service.js';
 import { createAuthRepository } from '../../src/modules/identity/auth.repository.js';
 import { createAuditWriter } from '../../src/modules/trust-governance/audit-writer.js';
@@ -147,6 +147,9 @@ test('[GATED MYSQL INTEGRATION] platform roles need independent approvals', {
       await refuses(decide(a, id), 'RECUSAL_REQUIRED');
       await refuses(decide(b, id), 'OPERATOR_APPROVAL_REQUIRED');
       assert.deepEqual(await roles(third), []);
+      const concerned = await db.withTransaction((tx) => describeOperatorRequest(tx, id));
+      const [account] = await q('SELECT display_name AS name, email_display AS email FROM users WHERE id = ?', [third.id]);
+      assert.deepEqual(concerned, { roleCode: 'platform_admin', action: 'grant', targetName: account.name, targetEmail: account.email });
       const done = await operator(id);
       assert.deepEqual([done.status, done.approvalsRequired], ['approved', 1]);
       assert.deepEqual(await roles(third), ['platform_admin']);

@@ -20,12 +20,25 @@ export const OPERATOR_CONFIRMATION = 'CONFIRM_OPERATOR_APPROVAL';
 
 const stop = (code, message) => new AppError({ statusCode: 409, code, message });
 
-export async function operatorApprove(tx, { auditWriter, operatorRef, requestPublicId }) {
-  if (typeof operatorRef !== 'string' || operatorRef.trim().length < 6) throw stop('VALIDATION_ERROR', 'The operator and the evidence have to be named');
+/** The waiting request the operator channel may approve, or a refusal that says why not. */
+async function operatorRequest(tx, requestPublicId) {
   const request = await lockRequest(tx, requestPublicId);
   if (!request || request.status !== 'pending' || Number(request.expired) === 1) throw stop('STATE_CONFLICT', 'No waiting request with this number');
   const state = await requestState(tx, request);
   if (!state.operatorMayApprove) throw stop('PROVISIONING_NOT_APPLICABLE', 'The operator channel only provisions a Platform Admin while there are fewer than three');
+  return request;
+}
+
+/** Who a request concerns, so the operator sees it before approving anything. */
+export async function describeOperatorRequest(tx, requestPublicId) {
+  const request = await operatorRequest(tx, requestPublicId);
+  const [[account]] = await tx.execute('SELECT display_name AS name, email_display AS email FROM users WHERE id = ?', [request.target_user_id]);
+  return { roleCode: request.role_code, action: request.action, targetName: account.name, targetEmail: account.email };
+}
+
+export async function operatorApprove(tx, { auditWriter, operatorRef, requestPublicId }) {
+  if (typeof operatorRef !== 'string' || operatorRef.trim().length < 6) throw stop('VALIDATION_ERROR', 'The operator and the evidence have to be named');
+  const request = await operatorRequest(tx, requestPublicId);
   await tx.execute(
     "INSERT INTO platform_role_request_approvals (request_id, operator_ref, decision, decided_at) VALUES (?, ?, 'approve', UTC_TIMESTAMP(3))",
     [request.id, operatorRef.slice(0, 200)],
@@ -54,14 +67,16 @@ export async function runPlatformOperatorCli({ env = process.env, argv = process
     try { return (await readline.question(prompt)).trim(); } finally { readline.close(); }
   };
   const requestPublicId = await ask('Request number to approve: ');
-  const operator = await ask('Your name (the operator, who is neither the requester nor the account concerned): ');
-  const evidence = await ask('Where the independent identity check is recorded (ticket or document number): ');
-  const confirmation = await ask(`Type ${OPERATOR_CONFIRMATION} to continue: `);
-  if (operator.length < 3 || evidence.length < 3 || confirmation !== OPERATOR_CONFIRMATION) {
-    throw new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message: 'Operator, evidence reference and confirmation are required' });
-  }
   const dbGateway = createDbGateway({ config: parseEnv(env) });
   try {
+    const concerned = await dbGateway.withTransaction((tx) => describeOperatorRequest(tx, requestPublicId));
+    stdout.write(`This request would ${concerned.action} ${concerned.roleCode} for ${concerned.targetName} <${concerned.targetEmail}>.\n`);
+    const operator = await ask('Your name (the operator, who is neither the requester nor the account concerned): ');
+    const evidence = await ask('Where the independent identity check is recorded (ticket or document number): ');
+    const confirmation = await ask(`Type ${OPERATOR_CONFIRMATION} to continue: `);
+    if (operator.length < 3 || evidence.length < 3 || confirmation !== OPERATOR_CONFIRMATION) {
+      throw new AppError({ statusCode: 422, code: 'VALIDATION_ERROR', message: 'Operator, evidence reference and confirmation are required' });
+    }
     const result = await dbGateway.withTransaction((tx) => operatorApprove(tx, { auditWriter: createAuditWriter(), operatorRef: `${operator} | ${evidence}`, requestPublicId }));
     stdout.write(`Recorded ${result.approvalsReceived} of ${result.approvalsRequired} approvals. Request is ${result.status}.\n`);
     return result;

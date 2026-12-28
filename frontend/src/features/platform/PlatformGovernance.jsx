@@ -172,7 +172,14 @@ export default function PlatformGovernance({ selectedUser, isSelf, version = 0, 
                       ))}
                     </ul>
                   )}
-                  {item.needsOperator && <p className="text-sm">{t('Đang có ít hơn ba Quản trị viên nền tảng: đề nghị này phải do người vận hành máy chủ duyệt.')}</p>}
+                  {item.needsOperator && (
+                    <div className="grid gap-1 text-sm">
+                      <p>{t('Đang có ít hơn ba Quản trị viên nền tảng: đề nghị này phải do người vận hành máy chủ duyệt.')}</p>
+                      <p className="[overflow-wrap:anywhere]">{t('Số đề nghị: {number}', { number: item.requestId })}</p>
+                      <p>{t('Người vận hành chạy hai lệnh này ở máy chủ rồi nhập số đề nghị ở trên:')}</p>
+                      <code className="block overflow-x-auto rounded-lg border border-hairline bg-surface p-2 text-xs whitespace-pre">{'cd backend\nnode --env-file=../.env src/cli/platform-operator.js'}</code>
+                    </div>
+                  )}
                   {item.blocked && <p className="text-sm">{item.action === 'suspend' ? t('Việc tạm ngưng quyền không còn dùng. Hãy từ chối hoặc hủy, rồi gửi đề nghị thu hồi quyền nếu cần.') : t('Đề nghị này bị khóa vì không còn đủ người duyệt độc lập.')}</p>}
                   {item.canDecide || item.mine
                     ? <DecisionForm name={`role_${item.requestId}`} busy={busy} actions={roleActions(item)} />

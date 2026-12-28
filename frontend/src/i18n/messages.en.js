@@ -1793,6 +1793,8 @@ export const EN = Object.freeze({
   'Chỉ còn một Quản trị viên nền tảng nên không thể cấp quyền trong ứng dụng. Việc duy nhất làm được: đề nghị một Quản trị viên nền tảng thứ hai, rồi người vận hành máy chủ (không phải bạn, không phải người được cấp) duyệt bằng lệnh vận hành.': 'With only one Platform Admin nothing can be granted in the application. The one thing possible: ask for a second Platform Admin, then a server operator (not you, not the recipient) approves it with the operator command.',
   'Đã có {received}/{required} phê duyệt.': '{received} of {required} approvals recorded.',
   'Đề nghị này phải do người vận hành máy chủ duyệt.': 'The server operator has to approve this request.',
+  'Số đề nghị: {number}': 'Request number: {number}',
+  'Người vận hành chạy hai lệnh này ở máy chủ rồi nhập số đề nghị ở trên:': 'The operator runs these two commands on the server, then enters the request number above:',
   'Có {total} báo cáo quá hạn xử lý.': '{total} reports are overdue.',
   'Nhận thay': 'Take over',
   'Người kiểm duyệt khác đã nhận báo cáo này. Muốn xử lý thì bấm "Nhận thay".': 'Another moderator has taken this report. Use "Take over" to handle it.',

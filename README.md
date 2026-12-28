@@ -431,7 +431,7 @@ Không có lệnh tạo thẳng tài khoản quản trị thứ hai. Dữ liệu
 node --env-file=../.env src/cli/platform-operator.js
 ```
 
-4. Nhập số đề nghị, tên người vận hành, nơi lưu hồ sơ xác minh và chuỗi `CONFIRM_OPERATOR_APPROVAL`.
+4. Nhập số đề nghị (hiện trên đề nghị đang chờ ở trang **Quản trị nền tảng → Người dùng**). Lệnh in ra tài khoản được đề nghị để đối chiếu; sau đó nhập tên người vận hành, nơi lưu hồ sơ xác minh và chuỗi `CONFIRM_OPERATOR_APPROVAL`.
 
 Khi đã có từ ba Quản trị nền tảng, lệnh này không còn duyệt được đề nghị nào; các Quản trị tự phê duyệt cho nhau trên giao diện. Lệnh chỉ chạy trong môi trường phát triển với cơ sở dữ liệu `learnloop_dev` và cần cửa sổ dòng lệnh có người nhập.
 
