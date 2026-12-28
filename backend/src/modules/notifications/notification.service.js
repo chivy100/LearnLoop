@@ -41,6 +41,8 @@ export function createNotificationService({ dbGateway, senderRef = null, reposit
       latestUnreadId: unread.latestId,
       feedbackUpdates: ref === null ? 0 : await repository.countFeedbackUpdates(tx, ref),
       casesWaiting: await repository.countCasesWaiting(tx, userId),
+      sentFeedback: ref === null ? false : await repository.hasSentFeedback(tx, ref),
+      proposalOrganizations: await repository.listOwnedProposalOrganizations(tx, userId),
     };
   }
 

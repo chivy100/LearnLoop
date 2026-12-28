@@ -95,9 +95,9 @@ export default function GroupDiscovery({
                       <p className="text-xs font-medium text-teal-700 mt-0.5">{item.topic}</p>
                     </div>
                   </div>
-                  <span className="status-pill inline-flex min-w-0 items-center gap-1">
+                  <span className="status-pill gap-1">
                     <VisIcon size={11} className="shrink-0" aria-hidden="true" />
-                    <span className="min-w-0 break-words">{visibilityLabel(item)}</span>
+                    <span>{visibilityLabel(item)}</span>
                   </span>
                 </div>
 

@@ -15,6 +15,7 @@ import { moderationApi } from '../api/moderation.js';
 import PageHeader from '../components/ui/page-header.jsx';
 import ConnectionErrorState from '../components/ui/connection-error-state.jsx';
 import { formatUserGreeting, formatWorkspaceName, isBackendConnectionError } from '../components/ui/display-hygiene.js';
+import { offersOrgPage } from '../auth/page-access.js';
 import { getDashboardMeta, resolveDashboardArchetype, teaches, employerOnly } from './dashboard-model.js';
 import LearnerDashboard from '../features/dashboard/LearnerDashboard.jsx';
 import OrgAdminDashboard from '../features/dashboard/OrgAdminDashboard.jsx';
@@ -33,9 +34,10 @@ export default function WorkspaceDashboardPage() {
     () => resolveDashboardArchetype({ platformRoles, activeContext }),
     [platformRoles, activeContext],
   );
-  const meta = getDashboardMeta(archetype);
+  const meta = getDashboardMeta(archetype, { canTeach: teaches(activeContext?.roles) });
   const greeting = formatUserGreeting(user?.displayName);
   const orgId = activeContext?.organizationPublicId || null;
+  const showOutcomes = offersOrgPage('improvements', activeContext);
   const encodedOrgId = orgId ? encodeURIComponent(orgId) : null;
 
   const [loading, setLoading] = useState(true);
@@ -119,7 +121,7 @@ export default function WorkspaceDashboardPage() {
         ]);
       } else if (archetype === 'employer' && orgId) {
         await Promise.all([
-          capture('yswd', educationApi.listYswd(orgId)),
+          ...(showOutcomes ? [capture('yswd', educationApi.listYswd(orgId))] : []),
           capture('reports', marketApi.reports()),
           total('reportsTotal', '/market/reports', { sortBy: 'generatedAt' }),
         ]);
@@ -226,6 +228,8 @@ export default function WorkspaceDashboardPage() {
         meta={meta}
         partialError={partialError}
         setReloadTick={setReloadTick}
+        showAnalytics={offersOrgPage('analytics', activeContext)}
+        showOutcomes={showOutcomes}
       />
     );
   }

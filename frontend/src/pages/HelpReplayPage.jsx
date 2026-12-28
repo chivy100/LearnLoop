@@ -15,7 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider.jsx';
-import { resolveDashboardArchetype } from './dashboard-model.js';
+import { resolveDashboardArchetype, teaches } from './dashboard-model.js';
 import Button from '../components/ui/button.jsx';
 import { Card } from '../components/ui/card.jsx';
 import Input from '../components/ui/input.jsx';
@@ -177,15 +177,19 @@ export default function HelpReplayPage() {
     window.dispatchEvent(new CustomEvent('learnloop:onboarding-replay'));
   }
 
+  const mentorOnly = (activeContext?.roles || []).some((role) => String(role).toLowerCase() === 'mentor') && !teaches(activeContext.roles);
+
   const visibleGuides = useMemo(() => {
     const keyword = search.trim().toLowerCase();
     return GUIDES.filter((guide) => {
+      // Evidence is reviewed by instructors only.
+      if (guide.id === 'instructor-evidence' && mentorOnly) return false;
       const roleMatch = keyword ? true : guide.role === selectedRole;
       if (!roleMatch) return false;
       if (!keyword) return true;
       return `${guide.title} ${guide.description}`.toLowerCase().includes(keyword);
     });
-  }, [search, selectedRole]);
+  }, [search, selectedRole, mentorOnly]);
 
   return (
     <div className="grid gap-6 ll-enter">

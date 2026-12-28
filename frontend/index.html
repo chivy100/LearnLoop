@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#faf9f6" />
+    <meta name="theme-color" content="#f6f8f9" />
     <meta name="description" content="LearnLoop — HỌC TẬP THÔNG MINH · VỮNG BƯỚC HÀNH TRÌNH. Nền tảng học tập nghề nghiệp IT, theo dõi kỹ năng và cộng đồng học tập." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>LearnLoop — HỌC TẬP THÔNG MINH · VỮNG BƯỚC HÀNH TRÌNH</title>
@@ -11,7 +11,7 @@
       (function () {
         try {
           var pref = localStorage.getItem('learnloop.theme');
-          var dark = pref === 'dark' || ((!pref || pref === 'system') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var dark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
           var theme = dark ? 'dark' : 'light';
           document.documentElement.dataset.theme = theme;
           document.documentElement.style.colorScheme = theme;
@@ -22,7 +22,7 @@
          a collapsing top margin would shift the whole page when the app replaces it. -->
     <style>
       body { margin: 0; }
-      .boot { box-sizing: border-box; min-height: 100vh; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 1rem 1rem; font: 16px/1.6 system-ui, sans-serif; background: #faf9f6; color: #57534e; }
+      .boot { box-sizing: border-box; min-height: 100vh; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 1rem 1rem; font: 16px/1.6 system-ui, sans-serif; background: #f6f8f9; color: #57534e; }
       .boot > div { max-width: 36rem; padding: 1.75rem; border: 1px solid #e5e0d5; border-radius: 1rem; background: #fff; }
       .boot h1 { margin: 0 0 .5rem; font-size: 1.375rem; line-height: 1.25; color: #0b3e42; }
       .boot p { margin: 0; }

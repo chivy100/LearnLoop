@@ -220,7 +220,7 @@ export default function LearnerDashboard({
           <section className="ll-dash-panel" aria-labelledby="learner-community-panel">
             <div className="ll-dash-panel-header">
               <h2 id="learner-community-panel" className="ll-dash-panel-title">{t('Cộng đồng học tập')}</h2>
-              <Link to="/community" className="text-xs font-semibold">{t('Khám phá →')}</Link>
+              <Link to="/community" className="shrink-0 whitespace-nowrap text-xs font-semibold">{t('Khám phá →')}</Link>
             </div>
             {loading ? (
               <SkeletonCardList count={1} />

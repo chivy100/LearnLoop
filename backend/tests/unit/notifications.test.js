@@ -42,12 +42,14 @@ test('reading is bound to the signed-in account and pages by id', async () => {
     async countUnread() { return { total: 1, latestId: '5' }; },
     async countCasesWaiting() { return []; },
     async countFeedbackUpdates() { return 2; },
+    async hasSentFeedback() { return true; },
+    async listOwnedProposalOrganizations() { return ['org-1']; },
   };
   const gateway = { withConnection: (work) => work(tx), withTransaction: (work) => work(tx) };
   const service = createNotificationService({ dbGateway: gateway, repository, senderRef: () => 'ref' });
   const page = await service.list({ authContext: { userId: 9 }, limit: 2 });
   assert.deepEqual([page.items.map((one) => one.id), page.pagination], [['5', '4'], { limit: 2, hasMore: true, nextBefore: '4' }]);
-  assert.deepEqual(await service.markRead({ authContext: { userId: 9 }, ids: ['5'] }), { unread: 1, latestUnreadId: '5', feedbackUpdates: 2, casesWaiting: [] });
+  assert.deepEqual(await service.markRead({ authContext: { userId: 9 }, ids: ['5'] }), { unread: 1, latestUnreadId: '5', feedbackUpdates: 2, casesWaiting: [], sentFeedback: true, proposalOrganizations: ['org-1'] });
   assert.ok(calls.every(([, query]) => query.userId === 9));
   await assert.rejects(service.summary({ authContext: null }), (error) => error.statusCode === 401);
 

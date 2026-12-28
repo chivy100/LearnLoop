@@ -36,7 +36,8 @@ import { formatUserBadgeName } from './ui/display-hygiene.js';
 import { useModalFocus } from './ui/use-modal-focus.js';
 import { useExitAnimation } from './ui/use-exit-animation.js';
 import { getEducationCapabilities } from '../api/education-model.js';
-import { mayOpenOrgPage } from '../auth/page-access.js';
+import { mayOpenOrgPage, offersOrgPage } from '../auth/page-access.js';
+import { teaches } from '../pages/dashboard-model.js';
 import { GLOSSARY_VI } from '../i18n/vi.js';
 import { t } from '../i18n/locale.js';
 import { orgIdFromPath } from '../features/workspace-path.js';
@@ -82,6 +83,16 @@ function Shell() {
   const isPlatformModerator = platformRoles.includes('platform_moderator');
   const isPlatformAdmin = (platformRoles || []).some((role) => String(role).toLowerCase() === 'platform_admin');
   const educationCaps = getEducationCapabilities(activeContext?.roles || []);
+  // Only learners can send feedback; someone who sent some earlier keeps the way back to it.
+  const showMyFeedback = summary.sentFeedback || location.pathname.startsWith('/me/feedback-cases')
+    || orgContexts.some((context) => context.roles?.some((role) => String(role).toLowerCase() === 'learner'));
+  // Staff work with proposals; anyone else only once one is in their charge.
+  const showProposals = mayOpen('proposals') && (teaches(activeRoles) || activeRoles.includes('org_admin')
+    || summary.proposalOrganizations?.includes(activeOrganizationPublicId));
+  const showAnalytics = offersOrgPage('analytics', activeContext);
+  const showOutcomes = educationCaps.canViewYswd && offersOrgPage('improvements', activeContext);
+  // An employer with nothing shared has no page here, so the section itself is left out.
+  const showOrgSection = !(activeRoles.length === 1 && activeRoles[0] === 'employer') || showAnalytics || showOutcomes;
   const encodedActiveOrgId = activeOrganizationPublicId ? encodeURIComponent(activeOrganizationPublicId) : null;
   const waitingHere = summary.casesWaiting.find((item) => item.organizationPublicId === activeOrganizationPublicId)?.total ?? 0;
   const feedbackCount = <MenuCount count={summary.feedbackUpdates} label={t('{count} cập nhật mới', { count: summary.feedbackUpdates })} />;
@@ -192,11 +203,13 @@ function Shell() {
                 <HeartPulse size={16} aria-hidden="true" />
                 <span>{t('Check-in học tập')}</span>
               </NavLink>
-              <NavLink className="sidebar-link" to="/me/feedback-cases" title={t('Phản hồi của tôi')} data-tour-anchor="support.my_cases">
-                <Inbox size={16} aria-hidden="true" />
-                <span>{t('Phản hồi của tôi')}</span>
-                {feedbackCount}
-              </NavLink>
+              {showMyFeedback && (
+                <NavLink className="sidebar-link" to="/me/feedback-cases" title={t('Phản hồi của tôi')} data-tour-anchor="support.my_cases">
+                  <Inbox size={16} aria-hidden="true" />
+                  <span>{t('Phản hồi của tôi')}</span>
+                  {feedbackCount}
+                </NavLink>
+              )}
             </div>
 
             <div className="sidebar-group">
@@ -219,7 +232,7 @@ function Shell() {
               </NavLink>
             </div>
 
-            {encodedActiveOrgId && (
+            {encodedActiveOrgId && showOrgSection && (
               <div className="sidebar-group">
                 <p className="sidebar-group-title">{t('Tổ chức hiện tại')}</p>
                 {mayOpen('feedback') && (
@@ -247,19 +260,19 @@ function Shell() {
                       <span>{t('Nhật ký được chia sẻ')}</span>
                     </NavLink>
                 )}
-                {mayOpen('analytics') && (
+                {showAnalytics && (
                   <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/analytics`} title={t('Phân tích giáo dục')} data-tour-anchor="education.analytics">
                     <BarChart3 size={16} aria-hidden="true" />
                     <span>{t('Phân tích giáo dục')}</span>
                   </NavLink>
                 )}
-                {mayOpen('proposals') && (
+                {showProposals && (
                   <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/proposals`} title={t('Đề xuất cải tiến')} data-tour-anchor="education.proposals">
                     <ClipboardList size={16} aria-hidden="true" />
                     <span>{t('Đề xuất cải tiến')}</span>
                   </NavLink>
                 )}
-                {educationCaps.canViewYswd && (
+                {showOutcomes && (
                   <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/you-said-we-did`} title={GLOSSARY_VI.yswd} data-tour-anchor="education.yswd">
                     <ClipboardList size={16} aria-hidden="true" />
                     <span>{GLOSSARY_VI.yswd}</span>
@@ -377,7 +390,7 @@ function Shell() {
                   <p className="sidebar-group-title">{t('Phát triển cá nhân')}</p>
                   <NavLink className="sidebar-link" to="/growth/profile"><Sprout size={16} aria-hidden="true" /><span>{t('Hồ sơ & kỹ năng')}</span></NavLink>
                   <NavLink className="sidebar-link" to="/growth/pulses"><HeartPulse size={16} aria-hidden="true" /><span>{t('Check-in học tập')}</span></NavLink>
-                  <NavLink className="sidebar-link" to="/me/feedback-cases"><Inbox size={16} aria-hidden="true" /><span>{t('Phản hồi của tôi')}</span>{feedbackCount}</NavLink>
+                  {showMyFeedback && <NavLink className="sidebar-link" to="/me/feedback-cases"><Inbox size={16} aria-hidden="true" /><span>{t('Phản hồi của tôi')}</span>{feedbackCount}</NavLink>}
                 </div>
                 <div className="sidebar-group">
                   <p className="sidebar-group-title">{t('Thị trường IT')}</p>
@@ -386,16 +399,16 @@ function Shell() {
                   <NavLink className="sidebar-link" to="/market/taxonomy"><Tags size={16} aria-hidden="true" /><span>{t('Từ điển kỹ năng')}</span></NavLink>
                   <NavLink className="sidebar-link" to="/market/watchlists"><ListChecks size={16} aria-hidden="true" /><span>{t('Danh sách theo dõi')}</span></NavLink>
                 </div>
-                {encodedActiveOrgId && (
+                {encodedActiveOrgId && showOrgSection && (
                   <div className="sidebar-group">
                     <p className="sidebar-group-title">{t('Tổ chức hiện tại')}</p>
                     {mayOpen('feedback') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/feedback`}><MessageSquareText size={16} aria-hidden="true" /><span>{t('Gửi phản hồi an toàn')}</span></NavLink>}
                     {mayOpen('cases') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/cases`}><Inbox size={16} aria-hidden="true" /><span>{t('Hàng đợi hỗ trợ')}</span>{casesCount}</NavLink>}
                     {mayOpen('evidence') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/reviews/evidence`}><ClipboardCheck size={16} aria-hidden="true" /><span>{t('Duyệt minh chứng')}</span></NavLink>}
                     {mayOpen('journals') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/shared-journals`}><Inbox size={16} aria-hidden="true" /><span>{t('Nhật ký được chia sẻ')}</span></NavLink>}
-                    {mayOpen('analytics') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/analytics`}><BarChart3 size={16} aria-hidden="true" /><span>{t('Phân tích giáo dục')}</span></NavLink>}
-                    {mayOpen('proposals') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/proposals`}><ClipboardList size={16} aria-hidden="true" /><span>{t('Đề xuất cải tiến')}</span></NavLink>}
-                    {educationCaps.canViewYswd && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/you-said-we-did`}><ClipboardList size={16} aria-hidden="true" /><span>{GLOSSARY_VI.yswd}</span></NavLink>}
+                    {showAnalytics && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/analytics`}><BarChart3 size={16} aria-hidden="true" /><span>{t('Phân tích giáo dục')}</span></NavLink>}
+                    {showProposals && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/proposals`}><ClipboardList size={16} aria-hidden="true" /><span>{t('Đề xuất cải tiến')}</span></NavLink>}
+                    {showOutcomes && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/you-said-we-did`}><ClipboardList size={16} aria-hidden="true" /><span>{GLOSSARY_VI.yswd}</span></NavLink>}
                     {isOrgAdminApproved && (
                       <>
                         <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/admin/members`}><UsersRound size={16} aria-hidden="true" /><span>{t('Thành viên tổ chức')}</span></NavLink>
@@ -473,8 +486,7 @@ function Shell() {
               title={t('Trung tâm hướng dẫn')}
               data-tour-anchor="app.help"
             >
-              <CircleHelp size={17} aria-hidden="true" />
-              <span className="hidden xl:inline">{t('Hướng dẫn')}</span>
+              <CircleHelp size={20} aria-hidden="true" />
             </Link>
             <div className="hidden items-center gap-2 md:inline-flex">
               <LanguageSwitcher />
@@ -487,13 +499,12 @@ function Shell() {
               variant="quiet"
               type="button"
               className="app-topbar-logout whitespace-nowrap"
-              aria-label={t('Đăng xuất')}
+              aria-label={busy ? t('Đang thoát…') : t('Đăng xuất')}
               title={t('Đăng xuất')}
               onClick={() => handleLogout(false)}
               disabled={busy}
             >
-              <LogOut size={16} aria-hidden="true" />
-              <span className="hidden xl:inline">{busy ? t('Đang thoát…') : t('Đăng xuất')}</span>
+              <LogOut size={20} aria-hidden="true" />
             </Button>
           </div>
         </header>

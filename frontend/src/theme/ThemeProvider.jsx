@@ -7,13 +7,13 @@ import {
 } from './theme-core.js';
 
 const ThemeContext = createContext({
-  preference: 'system',
+  preference: 'light',
   resolvedTheme: 'light',
   setPreference: () => {},
 });
 
 const THEME_META_COLOR = Object.freeze({
-  light: '#faf9f6',
+  light: '#f6f8f9',
   dark: '#141716',
 });
 
@@ -35,7 +35,7 @@ function applyResolvedTheme(resolved) {
 
 export function ThemeProvider({ children }) {
   const [preference, setPreferenceState] = useState(() => (
-    typeof window !== 'undefined' ? readStoredTheme(window.localStorage) : 'system'
+    typeof window !== 'undefined' ? readStoredTheme(window.localStorage) : 'light'
   ));
   const [systemDark, setSystemDark] = useState(() => getSystemPrefersDark());
 

@@ -106,6 +106,21 @@ export function createNotificationRepository() {
     },
 
     /** Own feedback with a staff step the sender has not looked at, found by the pseudonymous reference. */
+    async hasSentFeedback(tx, senderRef) {
+      const [rows] = await tx.execute('SELECT 1 FROM feedback_sender_refs WHERE sender_ref = ? LIMIT 1', [senderRef]);
+      return rows.length > 0;
+    },
+
+    async listOwnedProposalOrganizations(tx, userId) {
+      const [rows] = await tx.execute(
+        `SELECT DISTINCT o.public_id AS organizationPublicId
+           FROM improvement_proposals p JOIN organizations o ON o.id = p.organization_id
+          WHERE p.owner_user_id = ?`,
+        [userId],
+      );
+      return rows.map((row) => row.organizationPublicId);
+    },
+
     async countFeedbackUpdates(tx, senderRef) {
       const [rows] = await tx.execute(
         `SELECT COUNT(*) AS total FROM feedback_sender_refs fsr

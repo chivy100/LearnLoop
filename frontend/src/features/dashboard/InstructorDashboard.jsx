@@ -33,8 +33,8 @@ export default function InstructorDashboard({
         description={meta.subtitle}
         helpTo="/help"
         actions={
-          <Link className={buttonStyles({ variant: 'primary' })} to={`/orgs/${encodedOrgId}/reviews/evidence`}>
-            {t('Duyệt minh chứng')}
+          <Link className={buttonStyles({ variant: 'primary' })} to={`/orgs/${encodedOrgId}/${canTeach ? 'reviews/evidence' : 'support/cases'}`}>
+            {canTeach ? t('Duyệt minh chứng') : t('Xử lý yêu cầu hỗ trợ')}
           </Link>
         }
       />
@@ -45,7 +45,7 @@ export default function InstructorDashboard({
       ) : (
         <KpiStrip
           items={[
-            { key: 'reviews', label: t('Minh chứng chờ duyệt'), value: data.evidenceReviews ? data.reviewsTotal ?? reviews.length : null, hint: t('Cần nhận xét và phản hồi'), icon: ClipboardCheck, tone: 'warning', to: `/orgs/${encodedOrgId}/reviews/evidence` },
+            canTeach && { key: 'reviews', label: t('Minh chứng chờ duyệt'), value: data.evidenceReviews ? data.reviewsTotal ?? reviews.length : null, hint: t('Cần nhận xét và phản hồi'), icon: ClipboardCheck, tone: 'warning', to: `/orgs/${encodedOrgId}/reviews/evidence` },
             { key: 'cases', label: t('Phản hồi cần hỗ trợ'), value: data.casesPage ? data.casesTotal ?? pageCount(cases.length, data.casesPage.pagination?.hasMore) : null, hint: t('Danh sách theo quyền phụ trách'), icon: Inbox, to: `/orgs/${encodedOrgId}/support/cases` },
             canTeach && { key: 'proposals', label: t('Đề xuất cải tiến'), value: data.proposals ? proposals.length : null, hint: t('Cải tiến chất lượng giảng dạy'), icon: ClipboardList, to: `/orgs/${encodedOrgId}/education/proposals` },
           ].filter(Boolean)}
@@ -56,7 +56,7 @@ export default function InstructorDashboard({
         <section className="ll-dash-panel">
           <h2 className="ll-dash-panel-title mb-3">{t('Hàng đợi ưu tiên')}</h2>
           <div className="grid gap-2.5">
-            <ActionRow to={`/orgs/${encodedOrgId}/reviews/evidence`} title={t('Duyệt minh chứng kỹ năng')} description={t('Kiểm tra liên kết dự án và đưa ra góp ý chuyên môn.')} icon={ClipboardCheck} />
+            {canTeach && <ActionRow to={`/orgs/${encodedOrgId}/reviews/evidence`} title={t('Duyệt minh chứng kỹ năng')} description={t('Kiểm tra liên kết dự án và đưa ra góp ý chuyên môn.')} icon={ClipboardCheck} />}
             <ActionRow to={`/orgs/${encodedOrgId}/support/cases`} title={t('Xử lý yêu cầu hỗ trợ')} description={t('Phản hồi an toàn cho người học trong tổ chức.')} icon={Inbox} />
             {canTeach && <ActionRow to={`/orgs/${encodedOrgId}/education/analytics`} title={t('Theo dõi phân tích lớp học')} description={t('Quan sát tín hiệu tổng hợp theo kỳ đã chốt.')} icon={BarChart3} />}
           </div>

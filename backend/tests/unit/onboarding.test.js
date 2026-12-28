@@ -270,7 +270,7 @@ test('all 7 canonical roles have strictly scoped steps, start with tour.intro, a
   const specs = [
     { role: 'learner', mustHave: ['tour.intro', 'tour.home', 'tour.learning_growth', 'tour.learner_market_jobs', 'tour.learner_community', 'tour.workflow_learner'], mustNotHave: ['tour.support_queue', 'tour.organization_members', 'tour.platform_review'] },
     { role: 'instructor', mustHave: ['tour.intro', 'tour.support_queue', 'tour.evidence_review', 'tour.instructor_education', 'tour.workflow_instructor'], mustNotHave: ['tour.organization_members', 'tour.platform_review'] },
-    { role: 'mentor', mustHave: ['tour.intro', 'tour.support_queue', 'tour.evidence_review', 'tour.workflow_instructor'], mustNotHave: ['tour.instructor_education', 'tour.organization_members', 'tour.platform_review'] },
+    { role: 'mentor', mustHave: ['tour.intro', 'tour.support_queue', 'tour.workflow_instructor'], mustNotHave: ['tour.evidence_review', 'tour.instructor_education', 'tour.organization_members', 'tour.platform_review'] },
     { role: 'org_admin', mustHave: ['tour.intro', 'tour.organization_members', 'tour.org_audit_logs', 'tour.org_education', 'tour.workflow_org_admin'], mustNotHave: ['tour.platform_review', 'tour.platform_orgs_users'] },
     { role: 'employer', mustHave: ['tour.intro', 'tour.market_insights', 'tour.employer_taxonomy', 'tour.workflow_employer'], mustNotHave: ['tour.organization_members', 'tour.platform_review', 'tour.learning_growth'] },
     { role: 'platform_admin', mustHave: ['tour.intro', 'tour.platform_orgs_users', 'tour.platform_market_ops', 'tour.platform_exceptional', 'tour.workflow_platform_admin'], mustNotHave: ['tour.platform_review', 'tour.learning_growth', 'tour.organization_members'] },

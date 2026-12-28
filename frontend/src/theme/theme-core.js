@@ -3,11 +3,11 @@ export const THEME_PREFERENCES = Object.freeze(['light', 'dark', 'system']);
 
 /**
  * Normalize persisted or user-provided theme preference.
- * Unknown or missing values fall back safely to 'system'.
+ * Unknown or missing values fall back to 'light'; following the device is a choice the user makes.
  */
 export function normalizeThemePreference(value) {
   const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  return THEME_PREFERENCES.includes(normalized) ? normalized : 'system';
+  return THEME_PREFERENCES.includes(normalized) ? normalized : 'light';
 }
 
 /**
@@ -26,7 +26,7 @@ export function readStoredTheme(storage) {
   try {
     return normalizeThemePreference(storage?.getItem?.(THEME_STORAGE_KEY));
   } catch {
-    return 'system';
+    return 'light';
   }
 }
 

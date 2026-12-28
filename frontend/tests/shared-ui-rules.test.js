@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { nameClosedAccounts } from '../src/api/closed-accounts.js';
-import { ORG_PAGES, mayOpenOrgPage, pageRefusal } from '../src/auth/page-access.js';
+import { ORG_PAGES, mayOpenOrgPage, offersOrgPage, pageRefusal } from '../src/auth/page-access.js';
 import { isFinalRefusal, isInputRefusal } from '../src/components/ui/display-hygiene.js';
 import { soleChoice } from '../src/components/ui/sole-choice.js';
 import { EN } from '../src/i18n/messages.en.js';
@@ -103,6 +103,17 @@ test('a closed account is named in the language of the reader, and written conte
 });
 
 const member = (roles, organizationStatus = 'approved') => ({ platformRoles: [], orgContexts: [{ organizationPublicId: 'org-1', organizationStatus, roles }] });
+
+test('an employer is offered an organization page only once it is shared with them', () => {
+  const employer = (sharedItems) => ({ roles: ['employer'], sharedItems });
+  assert.equal(offersOrgPage('analytics', employer([])), false);
+  assert.equal(offersOrgPage('improvements', employer([])), false);
+  assert.equal(offersOrgPage('analytics', employer(['ORG_COMPARABLE_COHORT_PULSE'])), true);
+  assert.equal(offersOrgPage('improvements', employer(['ORG_COMPARABLE_COHORT_PULSE'])), false);
+  assert.equal(offersOrgPage('improvements', employer(['ORG_PUBLISHED_OUTCOMES'])), true);
+  assert.equal(offersOrgPage('analytics', { roles: ['org_admin'] }), true);
+  assert.equal(offersOrgPage('improvements', { roles: ['learner'] }), true);
+});
 
 test('a page opened by its address is refused exactly when the menu does not offer it', () => {
   const addresses = {

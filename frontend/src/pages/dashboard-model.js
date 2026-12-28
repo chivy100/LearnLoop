@@ -24,7 +24,7 @@ export function resolveDashboardArchetype({ platformRoles = [], activeContext = 
   return 'learner';
 }
 
-export function getDashboardMeta(archetype) {
+export function getDashboardMeta(archetype, { canTeach = true } = {}) {
   switch (archetype) {
     case 'org_admin':
       return {
@@ -34,7 +34,9 @@ export function getDashboardMeta(archetype) {
     case 'instructor_mentor':
       return {
         eyebrow: t('Không gian giảng dạy & cố vấn'),
-        subtitle: t('Ưu tiên các minh chứng chờ duyệt, hàng đợi hỗ trợ người học và phân tích lớp học.'),
+        subtitle: canTeach
+          ? t('Ưu tiên các minh chứng chờ duyệt, hàng đợi hỗ trợ người học và phân tích lớp học.')
+          : t('Ưu tiên hàng đợi hỗ trợ và nhật ký người học chia sẻ với bạn.'),
       };
     case 'employer':
       return {

@@ -28,8 +28,8 @@ function createMemoryStorage(initial = {}) {
 test('theme-core normalizes preferences, resolves system mode, and persists safely', () => {
   assert.equal(normalizeThemePreference('LIGHT'), 'light');
   assert.equal(normalizeThemePreference('dark'), 'dark');
-  assert.equal(normalizeThemePreference('invalid'), 'system');
-  assert.equal(normalizeThemePreference(null), 'system');
+  assert.equal(normalizeThemePreference('invalid'), 'light');
+  assert.equal(normalizeThemePreference(null), 'light');
 
   assert.equal(resolveTheme('light', true), 'light');
   assert.equal(resolveTheme('dark', false), 'dark');
@@ -37,21 +37,21 @@ test('theme-core normalizes preferences, resolves system mode, and persists safe
   assert.equal(resolveTheme('system', false), 'light');
 
   const storage = createMemoryStorage();
-  assert.equal(readStoredTheme(storage), 'system');
+  assert.equal(readStoredTheme(storage), 'light');
   writeStoredTheme(storage, 'dark');
   assert.equal(storage.getItem(THEME_STORAGE_KEY), 'dark');
   assert.equal(readStoredTheme(storage), 'dark');
 
-  // Invalid stored value falls back to system
+  // Invalid stored value falls back to light
   const badStorage = createMemoryStorage({ [THEME_STORAGE_KEY]: 'neon' });
-  assert.equal(readStoredTheme(badStorage), 'system');
+  assert.equal(readStoredTheme(badStorage), 'light');
 
   // Throwing storage does not crash
   const brokenStorage = {
     getItem: () => { throw new Error('blocked'); },
     setItem: () => { throw new Error('quota'); },
   };
-  assert.equal(readStoredTheme(brokenStorage), 'system');
+  assert.equal(readStoredTheme(brokenStorage), 'light');
   assert.equal(writeStoredTheme(brokenStorage, 'light'), 'light');
 });
 

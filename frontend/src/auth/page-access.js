@@ -28,6 +28,21 @@ export function mayOpenOrgPage(page, roles) {
   return (allows ?? has(...wanted))(roleList(roles));
 }
 
+const SHARE_NEEDED = Object.freeze({ analytics: 'ORG_COMPARABLE_COHORT_PULSE', improvements: 'ORG_PUBLISHED_OUTCOMES' });
+
+/**
+ * Whether the menu and the home page offer this organization page. An employer reads it only once the
+ * organization shared it with them; the address itself still opens and says so.
+ */
+export function offersOrgPage(page, context) {
+  const roles = roleList(context?.roles);
+  if (!mayOpenOrgPage(page, roles)) return false;
+  const code = SHARE_NEEDED[page];
+  const employerOnlyHere = roles.includes('employer') && !roles.some((role) => ['learner', 'instructor', 'mentor', 'org_admin'].includes(role));
+  if (!code || !employerOnlyHere || !Array.isArray(context.sharedItems)) return true;
+  return context.sharedItems.includes(code);
+}
+
 /**
  * Null when the page may be opened. Otherwise why not: `reason` is 'role', 'not_member' or
  * 'org_unavailable' (then `organization` says which one), and `roles` lists the roles the page is for.

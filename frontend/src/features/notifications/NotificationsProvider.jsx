@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { getNotificationSummary } from '../../api/notifications.js';
 import { useAuth } from '../../auth/AuthProvider.jsx';
 
-const EMPTY = Object.freeze({ unread: 0, latestUnreadId: null, feedbackUpdates: 0, casesWaiting: Object.freeze([]) });
+const EMPTY = Object.freeze({ unread: 0, latestUnreadId: null, feedbackUpdates: 0, casesWaiting: Object.freeze([]), sentFeedback: false, proposalOrganizations: Object.freeze([]) });
 const POLL_MS = 60_000;
 const MIN_GAP_MS = 10_000;
 

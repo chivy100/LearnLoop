@@ -1006,7 +1006,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
       if (!authenticated) return fail(axios, config, 401, 'UNAUTHORIZED', 'Mock session is not authenticated.');
       const summary = () => {
         const unread = mockNotifications.filter((item) => !item.read);
-        return { unread: unread.length, latestUnreadId: unread[0]?.id ?? null, feedbackUpdates: 0, casesWaiting: [] };
+        return { unread: unread.length, latestUnreadId: unread[0]?.id ?? null, feedbackUpdates: 0, casesWaiting: [], sentFeedback: true, proposalOrganizations: [] };
       };
       if (method === 'get' && path === '/me/notifications/summary') return response(config, 200, summary());
       if (method === 'get' && path === '/me/notifications') {

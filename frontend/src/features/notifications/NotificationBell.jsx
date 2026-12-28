@@ -16,7 +16,7 @@ export default function NotificationBell() {
   ].filter(Boolean).join(', ');
   return (
     <NavLink to="/notifications" className="topbar-bell" aria-label={label} title={label}>
-      <Bell size={18} aria-hidden="true" />
+      <Bell size={20} aria-hidden="true" />
       {news > 0 ? <span className="topbar-bell-count" aria-hidden="true">{countText(news)}</span> : waiting > 0 && <span className="topbar-bell-dot" aria-hidden="true" />}
     </NavLink>
   );

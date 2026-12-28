@@ -269,7 +269,7 @@ const RAW_CATALOG = Object.freeze([
       'Chỉ những minh chứng được chia sẻ đúng phạm vi tổ chức mới hiển thị tại đây.',
       'Nhật ký riêng tư chỉ xem được khi người học chủ động chia sẻ liên kết.',
     ]),
-    roles: ['instructor', 'mentor'],
+    roles: ['instructor'],
     capability: 'evidence_review',
     anchor: 'organization.evidence_review',
     routePath: '/orgs/:orgId/reviews/evidence',
@@ -629,9 +629,9 @@ const RAW_CATALOG = Object.freeze([
     kind: 'tour',
     section: 'workflows',
     sectionLabel: 'Quy trình sử dụng chính',
-    title: 'Chu trình đồng hành: Duyệt minh chứng → Hỗ trợ → Cải tiến',
+    title: 'Chu trình đồng hành: Hỗ trợ → Theo dõi → Cải tiến',
     description:
-      'Phê duyệt minh chứng được chia sẻ, giải quyết hồ sơ trong hàng đợi hỗ trợ và chuyển các vấn đề lặp lại thành cải tiến Bạn nói – Chúng tôi thực hiện.',
+      'Giải quyết hồ sơ trong hàng đợi hỗ trợ, đọc nội dung người học chia sẻ và theo dõi cải tiến tại Bạn nói – Chúng tôi thực hiện. Giảng viên còn duyệt minh chứng được chia sẻ.',
     actionGuide: Object.freeze([
       'Kết hợp phản hồi thực tế với dữ liệu tổng hợp được phép xem để hỗ trợ kịp thời.',
     ]),
