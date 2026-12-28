@@ -70,6 +70,11 @@ export function findResumeIndex(tourSteps = [], resumeStepKey = null) {
   return firstIncomplete >= 0 ? firstIncomplete : 0;
 }
 
+/** The server offers no guide for a page the person may not open; there is nothing to retry. */
+export function isNoGuideForThisPage(error) {
+  return [403, 404].includes(error?.response?.status);
+}
+
 export async function prepareTourSteps(steps, isAnchorAvailable, onSkipUnavailable) {
   const available = [];
   const skipped = [];

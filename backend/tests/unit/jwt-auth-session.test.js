@@ -1516,6 +1516,35 @@ test('[IN-MEMORY MOCK] REF-01 & REF-02: Login -> Protected /me/contexts -> Atomi
   assert.equal(refT1Res.status, 200);
 });
 
+test('[IN-MEMORY MOCK] a refresh already on its way when another one rotates the cookie is asked to retry, not treated as theft', async (t) => {
+  let currentEpochMs = Date.parse('2026-12-15T12:00:00.000Z');
+  const ctx = await startTestHttpServer({ nowFn: () => new Date(currentEpochMs) });
+  t.after(() => ctx.close());
+  const session = await registerVerifyAndLogin(ctx);
+  const refresh = (value) => fetch(`${ctx.baseUrl}/api/v1/auth/refresh`, {
+    method: 'POST',
+    headers: { origin: ALLOWED_ORIGIN, 'x-csrf-protection': '1', cookie: `${REFRESH_COOKIE_NAME}=${value}` },
+  });
+  currentEpochMs += 5_000;
+  const winner = await refresh(session.refreshCookie.value);
+  assert.equal(winner.status, 200);
+  const next = extractNamedCookiePair(extractSetCookieRawValues(winner), REFRESH_COOKIE_NAME).value;
+
+  // The loser read its clock before it waited for the lock: earlier than the rotation it now sees.
+  currentEpochMs -= 40;
+  const loser = await refresh(session.refreshCookie.value);
+  assert.equal(loser.status, 409);
+  assert.equal((await loser.json()).error.code, 'CONCURRENT_REFRESH_RETRY');
+  currentEpochMs += 100;
+  assert.equal((await refresh(next)).status, 200);
+
+  // A difference far larger than the window is not two tabs racing: still refused.
+  currentEpochMs -= 60_000;
+  const stale = await refresh(session.refreshCookie.value);
+  assert.equal(stale.status, 401);
+  assert.equal((await stale.json()).error.code, 'TOKEN_REUSE_DETECTED');
+});
+
 test('[IN-MEMORY MOCK] REF-03 & REF-04: Ancestor replay within <=2s, 3rd+ grace hit & >2s expired grace revoke entire family (401 TOKEN_REUSE_DETECTED + audit)', async (t) => {
   let currentEpochMs = Date.parse('2026-12-15T12:00:00.000Z');
   const ctx = await startTestHttpServer({ nowFn: () => new Date(currentEpochMs) });

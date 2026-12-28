@@ -912,7 +912,9 @@ export function createAuthRepository({ dbGateway, auditWriter, logger = null }) 
         const successorIsStillActive = successorRow?.status === 'active';
         const graceHits = Number(session.grace_hit_count ?? 0);
 
-        if (elapsedMs >= 0 && elapsedMs <= graceWindowMs && graceHits < maxGraceHits && successorIsStillActive) {
+        // nowMs was read before this request waited for the lock, so a request racing the one that rotated
+        // the token can see a rotation slightly later than its own clock. Either side of it is the same race.
+        if (Math.abs(elapsedMs) <= graceWindowMs && graceHits < maxGraceHits && successorIsStillActive) {
           const succIdleMs =
             successorRow.idle_expires_at instanceof Date
               ? successorRow.idle_expires_at.getTime()

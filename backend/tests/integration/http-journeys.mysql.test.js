@@ -126,6 +126,17 @@ test('[GATED MYSQL INTEGRATION] main journeys over HTTP', {
     await post(who, '/auth/refresh', {}, { status: 401 });
   });
 
+  await t.test('two tabs refreshing at the same moment keep the session', async () => {
+    const who = await join('twotabs');
+    for (let round = 0; round < 6; round += 1) {
+      await login(who);
+      const tabs = [{ ...who }, { ...who }];
+      await Promise.all(tabs.map((tab) => post(tab, '/auth/refresh', {}, { status: [200, 409] })));
+      const winner = tabs.find((tab) => tab.cookie !== who.cookie);
+      await post(winner, '/auth/refresh', {});
+    }
+  });
+
   await t.test('an organization is opened, and a direct assignment is announced to the person', async () => {
     orgId = (await post(admin, '/admin/orgs', { name: `Org ${run}`, stepUpPassword: PASSWORD })).organizationId;
     await patch(admin, `/admin/orgs/${orgId}/status`, { status: 'approved', reason: 'Checked', stepUpPassword: PASSWORD }, { status: 409 });

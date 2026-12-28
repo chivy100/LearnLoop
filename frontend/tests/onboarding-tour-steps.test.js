@@ -4,6 +4,7 @@ import {
   findResumeIndex,
   findTourAnchor,
   groupTourSections,
+  isNoGuideForThisPage,
   prepareTourSteps,
   resolveOnboardingRoute,
   waitForTourAnchor,
@@ -73,4 +74,11 @@ test('missing tour anchors are persisted as skipped; completed steps are not dow
   assert.deepEqual(result.available.map((step) => step.key), ['tour.visible']);
   assert.deepEqual(result.skipped.map((step) => step.key), ['tour.hidden', 'tour.already-complete']);
   assert.deepEqual(updates, ['tour.hidden']);
+});
+
+test('a page the person may not open has no guide, which is not a failure to report', () => {
+  assert.equal(isNoGuideForThisPage({ response: { status: 403 } }), true);
+  assert.equal(isNoGuideForThisPage({ response: { status: 404 } }), true);
+  assert.equal(isNoGuideForThisPage({ response: { status: 500 } }), false);
+  assert.equal(isNoGuideForThisPage(new Error('network')), false);
 });

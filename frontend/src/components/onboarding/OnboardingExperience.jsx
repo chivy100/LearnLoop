@@ -13,6 +13,7 @@ import {
   findPageHeading,
   findResumeIndex,
   findTourAnchor,
+  isNoGuideForThisPage,
   resolveOnboardingRoute,
   waitForTourAnchor,
 } from './tour-steps.js';
@@ -122,8 +123,8 @@ export default function OnboardingExperience() {
         return response;
       }
       return null;
-    } catch {
-      if (sequence === requestSequenceRef.current) setError(true);
+    } catch (failure) {
+      if (sequence === requestSequenceRef.current && !isNoGuideForThisPage(failure)) setError(true);
       return null;
     } finally {
       if (sequence === requestSequenceRef.current) setLoading(false);
