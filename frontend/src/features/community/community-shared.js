@@ -70,3 +70,7 @@ export function formatTimestamp(value) {
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleDateString(intlLocale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
+
+/** A group's discussion opens for its members, and for anyone when the group is public. */
+export const mayOpenGroup = (group) => group.visibility === 'public'
+  || Boolean(group.viewerRoleCode || (group.membershipStatus === 'active' && group.roleCode));

@@ -175,12 +175,12 @@
 
   /* Typography helpers — strictly real weights (Newsreader 400/600; Be Vietnam Pro 400/500/600/700) */
   .font-editorial {
-    font-family: "Newsreader", Georgia, "Times New Roman", Times, serif;
+    font-family: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     font-weight: 600;
     letter-spacing: -0.01em;
   }
   .font-editorial-body {
-    font-family: "Newsreader", Georgia, "Times New Roman", Times, serif;
+    font-family: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     font-weight: 400;
   }
   .eyebrow {

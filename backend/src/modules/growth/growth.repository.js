@@ -8,6 +8,26 @@ import { runListQuery } from '../../shared/list-query.js';
 const ROLE_POSTINGS = `FROM job_postings j JOIN data_sources s ON s.id = j.data_source_id
   WHERE j.canonical_role_id = ? AND s.source_kind = ? AND j.is_active = 1 AND s.status = 'verified_active'`;
 
+/**
+ * Who may open the profile of `target`: its owner, or someone who shares an active study group with them.
+ * Takes the viewer's user id three times. Community names link to a profile only when this holds.
+ */
+export const PROFILE_OPEN_TO_VIEWER = `(target.id = ? OR EXISTS (
+                SELECT 1 FROM group_memberships viewer_group
+                JOIN study_groups sg ON sg.id = viewer_group.study_group_id AND sg.status = 'active'
+                JOIN group_memberships target_group ON target_group.study_group_id = sg.id
+                WHERE viewer_group.user_id = ? AND viewer_group.status = 'active'
+                  AND target_group.user_id = target.id AND target_group.status = 'active'
+                  AND (sg.visibility <> 'org_restricted' OR EXISTS (
+                    SELECT 1 FROM organizations org
+                    JOIN org_memberships viewer_org ON viewer_org.organization_id = org.id AND viewer_org.user_id = ? AND viewer_org.status = 'active'
+                    JOIN org_memberships target_org ON target_org.organization_id = org.id AND target_org.user_id = target.id AND target_org.status = 'active'
+                    WHERE org.id = sg.organization_id AND org.status = 'approved'
+                      AND EXISTS (SELECT 1 FROM membership_roles mr WHERE mr.org_membership_id = viewer_org.id AND mr.status = 'active' AND mr.role_code IN ('learner', 'instructor', 'mentor', 'org_admin'))
+                      AND EXISTS (SELECT 1 FROM membership_roles mr WHERE mr.org_membership_id = target_org.id AND mr.status = 'active' AND mr.role_code IN ('learner', 'instructor', 'mentor', 'org_admin'))
+                  ))
+              ))`;
+
 const PROFILE_COLUMNS = Object.freeze({
   headline: 'headline',
   bio: 'bio',
@@ -313,21 +333,7 @@ export function createGrowthRepository() {
         `SELECT target.id, target.display_name
              FROM users target
             WHERE target.public_id = ? AND target.status = 'active'
-              AND (target.id = ? OR EXISTS (
-                SELECT 1 FROM group_memberships viewer_group
-                JOIN study_groups sg ON sg.id = viewer_group.study_group_id AND sg.status = 'active'
-                JOIN group_memberships target_group ON target_group.study_group_id = sg.id
-                WHERE viewer_group.user_id = ? AND viewer_group.status = 'active'
-                  AND target_group.user_id = target.id AND target_group.status = 'active'
-                  AND (sg.visibility <> 'org_restricted' OR EXISTS (
-                    SELECT 1 FROM organizations org
-                    JOIN org_memberships viewer_org ON viewer_org.organization_id = org.id AND viewer_org.user_id = ? AND viewer_org.status = 'active'
-                    JOIN org_memberships target_org ON target_org.organization_id = org.id AND target_org.user_id = target.id AND target_org.status = 'active'
-                    WHERE org.id = sg.organization_id AND org.status = 'approved'
-                      AND EXISTS (SELECT 1 FROM membership_roles mr WHERE mr.org_membership_id = viewer_org.id AND mr.status = 'active' AND mr.role_code IN ('learner', 'instructor', 'mentor', 'org_admin'))
-                      AND EXISTS (SELECT 1 FROM membership_roles mr WHERE mr.org_membership_id = target_org.id AND mr.status = 'active' AND mr.role_code IN ('learner', 'instructor', 'mentor', 'org_admin'))
-                  ))
-              )) LIMIT 1`,
+              AND ${PROFILE_OPEN_TO_VIEWER} LIMIT 1`,
         [publicUserRef, viewerUserId, viewerUserId, viewerUserId],
       );
       return rows[0] ?? null;

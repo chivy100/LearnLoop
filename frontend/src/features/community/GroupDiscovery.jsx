@@ -7,7 +7,7 @@ import Button from '../../components/ui/button.jsx';
 import { cleanSyntheticTitle, getInitials } from '../../components/ui/display-hygiene.js';
 import { Link } from 'react-router-dom';
 import { communityApi } from '../../api/community.js';
-import { GROUP_ROLE_LABELS, VISIBILITY_META, visibilityLabel } from './community-shared.js';
+import { GROUP_ROLE_LABELS, VISIBILITY_META, visibilityLabel, mayOpenGroup } from './community-shared.js';
 
 export default function GroupDiscovery({
   activeTopic,
@@ -84,7 +84,7 @@ export default function GroupDiscovery({
               item.waitingReportCount > 0 && t('{total} báo cáo chờ xử lý', { total: item.waitingReportCount }),
             ].filter(Boolean);
             const pending = item.membershipStatus === 'pending';
-            const canOpen = item.visibility === 'public' || joined;
+            const canOpen = mayOpenGroup(item);
             return (
               <article className="ll-group-card" key={item.publicId}>
                 <div className="flex items-start justify-between gap-3">

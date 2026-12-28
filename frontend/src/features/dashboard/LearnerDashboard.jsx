@@ -12,6 +12,7 @@ import { SkeletonCardList, SkeletonKpiStrip } from '../../components/ui/skeleton
 import { HorizontalBarChart, KpiStrip, MilestoneTimeline, ProgressRing, StatusDistributionBar } from '../../components/ui/data-viz.jsx';
 import EmptyState from '../../components/ui/empty-state.jsx';
 import ProvenanceBadge from '../../components/ui/provenance-badge.jsx';
+import { mayOpenGroup } from '../community/community-shared.js';
 import ActionRow from './ActionRow.jsx';
 import SharedWithEmployer from './SharedWithEmployer.jsx';
 
@@ -228,12 +229,12 @@ export default function LearnerDashboard({
               <p data-empty className="text-sm text-muted">{t('Chưa có nhóm học tập công khai.')}</p>
             ) : (
               <div className="grid gap-2.5">
-                {groups.slice(0, 2).map((grp) => (
+                {[...groups].sort((a, b) => Number(mayOpenGroup(b)) - Number(mayOpenGroup(a))).slice(0, 2).map((grp) => (
                   <ActionRow
                     key={grp.publicId}
-                    to={`/community/groups/${encodeURIComponent(grp.publicId)}`}
+                    to={mayOpenGroup(grp) ? `/community/groups/${encodeURIComponent(grp.publicId)}` : '/community/groups'}
                     title={cleanSyntheticTitle(grp.name)}
-                    description={grp.topic || t('Nhóm học tập cộng đồng')}
+                    description={mayOpenGroup(grp) ? grp.topic || t('Nhóm học tập cộng đồng') : t('Bạn chưa tham gia. Mở danh sách nhóm để xin vào.')}
                     icon={UsersRound}
                   />
                 ))}

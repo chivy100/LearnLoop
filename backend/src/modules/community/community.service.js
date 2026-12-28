@@ -621,10 +621,15 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
         const paging = result.found ? { pagination: result.found.pagination } : {};
         if (posts.length === 0) return { group: publicGroup(group), posts: [], comments: [], ...paging };
         const comments = await repository.listRankedCommentsForPosts(tx, { postIds: posts.map((post) => post.id), viewerUserId });
+        // A name carries its profile reference only where this reader can open that profile.
+        const open = new Set(viewerUserId ? await repository.listOpenProfiles(tx, {
+          viewerUserId, publicIds: [...new Set([...posts, ...comments].map((item) => item.authorPublicId).filter(Boolean))],
+        }) : []);
+        const linked = (item) => ({ ...item, authorPublicId: open.has(item.authorPublicId) ? item.authorPublicId : null });
         return {
           group: publicGroup(group), ...paging,
-          posts: posts.map((post) => ({ ...post, isMine: Number(post.isMine ?? 0) === 1, viewerReaction: viewerUserId ? normalizeViewerReaction(post.viewerReaction) : null })),
-          comments: comments.map((comment) => ({ ...comment, isMine: Number(comment.isMine ?? 0) === 1, viewerReaction: viewerUserId ? normalizeViewerReaction(comment.viewerReaction) : null })),
+          posts: posts.map(linked).map((post) => ({ ...post, isMine: Number(post.isMine ?? 0) === 1, viewerReaction: viewerUserId ? normalizeViewerReaction(post.viewerReaction) : null })),
+          comments: comments.map(linked).map((comment) => ({ ...comment, isMine: Number(comment.isMine ?? 0) === 1, viewerReaction: viewerUserId ? normalizeViewerReaction(comment.viewerReaction) : null })),
         };
       };
       if (!authContext?.userId) {

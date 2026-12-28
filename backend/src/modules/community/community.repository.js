@@ -1,3 +1,4 @@
+import { PROFILE_OPEN_TO_VIEWER } from '../growth/growth.repository.js';
 import { policyParameters } from '../../config/policy-parameters.js';
 import { runListQuery } from '../../shared/list-query.js';
 import { holdsInternalRoleSql, internalMemberSql } from './group-owner-rule.js';
@@ -378,6 +379,17 @@ export function createCommunityRepository() {
     async findPublicGroupId(tx, groupPublicId) {
       const [rows] = await tx.execute("SELECT id FROM study_groups WHERE public_id = ? AND visibility = 'public' AND status = 'active' LIMIT 1", [groupPublicId]);
       return rows[0] ?? null;
+    },
+
+    async listOpenProfiles(tx, { viewerUserId, publicIds }) {
+      if (!publicIds.length) return [];
+      const [rows] = await tx.execute(
+        `SELECT target.public_id AS publicId FROM users target
+          WHERE target.public_id IN (${publicIds.map(() => '?').join(', ')}) AND target.status = 'active'
+            AND ${PROFILE_OPEN_TO_VIEWER}`,
+        [...publicIds, viewerUserId, viewerUserId, viewerUserId],
+      );
+      return rows.map((row) => row.publicId);
     },
 
     async listThreadPosts(tx, { groupId, viewerUserId = null, pageSize, pageOffset, list = null }) {

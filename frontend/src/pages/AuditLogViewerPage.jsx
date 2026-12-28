@@ -309,7 +309,7 @@ function columnsFor(scope) {
       render: (item) => new Date(item.createdAt).toLocaleString(intlLocale()),
     },
     { key: 'actor', label: t('Người thực hiện'), cellClassName: 'break-words', render: actorLabel },
-    { key: 'actionType', label: t('Hành động'), rowHeader: true, render: (item) => actionLabel(item.actionType) },
+    { key: 'actionType', label: t('Hành động'), rowHeader: true, cellClassName: 'sm:whitespace-nowrap', render: (item) => actionLabel(item.actionType) },
     {
       key: 'target',
       label: t('Đối tượng'),

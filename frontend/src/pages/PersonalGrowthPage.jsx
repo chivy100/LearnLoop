@@ -334,6 +334,12 @@ export default function PersonalGrowthPage() {
     ];
   }, [state.skills]);
 
+  // Coming from the gap analysis, the milestone name is already filled in.
+  const plannedTitle = location.state?.itemTitle;
+  useEffect(() => {
+    if (plannedTitle) setForm((current) => ({ ...current, itemTitle: String(plannedTitle).slice(0, 200) }));
+  }, [location.key, plannedTitle]);
+
   const gapChartItems = useMemo(() => (state.gap?.items || []).map((item) => {
     const isMet = item.status === 'met' || item.evidenceState === 'verified';
     return {

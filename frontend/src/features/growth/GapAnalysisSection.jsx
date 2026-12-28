@@ -86,6 +86,17 @@ export default function GapAnalysisSection({
             sourceNote={t('Phân tích tất định dựa trên kỹ năng bạn đã khai báo và khung kỹ năng chuẩn. Khung chuẩn chưa quy định mức thành thạo, nên không kỹ năng nào được kết luận là đã đạt. Không dùng AI và không đọc nhật ký.')}
             emptyMessage={t('Chưa có dữ liệu trọng số kỹ năng cho mục tiêu này.')}
           />
+          {(state.gap.items || []).some((item) => item.status === 'missing') && (
+            <Card className="content-card">
+              <h2 className="mt-0">{t('Đưa kỹ năng còn thiếu vào lộ trình')}</h2>
+              <p className="muted-copy text-sm">{t('Chọn một kỹ năng, tên mốc học tập sẽ được điền sẵn ở trang Lộ trình.')}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {state.gap.items.filter((item) => item.status === 'missing').map((item) => (
+                  <Link key={item.canonicalSkillId} className="ll-pill-tab" to="/growth/roadmap" state={{ itemTitle: t('Học {name}', { name: item.name }) }}>{item.name}</Link>
+                ))}
+              </div>
+            </Card>
+          )}
           <MarketDemandCard market={state.gap.market} />
         </>
       ) : (

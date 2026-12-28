@@ -12,6 +12,17 @@ import PageHeader from '../components/ui/page-header.jsx';
 import { t } from '../i18n/locale.js';
 import { caseStatusLabel } from '../features/support/case-status.js';
 
+// The stored value stays Vietnamese in every language, so reports count one concern once.
+const TOPICS = Object.freeze([
+  ['Nội dung bài giảng', t('Nội dung bài giảng')],
+  ['Bài tập và đánh giá', t('Bài tập và đánh giá')],
+  ['Tiến độ học tập', t('Tiến độ học tập')],
+  ['Lịch học và lịch kiểm tra', t('Lịch học và lịch kiểm tra')],
+  ['Công cụ và tài liệu học', t('Công cụ và tài liệu học')],
+  ['Động lực và áp lực học tập', t('Động lực và áp lực học tập')],
+]);
+const OTHER = 'other';
+
 const EMPTY_FORM = Object.freeze({ targetRecipientId: '', topic: '', body: '', disclosureConfirmed: false });
 
 export default function FeedbackSubmitPage() {
@@ -19,6 +30,7 @@ export default function FeedbackSubmitPage() {
   // A check-in that asks for help brings its topic and note along; the sender still reviews and sends them.
   const { state: draft } = useLocation();
   const [form, setForm] = useState({ ...EMPTY_FORM, topic: String(draft?.topic ?? '').slice(0, 160), body: String(draft?.body ?? '') });
+  const [otherTopic, setOtherTopic] = useState(() => Boolean(form.topic) && !TOPICS.some(([value]) => value === form.topic));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
@@ -124,15 +136,35 @@ export default function FeedbackSubmitPage() {
             />
             <label className="field" htmlFor="feedback-topic">
               <span>{t('Chủ đề')}</span>
-              <Input
+              <select
                 id="feedback-topic"
-                name="topic"
-                maxLength={160}
+                name="topicChoice"
                 required
-                value={form.topic}
-                onChange={(event) => setForm({ ...form, topic: event.target.value })}
-              />
+                value={otherTopic ? OTHER : form.topic}
+                onChange={(event) => {
+                  const other = event.target.value === OTHER;
+                  setOtherTopic(other);
+                  setForm({ ...form, topic: other ? '' : event.target.value });
+                }}
+              >
+                <option value="">{t('Chọn chủ đề')}</option>
+                {TOPICS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                <option value={OTHER}>{t('Khác')}</option>
+              </select>
             </label>
+            {otherTopic && (
+              <label className="field" htmlFor="feedback-topic-other">
+                <span>{t('Ghi chủ đề của bạn')}</span>
+                <Input
+                  id="feedback-topic-other"
+                  name="topic"
+                  maxLength={160}
+                  required
+                  value={form.topic}
+                  onChange={(event) => setForm({ ...form, topic: event.target.value })}
+                />
+              </label>
+            )}
             <label className="field" htmlFor="feedback-body">
               <span>{t('Nội dung phản hồi')}</span>
               <textarea
