@@ -57,12 +57,12 @@ Lần đăng nhập đầu của mỗi tài khoản có hộp chào mừng, bấ
 | 4 | Mở **Báo cáo thị trường** (giữ chế độ **Demo**), bấm **Diễn giải báo cáo** | Phần diễn giải theo quy tắc, có nhắc cỡ mẫu nhỏ |
 | 5 | Mở **Mục tiêu nghề nghiệp**, xem hoặc thêm mục tiêu chính | Mục tiêu dùng làm cơ sở phân tích |
 | 6 | Mở **Phân tích khoảng trống** | Kỹ năng còn thiếu hoặc chưa có minh chứng |
-| 7 | Mở **Lộ trình học**, tạo lộ trình (có thể **Đổi tên** sau đó) | Tải lại trang vẫn còn |
+| 7 | Mở **Lộ trình học**, tạo lộ trình (có thể **Chỉnh sửa** sau đó) | Tải lại trang vẫn còn |
 
 ### 3.2. Phản hồi hạn chế danh tính: nhiều vai trò cùng tham gia
 
 1. `learner-a01` chọn tổ chức, gửi phản hồi cho Demo Mentor.
-2. `mentor` mở hàng đợi xử lý, lần lượt bấm **Phân loại**, **Nhận xử lý**, **Bắt đầu xử lý**, **Phản hồi**. Người xử lý không thấy tên người gửi.
+2. `mentor` mở hàng đợi xử lý, lần lượt bấm **Nhận xử lý**, **Bắt đầu xử lý**, **Phản hồi**. Người xử lý không thấy tên người gửi.
 3. `learner-a01` mở **Phản hồi của tôi**, đọc câu trả lời, chấm điểm và **Xác nhận đã giải quyết**.
 
 ### 3.3. Các tình huống lỗi nên trình diễn

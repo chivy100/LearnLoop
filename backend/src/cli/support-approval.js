@@ -1,9 +1,10 @@
 // Out-of-app tool of the independent Security & Privacy Approver.
 // Runs as learnloop_approver, which can only execute the issue, revoke and release routines.
-//   node src/cli/support-approval.js issue --case <caseRef> --executor <userPublicId> --approver <name> [--ttl 15]
+// Run from backend/ with APPROVER_DB_PASSWORD set; the database address comes from the root .env.
+//   node --env-file=../.env src/cli/support-approval.js issue --case <caseRef> --executor <userPublicId> --approver <name> [--ttl 15]
 //        [--defer-reason "<why the sender is not told yet>" --follow-up-days 30]
-//   node src/cli/support-approval.js revoke --id <approvalId> --reason-code <CODE> --approver <name>
-//   node src/cli/support-approval.js release-notice --id <approvalId> --approver <name>
+//   node --env-file=../.env src/cli/support-approval.js revoke --id <approvalId> --reason-code <CODE> --approver <name>
+//   node --env-file=../.env src/cli/support-approval.js release-notice --id <approvalId> --approver <name>
 import { createHash, randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import mysql from 'mysql2/promise';

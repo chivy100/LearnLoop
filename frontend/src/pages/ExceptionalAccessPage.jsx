@@ -148,7 +148,7 @@ export default function ExceptionalAccessPage() {
                   <>
                     <p className="mt-3 text-text-secondary">{t('Người phê duyệt chạy lệnh này (đã điền sẵn hồ sơ và mã của bạn, chỉ thay tên của họ):')}</p>
                     <code className="mt-1 block overflow-x-auto rounded-lg border border-hairline bg-surface p-2 text-xs">
-                      {`node --env-file=.env src/cli/support-approval.js issue --case ${item.caseRef} --executor ${requests.executorPublicId} --approver <name>`}
+                      {`node --env-file=../.env src/cli/support-approval.js issue --case ${item.caseRef} --executor ${requests.executorPublicId} --approver <name>`}
                     </code>
                     {declineId === item.id ? (
                       <form className="mt-3 grid gap-2" onSubmit={decline}>
