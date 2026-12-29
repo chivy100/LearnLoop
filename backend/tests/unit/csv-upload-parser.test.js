@@ -117,7 +117,8 @@ test('rejects client-selectable legacy duplicate policies', async () => {
   assert.equal(response.body.error.code, 'VALIDATION_ERROR');
 });
 
-test('accepts exactly 5,000,000 CSV bytes and rejects one byte over the cap', async () => {
+test('accepts exactly 5 MB of CSV and rejects one byte over the cap', async () => {
+  assert.equal(CSV_IMPORT_LIMITS.csvBytes, 5_242_880);
   const exactCsv = Buffer.concat([Buffer.from('h\n'), Buffer.alloc(CSV_IMPORT_LIMITS.csvBytes - 2, 0x61)]);
   const exact = await post(multipart([filePart(exactCsv)]));
   assert.equal(exact.status, 200);

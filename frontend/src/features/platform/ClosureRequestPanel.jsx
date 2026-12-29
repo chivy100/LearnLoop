@@ -9,6 +9,7 @@ import ClosureEffects from '../account/ClosureEffects.jsx';
 import { closureBlockers } from '../account/closure-model.js';
 import { useClosurePreview } from '../account/useClosurePreview.js';
 import GroupSuccessorPicker from '../community/GroupSuccessorPicker.jsx';
+import Toast from '../../components/ui/toast.jsx';
 
 /** One Platform Admin asks for an account to be closed; nothing changes until another one confirms. */
 export default function ClosureRequestPanel({ user, version = 0, onChanged }) {
@@ -55,7 +56,7 @@ export default function ClosureRequestPanel({ user, version = 0, onChanged }) {
       <CanonicalErrorAlert error={previewError} onRetry={reload} />
       {!preview && !previewError && <p className="text-sm text-muted" role="status">{t('Đang kiểm tra những gì sẽ thay đổi…')}</p>}
       <CanonicalErrorAlert error={error} />
-      {notice && <p className="notice" role="status">{notice}</p>}
+      {notice && <Toast>{notice}</Toast>}
       {waiting && (
         <StatusNotice variant="info" title={t('Đang chờ xác nhận')}>
           {t('{name} đã đề nghị đóng tài khoản này. Hết hạn {date}. Xem ở mục "Quyền nền tảng" bên dưới.', { name: waiting.requesterName, date: new Date(waiting.expiresAt).toLocaleDateString(intlLocale()) })}

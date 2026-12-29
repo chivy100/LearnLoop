@@ -8,14 +8,15 @@ import { useAuth } from '../auth/AuthProvider.jsx';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
 import Button from '../components/ui/button.jsx';
 import PageHeader from '../components/ui/page-header.jsx';
-import StatusNotice from '../components/ui/status-notice.jsx';
 import { SkeletonCardList } from '../components/ui/skeleton.jsx';
 import { cleanSyntheticTitle } from '../components/ui/display-hygiene.js';
 import { t } from '../i18n/locale.js';
 import GroupThread from '../features/community/GroupThread.jsx';
 import GroupDiscovery from '../features/community/GroupDiscovery.jsx';
+import GuestGroupGate from '../features/community/GuestGroupGate.jsx';
 import CommunityDialogs from '../features/community/CommunityDialogs.jsx';
 import { VISIBILITY_META } from '../features/community/community-shared.js';
+import Toast from '../components/ui/toast.jsx';
 
 export default function CommunityPage() {
   const { groupId } = useParams();
@@ -91,14 +92,24 @@ export default function CommunityPage() {
     [key]: event.target.type === 'checkbox' ? event.target.checked : event.target.value,
   }));
 
+  const shownGroupRef = useRef(null);
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    // Another group's details must not stay on screen when this one cannot be opened.
+    if (shownGroupRef.current !== groupId) {
+      shownGroupRef.current = groupId;
+      setGroup(null);
+      setThread({ posts: [], comments: [] });
+      setMembers([]);
+      setJoinRequests({ items: [], hasMore: false });
+    }
     try {
       if (groupId) {
         const groupResult = await communityApi.getGroup(groupId);
         setGroup(groupResult);
-        setThread(await communityApi.listGroupPosts(groupId, { params: postParams }));
+        // What people wrote is for signed-in readers; a guest gets the group's description only.
+        if (status === 'authenticated') setThread(await communityApi.listGroupPosts(groupId, { params: postParams }));
         const runsGroup = groupResult?.status !== 'archived' && ['group_owner', 'group_moderator'].includes(groupResult?.viewerRoleCode);
         if (runsGroup) {
           setMembers(await communityApi.listGroupMembers(groupId, { params: memberList.params }));
@@ -134,14 +145,8 @@ export default function CommunityPage() {
   }, [groups]);
   const topics = knownTopics;
 
-  const filteredGroups = useMemo(() => {
-    const needle = searchQuery.trim().toLowerCase();
-    return groups.filter((item) => {
-      if (activeTopic !== 'all' && item.topic !== activeTopic) return false;
-      if (!needle) return true;
-      return `${item.name || ''} ${item.topic || ''} ${item.description || ''}`.toLowerCase().includes(needle);
-    });
-  }, [groups, activeTopic, searchQuery]);
+  // The Backend filters by topic and search, so the last answer stays on screen until the next one arrives.
+  const filteredGroups = groups;
 
   async function submit(event, action) {
     event?.preventDefault?.();
@@ -207,7 +212,9 @@ export default function CommunityPage() {
         description={
           groupId
             ? (cleanSyntheticTitle(group?.description) || t('Không gian trao đổi chuyên môn, hỏi đáp và đồng hành cùng người học IT.'))
-            : t('Khám phá nhóm học tập theo chủ đề, đọc thảo luận từ cộng đồng và chia sẻ kinh nghiệm của bạn.')
+            : status === 'authenticated'
+              ? t('Khám phá nhóm học tập theo chủ đề, đọc thảo luận từ cộng đồng và chia sẻ kinh nghiệm của bạn.')
+              : t('Xem các nhóm học tập theo chủ đề. Đăng nhập để đọc thảo luận và tham gia.')
         }
         breadcrumbs={groupId ? [{ label: t('Cộng đồng'), to: '/community' }, { label: groupTitle }] : []}
         actions={
@@ -216,7 +223,7 @@ export default function CommunityPage() {
               <ShieldCheck size={15} aria-hidden="true" />
               <span>{t('Quy ước')}</span>
             </Button>
-            {groupId && status === 'authenticated' && !archived && (
+            {groupId && group && status === 'authenticated' && !archived && (
               <Button
                 type="button"
                 variant="primary"
@@ -248,11 +255,13 @@ export default function CommunityPage() {
 
       <CanonicalErrorAlert error={error} onRetry={load} busy={loading} />
       {!createGroupOpen && !composerOpen && !reportTarget && <CanonicalErrorAlert error={actionError} />}
-      {notice && <StatusNotice variant="success" onDismiss={() => setNotice('')}>{notice}</StatusNotice>}
+      {notice && <Toast onDismiss={() => setNotice('')}>{notice}</Toast>}
 
-      {loading ? (
+      {loading && (groupId ? !group : groupsPagination === null && groups.length === 0) ? (
         <SkeletonCardList count={3} />
-      ) : groupId ? (
+      ) : groupId && status !== 'authenticated' ? group && (
+        <GuestGroupGate groupId={groupId} />
+      ) : groupId ? group && (
         /* ---------- GROUP DETAIL & DISCUSSION FEED ---------- */
         <GroupThread
           memberList={memberList}
@@ -288,7 +297,6 @@ export default function CommunityPage() {
       ) : (
         /* ---------- COMMUNITY HOME & DISCOVERY HUB ---------- */
         <>
-          <ListControls list={groupList} hideSearch label={t('Sắp xếp nhóm')} sorts={[['createdAt', t('Thời điểm tạo')], ['name', t('Tên')], ['members', t('Số thành viên')]]} pagination={groupsPagination} />
           <GroupDiscovery
             activeTopic={activeTopic}
             busy={busy}
@@ -303,6 +311,7 @@ export default function CommunityPage() {
             setSearchQuery={setSearchQuery}
             status={status}
             submit={submit}
+            toolbar={<ListControls list={groupList} hideSearch label={t('Sắp xếp nhóm')} sorts={[['createdAt', t('Thời điểm tạo')], ['name', t('Tên')], ['members', t('Số thành viên')]]} pagination={groupsPagination} />}
             topics={topics}
           />
         </>

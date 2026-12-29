@@ -1,28 +1,6 @@
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import {
-  BarChart3,
-  CircleHelp,
-  ClipboardCheck,
-  ClipboardList,
-  HeartPulse,
-  House,
-  Inbox,
-  ListChecks,
-  LogOut,
-  Menu,
-  MessageSquareText,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Search,
-  ShieldAlert,
-  ShieldCheck,
-  Sprout,
-  Tags,
-  Upload,
-  UserRound,
-  UsersRound,
-  X, School } from 'lucide-react';
+import { BarChart3, CircleHelp, ClipboardCheck, HeartPulse, House, Inbox, LogOut, Menu, MessageSquareText, PanelLeftClose, PanelLeftOpen, Search, ShieldAlert, ShieldCheck, Sprout, Tags, Upload, UsersRound, X, School, NotebookPen, Lightbulb, Megaphone, UserCog, FileClock, Building2, Contact, ScrollText, Database, BookMarked, Bookmark, CircleUserRound } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import SkipLink from './SkipLink.jsx';
 import BrandLogo from './BrandLogo.jsx';
@@ -42,6 +20,7 @@ import { GLOSSARY_VI } from '../i18n/vi.js';
 import { t } from '../i18n/locale.js';
 import { orgIdFromPath } from '../features/workspace-path.js';
 import NotificationsProvider, { useNotifications } from '../features/notifications/NotificationsProvider.jsx';
+import NavGroup from './NavGroup.jsx';
 import NotificationBell, { MenuCount } from '../features/notifications/NotificationBell.jsx';
 
 const SIDEBAR_COLLAPSE_KEY = 'learnloop.sidebarCollapsed';
@@ -97,6 +76,8 @@ function Shell() {
   const waitingHere = summary.casesWaiting.find((item) => item.organizationPublicId === activeOrganizationPublicId)?.total ?? 0;
   const feedbackCount = <MenuCount count={summary.feedbackUpdates} label={t('{count} cập nhật mới', { count: summary.feedbackUpdates })} />;
   const casesCount = <MenuCount count={waitingHere} label={t('{count} đang chờ bạn', { count: waitingHere })} />;
+  // Someone with work to do here sees that first; their own pages fold away until asked for.
+  const hasWork = isPlatformAdmin || isPlatformModerator || activeRoles.some((role) => role !== 'learner');
   const userLabel = formatUserBadgeName(user?.displayName);
 
   useEffect(() => {
@@ -193,48 +174,8 @@ function Shell() {
               </NavLink>
             </div>
 
-            <div className="sidebar-group">
-              <p className="sidebar-group-title">{t('Phát triển cá nhân')}</p>
-              <NavLink className="sidebar-link" to="/growth/profile" title={t('Hồ sơ & kỹ năng')} data-tour-anchor="growth.career_goals">
-                <Sprout size={16} aria-hidden="true" />
-                <span>{t('Hồ sơ & kỹ năng')}</span>
-              </NavLink>
-              <NavLink className="sidebar-link" to="/growth/pulses" title={t('Check-in học tập')} data-tour-anchor="growth.pulses">
-                <HeartPulse size={16} aria-hidden="true" />
-                <span>{t('Check-in học tập')}</span>
-              </NavLink>
-              {showMyFeedback && (
-                <NavLink className="sidebar-link" to="/me/feedback-cases" title={t('Phản hồi của tôi')} data-tour-anchor="support.my_cases">
-                  <Inbox size={16} aria-hidden="true" />
-                  <span>{t('Phản hồi của tôi')}</span>
-                  {feedbackCount}
-                </NavLink>
-              )}
-            </div>
-
-            <div className="sidebar-group">
-              <p className="sidebar-group-title">{t('Thị trường IT')}</p>
-              <NavLink className="sidebar-link" to="/market/jobs" title={t('Việc làm IT')} data-tour-anchor="market.jobs">
-                <Search size={16} aria-hidden="true" />
-                <span>{t('Việc làm IT')}</span>
-              </NavLink>
-              <NavLink className="sidebar-link" to="/market/reports" title={t('Báo cáo thị trường')} data-tour-anchor="market.aggregate_insights">
-                <BarChart3 size={16} aria-hidden="true" />
-                <span>{t('Báo cáo thị trường')}</span>
-              </NavLink>
-              <NavLink className="sidebar-link" to="/market/taxonomy" title={t('Từ điển kỹ năng')} data-tour-anchor="market.taxonomy">
-                <Tags size={16} aria-hidden="true" />
-                <span>{t('Từ điển kỹ năng')}</span>
-              </NavLink>
-              <NavLink className="sidebar-link" to="/market/watchlists" title={t('Danh sách theo dõi')} data-tour-anchor="market.watchlists">
-                <ListChecks size={16} aria-hidden="true" />
-                <span>{t('Danh sách theo dõi')}</span>
-              </NavLink>
-            </div>
-
             {encodedActiveOrgId && showOrgSection && (
-              <div className="sidebar-group">
-                <p className="sidebar-group-title">{t('Tổ chức hiện tại')}</p>
+              <NavGroup id="org" title={t('Tổ chức hiện tại')}>
                 {mayOpen('feedback') && (
                   <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/feedback`} title={t('Gửi phản hồi an toàn')}>
                     <MessageSquareText size={16} aria-hidden="true" />
@@ -256,7 +197,7 @@ function Shell() {
                 )}
                 {mayOpen('journals') && (
                     <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/shared-journals`} title={t('Nhật ký được chia sẻ')}>
-                      <Inbox size={16} aria-hidden="true" />
+                      <NotebookPen size={16} aria-hidden="true" />
                       <span>{t('Nhật ký được chia sẻ')}</span>
                     </NavLink>
                 )}
@@ -268,20 +209,20 @@ function Shell() {
                 )}
                 {showProposals && (
                   <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/proposals`} title={t('Đề xuất cải tiến')} data-tour-anchor="education.proposals">
-                    <ClipboardList size={16} aria-hidden="true" />
+                    <Lightbulb size={16} aria-hidden="true" />
                     <span>{t('Đề xuất cải tiến')}</span>
                   </NavLink>
                 )}
                 {showOutcomes && (
                   <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/you-said-we-did`} title={GLOSSARY_VI.yswd} data-tour-anchor="education.yswd">
-                    <ClipboardList size={16} aria-hidden="true" />
+                    <Megaphone size={16} aria-hidden="true" />
                     <span>{GLOSSARY_VI.yswd}</span>
                   </NavLink>
                 )}
                 {isOrgAdminApproved && (
                   <>
                     <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/admin/members`} title={t('Thành viên tổ chức')} data-tour-anchor="organization.direct_assignment">
-                      <UsersRound size={16} aria-hidden="true" />
+                      <UserCog size={16} aria-hidden="true" />
                       <span>{t('Thành viên tổ chức')}</span>
                     </NavLink>
                     <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/admin/education-structure`} title={t('Cơ cấu đào tạo')}>
@@ -289,17 +230,16 @@ function Shell() {
                       <span>{t('Cơ cấu đào tạo')}</span>
                     </NavLink>
                     <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/admin/audit-logs`} title={t('Kiểm toán tổ chức')} data-tour-anchor="organization.audit_logs">
-                      <ClipboardList size={16} aria-hidden="true" />
+                      <FileClock size={16} aria-hidden="true" />
                       <span>{t('Kiểm toán tổ chức')}</span>
                     </NavLink>
                   </>
                 )}
-              </div>
+              </NavGroup>
             )}
 
             {(isPlatformModerator || isPlatformAdmin) && (
-              <div className="sidebar-group">
-                <p className="sidebar-group-title">{t('Quản trị nền tảng')}</p>
+              <NavGroup id="platform" title={t('Quản trị nền tảng')}>
                 {platformRoles.includes('platform_moderator') && (
                   <NavLink className="sidebar-link" to="/platform-admin/moderation" title={t('Kiểm duyệt cộng đồng')} data-tour-anchor="platform.review">
                     <ShieldCheck size={16} aria-hidden="true" />
@@ -309,15 +249,15 @@ function Shell() {
                 {isPlatformAdmin && (
                   <>
                     <NavLink className="sidebar-link" to="/platform-admin/orgs" title={t('Tổ chức')} data-tour-anchor="platform.orgs">
-                      <UsersRound size={16} aria-hidden="true" />
+                      <Building2 size={16} aria-hidden="true" />
                       <span>{t('Tổ chức')}</span>
                     </NavLink>
                     <NavLink className="sidebar-link" to="/platform-admin/users" title={t('Người dùng')} data-tour-anchor="platform.users">
-                      <UserRound size={16} aria-hidden="true" />
+                      <Contact size={16} aria-hidden="true" />
                       <span>{t('Người dùng')}</span>
                     </NavLink>
                     <NavLink className="sidebar-link" to="/platform-admin/audit-logs" title={t('Kiểm toán nền tảng')}>
-                      <ClipboardList size={16} aria-hidden="true" />
+                      <ScrollText size={16} aria-hidden="true" />
                       <span>{t('Kiểm toán nền tảng')}</span>
                     </NavLink>
                     <NavLink className="sidebar-link" to="/platform-admin/support-audit" title={t('Truy xuất ngoại lệ')} data-tour-anchor="platform.support_audit">
@@ -325,7 +265,7 @@ function Shell() {
                       <span>{t('Truy xuất ngoại lệ')}</span>
                     </NavLink>
                     <NavLink className="sidebar-link" to="/platform-admin/market/sources" title={t('Nguồn dữ liệu IT')} data-tour-anchor="platform.market_sources">
-                      <Search size={16} aria-hidden="true" />
+                      <Database size={16} aria-hidden="true" />
                       <span>{t('Nguồn dữ liệu IT')}</span>
                     </NavLink>
                     <NavLink className="sidebar-link" to="/platform-admin/market/imports" title={t('Nhập tệp CSV')} data-tour-anchor="platform.market_imports">
@@ -333,18 +273,55 @@ function Shell() {
                       <span>{t('Nhập dữ liệu CSV')}</span>
                     </NavLink>
                     <NavLink className="sidebar-link" to="/platform-admin/market/taxonomy" title={t('Quản trị kỹ năng & vai trò')} data-tour-anchor="platform.market_taxonomy">
-                      <Tags size={16} aria-hidden="true" />
+                      <BookMarked size={16} aria-hidden="true" />
                       <span>{t('Quản trị kỹ năng')}</span>
                     </NavLink>
                   </>
                 )}
-              </div>
+              </NavGroup>
             )}
+
+            <NavGroup id="growth" title={t('Phát triển cá nhân')} defaultOpen={!hasWork}>
+              <NavLink className="sidebar-link" to="/growth/profile" title={t('Hồ sơ & kỹ năng')} data-tour-anchor="growth.career_goals">
+                <Sprout size={16} aria-hidden="true" />
+                <span>{t('Hồ sơ & kỹ năng')}</span>
+              </NavLink>
+              <NavLink className="sidebar-link" to="/growth/pulses" title={t('Check-in học tập')} data-tour-anchor="growth.pulses">
+                <HeartPulse size={16} aria-hidden="true" />
+                <span>{t('Check-in học tập')}</span>
+              </NavLink>
+              {showMyFeedback && (
+                <NavLink className="sidebar-link" to="/me/feedback-cases" title={t('Phản hồi của tôi')} data-tour-anchor="support.my_cases">
+                  <Inbox size={16} aria-hidden="true" />
+                  <span>{t('Phản hồi của tôi')}</span>
+                  {feedbackCount}
+                </NavLink>
+              )}
+            </NavGroup>
+
+            <NavGroup id="market" title={t('Thị trường IT')} defaultOpen={!hasWork}>
+              <NavLink className="sidebar-link" to="/market/jobs" title={t('Việc làm IT')} data-tour-anchor="market.jobs">
+                <Search size={16} aria-hidden="true" />
+                <span>{t('Việc làm IT')}</span>
+              </NavLink>
+              <NavLink className="sidebar-link" to="/market/reports" title={t('Báo cáo thị trường')} data-tour-anchor="market.aggregate_insights">
+                <BarChart3 size={16} aria-hidden="true" />
+                <span>{t('Báo cáo thị trường')}</span>
+              </NavLink>
+              <NavLink className="sidebar-link" to="/market/taxonomy" title={t('Từ điển kỹ năng')} data-tour-anchor="market.taxonomy">
+                <Tags size={16} aria-hidden="true" />
+                <span>{t('Từ điển kỹ năng')}</span>
+              </NavLink>
+              <NavLink className="sidebar-link" to="/market/watchlists" title={t('Danh sách theo dõi')} data-tour-anchor="market.watchlists">
+                <Bookmark size={16} aria-hidden="true" />
+                <span>{t('Danh sách theo dõi')}</span>
+              </NavLink>
+            </NavGroup>
 
             <div className="sidebar-group">
               <p className="sidebar-group-title">{t('Tài khoản & hỗ trợ')}</p>
               <NavLink className="sidebar-link" to="/settings/account" title={t('Tài khoản & phiên')} data-tour-anchor="app.account">
-                <UserRound size={16} aria-hidden="true" />
+                <CircleUserRound size={16} aria-hidden="true" />
                 <span>{t('Tài khoản & phiên')}</span>
               </NavLink>
               <NavLink className="sidebar-link" to="/help" title={t('Trung tâm hướng dẫn')}>
@@ -386,58 +363,57 @@ function Shell() {
                   <NavLink className="sidebar-link" to="/app" end><House size={16} aria-hidden="true" /><span>{t('Trang chủ')}</span></NavLink>
                   <NavLink className="sidebar-link" to="/community"><UsersRound size={16} aria-hidden="true" /><span>{t('Cộng đồng học tập')}</span></NavLink>
                 </div>
-                <div className="sidebar-group">
-                  <p className="sidebar-group-title">{t('Phát triển cá nhân')}</p>
-                  <NavLink className="sidebar-link" to="/growth/profile"><Sprout size={16} aria-hidden="true" /><span>{t('Hồ sơ & kỹ năng')}</span></NavLink>
-                  <NavLink className="sidebar-link" to="/growth/pulses"><HeartPulse size={16} aria-hidden="true" /><span>{t('Check-in học tập')}</span></NavLink>
-                  {showMyFeedback && <NavLink className="sidebar-link" to="/me/feedback-cases"><Inbox size={16} aria-hidden="true" /><span>{t('Phản hồi của tôi')}</span>{feedbackCount}</NavLink>}
-                </div>
-                <div className="sidebar-group">
-                  <p className="sidebar-group-title">{t('Thị trường IT')}</p>
-                  <NavLink className="sidebar-link" to="/market/jobs"><Search size={16} aria-hidden="true" /><span>{t('Việc làm IT')}</span></NavLink>
-                  <NavLink className="sidebar-link" to="/market/reports"><BarChart3 size={16} aria-hidden="true" /><span>{t('Báo cáo thị trường')}</span></NavLink>
-                  <NavLink className="sidebar-link" to="/market/taxonomy"><Tags size={16} aria-hidden="true" /><span>{t('Từ điển kỹ năng')}</span></NavLink>
-                  <NavLink className="sidebar-link" to="/market/watchlists"><ListChecks size={16} aria-hidden="true" /><span>{t('Danh sách theo dõi')}</span></NavLink>
-                </div>
                 {encodedActiveOrgId && showOrgSection && (
-                  <div className="sidebar-group">
-                    <p className="sidebar-group-title">{t('Tổ chức hiện tại')}</p>
+                  <NavGroup id="org" title={t('Tổ chức hiện tại')}>
                     {mayOpen('feedback') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/feedback`}><MessageSquareText size={16} aria-hidden="true" /><span>{t('Gửi phản hồi an toàn')}</span></NavLink>}
                     {mayOpen('cases') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/cases`}><Inbox size={16} aria-hidden="true" /><span>{t('Hàng đợi hỗ trợ')}</span>{casesCount}</NavLink>}
                     {mayOpen('evidence') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/reviews/evidence`}><ClipboardCheck size={16} aria-hidden="true" /><span>{t('Duyệt minh chứng')}</span></NavLink>}
-                    {mayOpen('journals') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/shared-journals`}><Inbox size={16} aria-hidden="true" /><span>{t('Nhật ký được chia sẻ')}</span></NavLink>}
+                    {mayOpen('journals') && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/shared-journals`}><NotebookPen size={16} aria-hidden="true" /><span>{t('Nhật ký được chia sẻ')}</span></NavLink>}
                     {showAnalytics && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/analytics`}><BarChart3 size={16} aria-hidden="true" /><span>{t('Phân tích giáo dục')}</span></NavLink>}
-                    {showProposals && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/proposals`}><ClipboardList size={16} aria-hidden="true" /><span>{t('Đề xuất cải tiến')}</span></NavLink>}
-                    {showOutcomes && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/you-said-we-did`}><ClipboardList size={16} aria-hidden="true" /><span>{GLOSSARY_VI.yswd}</span></NavLink>}
+                    {showProposals && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/proposals`}><Lightbulb size={16} aria-hidden="true" /><span>{t('Đề xuất cải tiến')}</span></NavLink>}
+                    {showOutcomes && <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/education/you-said-we-did`}><Megaphone size={16} aria-hidden="true" /><span>{GLOSSARY_VI.yswd}</span></NavLink>}
                     {isOrgAdminApproved && (
                       <>
-                        <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/admin/members`}><UsersRound size={16} aria-hidden="true" /><span>{t('Thành viên tổ chức')}</span></NavLink>
+                        <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/admin/members`}><UserCog size={16} aria-hidden="true" /><span>{t('Thành viên tổ chức')}</span></NavLink>
                         <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/admin/education-structure`}><School size={16} aria-hidden="true" /><span>{t('Cơ cấu đào tạo')}</span></NavLink>
-                        <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/admin/audit-logs`}><ClipboardList size={16} aria-hidden="true" /><span>{t('Kiểm toán tổ chức')}</span></NavLink>
+                        <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/admin/audit-logs`}><FileClock size={16} aria-hidden="true" /><span>{t('Kiểm toán tổ chức')}</span></NavLink>
                       </>
                     )}
-                  </div>
+                  </NavGroup>
                 )}
+
                 {(isPlatformModerator || isPlatformAdmin) && (
-                  <div className="sidebar-group">
-                    <p className="sidebar-group-title">{t('Quản trị nền tảng')}</p>
+                  <NavGroup id="platform" title={t('Quản trị nền tảng')}>
                     {isPlatformModerator && <NavLink className="sidebar-link" to="/platform-admin/moderation"><ShieldCheck size={16} aria-hidden="true" /><span>{t('Kiểm duyệt cộng đồng')}</span></NavLink>}
                     {isPlatformAdmin && (
                       <>
-                        <NavLink className="sidebar-link" to="/platform-admin/orgs"><UsersRound size={16} aria-hidden="true" /><span>{t('Tổ chức')}</span></NavLink>
-                        <NavLink className="sidebar-link" to="/platform-admin/users"><UserRound size={16} aria-hidden="true" /><span>{t('Người dùng')}</span></NavLink>
-                        <NavLink className="sidebar-link" to="/platform-admin/audit-logs"><ClipboardList size={16} aria-hidden="true" /><span>{t('Kiểm toán nền tảng')}</span></NavLink>
+                        <NavLink className="sidebar-link" to="/platform-admin/orgs"><Building2 size={16} aria-hidden="true" /><span>{t('Tổ chức')}</span></NavLink>
+                        <NavLink className="sidebar-link" to="/platform-admin/users"><Contact size={16} aria-hidden="true" /><span>{t('Người dùng')}</span></NavLink>
+                        <NavLink className="sidebar-link" to="/platform-admin/audit-logs"><ScrollText size={16} aria-hidden="true" /><span>{t('Kiểm toán nền tảng')}</span></NavLink>
                         <NavLink className="sidebar-link" to="/platform-admin/support-audit"><ShieldAlert size={16} aria-hidden="true" /><span>{t('Truy xuất ngoại lệ')}</span></NavLink>
-                        <NavLink className="sidebar-link" to="/platform-admin/market/sources"><Search size={16} aria-hidden="true" /><span>{t('Nguồn dữ liệu IT')}</span></NavLink>
+                        <NavLink className="sidebar-link" to="/platform-admin/market/sources"><Database size={16} aria-hidden="true" /><span>{t('Nguồn dữ liệu IT')}</span></NavLink>
                         <NavLink className="sidebar-link" to="/platform-admin/market/imports"><Upload size={16} aria-hidden="true" /><span>{t('Nhập dữ liệu CSV')}</span></NavLink>
-                        <NavLink className="sidebar-link" to="/platform-admin/market/taxonomy"><Tags size={16} aria-hidden="true" /><span>{t('Quản trị kỹ năng')}</span></NavLink>
+                        <NavLink className="sidebar-link" to="/platform-admin/market/taxonomy"><BookMarked size={16} aria-hidden="true" /><span>{t('Quản trị kỹ năng')}</span></NavLink>
                       </>
                     )}
-                  </div>
+                  </NavGroup>
                 )}
+
+                <NavGroup id="growth" title={t('Phát triển cá nhân')} defaultOpen={!hasWork}>
+                  <NavLink className="sidebar-link" to="/growth/profile"><Sprout size={16} aria-hidden="true" /><span>{t('Hồ sơ & kỹ năng')}</span></NavLink>
+                  <NavLink className="sidebar-link" to="/growth/pulses"><HeartPulse size={16} aria-hidden="true" /><span>{t('Check-in học tập')}</span></NavLink>
+                  {showMyFeedback && <NavLink className="sidebar-link" to="/me/feedback-cases"><Inbox size={16} aria-hidden="true" /><span>{t('Phản hồi của tôi')}</span>{feedbackCount}</NavLink>}
+                </NavGroup>
+
+                <NavGroup id="market" title={t('Thị trường IT')} defaultOpen={!hasWork}>
+                  <NavLink className="sidebar-link" to="/market/jobs"><Search size={16} aria-hidden="true" /><span>{t('Việc làm IT')}</span></NavLink>
+                  <NavLink className="sidebar-link" to="/market/reports"><BarChart3 size={16} aria-hidden="true" /><span>{t('Báo cáo thị trường')}</span></NavLink>
+                  <NavLink className="sidebar-link" to="/market/taxonomy"><Tags size={16} aria-hidden="true" /><span>{t('Từ điển kỹ năng')}</span></NavLink>
+                  <NavLink className="sidebar-link" to="/market/watchlists"><Bookmark size={16} aria-hidden="true" /><span>{t('Danh sách theo dõi')}</span></NavLink>
+                </NavGroup>
                 <div className="sidebar-group">
                   <p className="sidebar-group-title">{t('Tài khoản & hỗ trợ')}</p>
-                  <NavLink className="sidebar-link" to="/settings/account"><UserRound size={16} aria-hidden="true" /><span>{t('Tài khoản & phiên')}</span></NavLink>
+                  <NavLink className="sidebar-link" to="/settings/account"><CircleUserRound size={16} aria-hidden="true" /><span>{t('Tài khoản & phiên')}</span></NavLink>
                   <NavLink className="sidebar-link" to="/help"><CircleHelp size={16} aria-hidden="true" /><span>{t('Hướng dẫn')}</span></NavLink>
                 </div>
                 <div className="sidebar-group pt-2 border-t border-hairline">

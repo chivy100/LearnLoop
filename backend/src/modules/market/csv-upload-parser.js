@@ -6,12 +6,13 @@ import { TextDecoder } from 'node:util';
 import { AppError } from '../../shared/errors/app-error.js';
 
 export const CSV_IMPORT_LIMITS = Object.freeze({
-  csvBytes: 5_000_000,
+  // 5 MB as the operating system counts it, so a file shown as under 5 MB is accepted.
+  csvBytes: 5 * 1024 * 1024,
   dataRows: 5_000,
   multipartFieldBytes: 262_144,
   multipartOverheadBytes: 65_536,
   columns: 256,
-  requestBytes: 5_000_000 + 262_144 + 65_536,
+  requestBytes: 5 * 1024 * 1024 + 262_144 + 65_536,
 });
 
 const ALLOWED_FIELDS = new Set(['mapping']);
@@ -74,7 +75,7 @@ function parseCsvFile(file) {
       transform(chunk, _encoding, callback) {
         byteLength += chunk.length;
         if (byteLength > CSV_IMPORT_LIMITS.csvBytes) {
-          callback(httpError(413, 'CSV_FILE_TOO_LARGE', 'CSV file exceeds the 5,000,000 byte limit', 'file'));
+          callback(httpError(413, 'CSV_FILE_TOO_LARGE', 'CSV file exceeds the 5 MB limit', 'file'));
           return;
         }
         fileHash.update(chunk);
@@ -167,7 +168,7 @@ function parseCsvFile(file) {
 
     validator.once('error', fail);
     file.once('error', () => fail(httpError(400, 'INVALID_MULTIPART_SYNTAX', 'Multipart file stream ended unexpectedly')));
-    file.once('limit', () => fail(httpError(413, 'CSV_FILE_TOO_LARGE', 'CSV file exceeds the 5,000,000 byte limit', 'file')));
+    file.once('limit', () => fail(httpError(413, 'CSV_FILE_TOO_LARGE', 'CSV file exceeds the 5 MB limit', 'file')));
     csv.once('end', () => {
       if (settled) return;
       if (!headers) {

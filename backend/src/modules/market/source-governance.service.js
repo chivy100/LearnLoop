@@ -65,14 +65,14 @@ export function createMarketSourceGovernanceService({ repository, auditWriter, s
         const hasMore = candidates.length > normalizedQuery.limit;
         const data = hasMore ? candidates.slice(0, normalizedQuery.limit) : candidates;
         return { data, nextAfter: hasMore ? data.at(-1).id : null };
-      });
+      }, { retrySafe: true });
     },
     async get({ authContext, sourceId } = {}) {
       return repository.withPlatformAdmin(authContext?.userId, async (tx, actorUserId) => {
         const source = await repository.findById(tx, sourceId);
         if (!source) throw domainError(404, 'RESOURCE_NOT_FOUND', 'Market data source not found');
         return forActor(tx, source, actorUserId);
-      });
+      }, { retrySafe: true });
     },
     async create({ authContext, payload, requestId } = {}) {
       const metadata = parseOrThrow(marketSourceMetadataSchema, payload);

@@ -27,7 +27,6 @@ export default function PublicShell() {
           <nav className="public-nav" aria-label={t('Điều hướng công khai')}>
             <NavLink to="/market/jobs">{t('Việc làm IT')}</NavLink>
             <NavLink to="/market/reports">{t('Báo cáo thị trường')}</NavLink>
-            <NavLink to="/market/taxonomy">{t('Từ điển kỹ năng')}</NavLink>
             <NavLink to="/community">{t('Cộng đồng')}</NavLink>
           </nav>
 

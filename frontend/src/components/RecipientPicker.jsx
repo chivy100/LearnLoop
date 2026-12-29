@@ -39,7 +39,7 @@ export default function RecipientPicker({
   const listed = (id_) => recipients.items.some((item) => item[valueKey] === id_);
   const selected = listed(value) || (current && value === current) ? value : '';
   const roleNames = (item) => (item.roles ?? []).map((role) => ORG_ROLE_LABELS_VI[role]).filter(Boolean).join(', ');
-  const option = (item) => <option key={item[valueKey]} value={item[valueKey]}>{roleNames(item) ? `${item.displayName} · ${roleNames(item)}` : item.displayName}</option>;
+  const option = (item) => <option key={item[valueKey]} value={item[valueKey]}>{roleNames(item) ? `${item.displayName} (${roleNames(item)})` : item.displayName}</option>;
   const own = recipients.items.filter((item) => item.inCohort);
   const others = recipients.items.filter((item) => !item.inCohort);
   useEffect(() => {

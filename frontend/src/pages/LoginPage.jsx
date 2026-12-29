@@ -135,7 +135,7 @@ export default function LoginPage() {
       </form>
       <div className="auth-links">
         <Link to="/forgot-password">{t('Quên mật khẩu?')}</Link>
-        <Link to="/register">{t('Tạo tài khoản người học')}</Link>
+        <Link to="/register">{t('Tạo tài khoản mới')}</Link>
       </div>
       <p className="fine-print">
         {t('Chưa xác minh email?')} <Link to="/verify-email">{t('Tiếp tục xác minh email')}</Link>.

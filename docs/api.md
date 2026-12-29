@@ -66,7 +66,7 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 - Auth: giới hạn riêng theo IP/email cho login, register, verify, password reset.
 - Direct Assignment: bảo vệ riêng các mutation gán thành viên org.
 - Education Analytics: `120/15m` IP, `60/15m` user chỉ trên `GET .../education/reports` và `GET .../education/topics`.
-- Personal Growth: `300/15m` IP, `120/15m` user (bao gồm cả evidence review).
+- Personal Growth: `1200/15m` IP, `600/15m` user (bao gồm cả evidence review).
 - Check-in (`POST .../pulses`): `10/15m` mỗi người dùng.
 
 **Gửi lặp:** các lệnh tạo nhật ký, mục tiêu, roadmap và mục roadmap, minh chứng, check-in, phản hồi, nhóm, bài viết, bình luận, đề xuất cải tiến và You Said–We Did: cùng người gửi y hệt nội dung trong 5 giây thì nhận lại phản hồi đầu tiên, không tạo bản ghi thứ hai (bộ nhớ một tiến trình).
@@ -144,7 +144,7 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 | `GET` | `/api/v1/market/jobs` | Public | Tìm kiếm việc làm đã duyệt (`q`, `roleId`, `skillId`, `itDomain`, `careerLevel`, `geography`, `datasetType=real\|synthetic\|all` mặc định `real`, `freshness`) |
 | `GET` | `/api/v1/market/jobs/:jobId` | Public | Chi tiết posting |
 | `GET` | `/api/v1/market/reports` | Public | Danh sách market reports; `datasetType=real\|synthetic\|all` mặc định `real` (chế độ `real` loại bỏ báo cáo có lẫn dữ liệu mô phỏng; chế độ `all` tách riêng `realCount`/`syntheticCount`) |
-| `POST` | `/api/v1/market/reports/:reportId/interpret` | Public | `AI-UC-02` diễn giải report (**deterministic tiếng Việt** V1, `market-summary-v1`, không gọi Ollama; trả kèm `meta.ai`) |
+| `POST` | `/api/v1/market/reports/:reportId/interpret` | Public | Diễn giải báo cáo thị trường (**deterministic tiếng Việt** V1, `market-summary-v1`, không gọi Ollama; trả kèm `meta.ai`) |
 | `GET` | `/api/v1/market/taxonomy` | Public | Canonical roles, skills, aliases |
 | `GET` | `/api/v1/market/taxonomy/admin` | `platform_admin` | Danh mục đầy đủ để quản trị (`includeDeprecated`) |
 | `GET`/`POST`/`PATCH`/`DELETE` | `/api/v1/me/market/watchlists` (`/:watchlistId`, `/items`) | Bearer | CRUD watchlists cá nhân |
@@ -153,7 +153,7 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 | `POST` | `/api/v1/admin/market/import-batches/:batchId/preview` | `platform_admin` | Upload/preview CSV (`<= 5 MB`, `<= 5,000` rows, payload fingerprint v1) |
 | `POST` | `/api/v1/admin/market/import-batches/:batchId/confirm` | `platform_admin` | Commit atomic postings + deadlock retry `1213` bounded |
 | `POST` | `/api/v1/admin/market/import-batches/:batchId/cancel` | `platform_admin` | Hủy batch chưa commit |
-| `GET`/`POST` | `/api/v1/admin/market/taxonomy/proposals` (`/:id/review`, `/:id/withdraw`, `/ai-suggest`) | `platform_admin` | Mọi thay đổi danh mục là một đề xuất; chỉ áp dụng khi **một quản trị viên khác** duyệt (`AI-UC-01` như cũ, trả kèm `meta.ai`) |
+| `GET`/`POST` | `/api/v1/admin/market/taxonomy/proposals` (`/:id/review`, `/:id/withdraw`, `/ai-suggest`) | `platform_admin` | Mọi thay đổi danh mục là một đề xuất; chỉ áp dụng khi **một quản trị viên khác** duyệt (`/ai-suggest` gợi ý phân loại thuật ngữ, trả kèm `meta.ai`) |
 
 > **Đổi danh mục:** không có đường sửa thẳng. `proposalKind` gồm `new_skill`, `new_role`, `alias_to_skill`, `edit_role`, `edit_skill`, `retire_role`, `retire_skill`, `restore_role`, `restore_skill`, `remove_alias`, `add_requirement`, `remove_requirement`. Trùng tên, mã hoặc tên gọi bị từ chối ngay khi gửi (`409 TAXONOMY_TERM_EXISTS`, `details[0]` cho biết đang trùng với mục nào); đã có đề xuất chờ cho cùng mục thì `409 TAXONOMY_PROPOSAL_PENDING`; tên không tạo được mã thì `422 TAXONOMY_CODE_REQUIRED`. So trùng giữ nguyên dấu tiếng Việt và chữ ngoài bảng a–z. Người gửi được rút đề xuất, không được tự duyệt (`403 RECUSAL_REQUIRED`); từ chối bắt buộc có lý do. `GET ...?view=pending|decided` trả danh sách đang chờ hoặc 100 quyết định gần nhất. Hai quản trị viên nền tảng là tối thiểu để thay đổi được danh mục; lệnh nhập danh mục tham chiếu (`import-reference-skills`) do người vận hành máy chủ chạy, không đi qua bước duyệt.
 
@@ -245,7 +245,7 @@ Mounted under `/api/v1/orgs`:
 | `POST` | `/api/v1/community/groups/:groupId/restore` | `group_owner` | Khôi phục nhóm đã lưu trữ |
 | `GET` | `/api/v1/community/groups/:groupId/join-requests` | `group_owner` | Yêu cầu tham gia đang chờ của nhóm `restricted` (`limit`, `offset`) |
 | `GET`/`PATCH` | `/api/v1/community/groups/:groupId/members` (`/:userId/status`, `/:userId/role`) | `group_owner` | Duyệt thành viên / gán-thu hồi `group_moderator` |
-| `GET`/`POST` | `/api/v1/community/groups/:groupId/posts` (`/:postId/comments`) | Optional / Bearer | Bài viết & bình luận `depth=1/2` |
+| `GET`/`POST` | `/api/v1/community/groups/:groupId/posts` (`/:postId/comments`) | Bearer | Bài viết & bình luận `depth=1/2`. Khách chưa đăng nhập nhận `401`, kể cả với nhóm công khai |
 | `PATCH`/`DELETE` | `/api/v1/community/groups/:groupId/posts/:postId`, `/api/v1/community/groups/:groupId/comments/:commentId` | Người viết | Sửa (trả `editedAt` khi đọc lại) hoặc xóa bài, bình luận của mình. Đang có báo cáo chờ xử lý thì trả `409 CONTENT_UNDER_REVIEW` |
 | `PUT`/`DELETE` | `/api/v1/community/groups/:groupId/items/:type/:id/reaction` | Bearer | Thêm/cập nhật/xóa reaction (`LIKE`, `HELPFUL`, `INSIGHTFUL`, `THANKS`). `GET .../posts` trả kèm `viewerReaction` theo từng user để UI đồng bộ `aria-pressed` và toggle-off `DELETE`. |
 | `POST` | `/api/v1/community/reports` | Member | Báo cáo bài viết/bình luận |

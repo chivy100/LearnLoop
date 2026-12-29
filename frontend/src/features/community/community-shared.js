@@ -58,7 +58,7 @@ export const VISIBILITY_META = Object.freeze({
 
 /** Who can see the group. The server sends the organization name only to people of that organization. */
 export function visibilityLabel(group) {
-  if (group?.visibility === 'org_restricted' && group.organizationName) return t('Nội bộ · {organization}', { organization: formatWorkspaceName(group.organizationName) });
+  if (group?.visibility === 'org_restricted' && group.organizationName) return t('Nội bộ của {organization}', { organization: formatWorkspaceName(group.organizationName) });
   return (VISIBILITY_META[group?.visibility] ?? VISIBILITY_META.public).label;
 }
 

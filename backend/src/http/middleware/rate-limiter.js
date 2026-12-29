@@ -479,11 +479,11 @@ export function createAuthRateLimiters({
     now,
   });
 
-  // standard authenticated rate limit for Personal Growth (300 req / 15m / IP, 120 req / 15m / authenticated user)
+  // Personal Growth (1200 req / 15m / IP, 600 req / 15m / authenticated user): one tab view costs up to three reads.
   // Isolated bounded stores so Personal Growth never shares buckets with /me/contexts.
   const personalGrowthIp = createWindowLimiter({
     windowMs: limitsOverride.personalGrowthIpWindowMs ?? FIFTEEN_MINUTES_MS,
-    limit: limitsOverride.personalGrowthIpLimit ?? 300,
+    limit: limitsOverride.personalGrowthIpLimit ?? 1200,
     keyGenerator: (req) => `growth:ip:${resolveNormalizedIpKey(req)}`,
     storesToTrack: trackedStores,
     maxEntries,
@@ -492,7 +492,7 @@ export function createAuthRateLimiters({
 
   const personalGrowthUser = createWindowLimiter({
     windowMs: limitsOverride.personalGrowthUserWindowMs ?? FIFTEEN_MINUTES_MS,
-    limit: limitsOverride.personalGrowthUserLimit ?? 120,
+    limit: limitsOverride.personalGrowthUserLimit ?? 600,
     keyGenerator: (req) => {
       if (!req.auth?.userId || (typeof req.auth.userId === 'string' && req.auth.userId.trim() === '')) {
         throw new AppError({

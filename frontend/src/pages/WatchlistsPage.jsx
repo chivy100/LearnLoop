@@ -11,11 +11,11 @@ import EmptyState from '../components/ui/empty-state.jsx';
 import Input from '../components/ui/input.jsx';
 import PageHeader from '../components/ui/page-header.jsx';
 import { Card } from '../components/ui/card.jsx';
-import StatusNotice from '../components/ui/status-notice.jsx';
 import { SkeletonCardList } from '../components/ui/skeleton.jsx';
 import { cleanSyntheticTitle } from '../components/ui/display-hygiene.js';
 import { watchlistEntryPath } from '../features/market/watchlist-links.js';
 import { t } from '../i18n/locale.js';
+import Toast from '../components/ui/toast.jsx';
 
 export default function WatchlistsPage() {
   const [items, setItems] = useState([]);
@@ -215,7 +215,7 @@ export default function WatchlistsPage() {
       />
 
       <CanonicalErrorAlert error={error} onRetry={load} />
-      {notice && <StatusNotice variant="success" onDismiss={() => setNotice('')}>{notice}</StatusNotice>}
+      {notice && <Toast onDismiss={() => setNotice('')}>{notice}</Toast>}
 
       <ListControls list={list} label={t('Tìm trong danh sách theo dõi')} sorts={[['createdAt', t('Thời điểm tạo')], ['name', t('Tên')]]} pagination={pagination} />
       {loading ? (

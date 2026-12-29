@@ -1,3 +1,4 @@
+import OrderToggle from '../components/ui/order-toggle.jsx';
 import { useCallback, useEffect, useState } from 'react';
 import {
   changePlatformUserStatus,
@@ -16,6 +17,8 @@ import { ROLE_GRANT_LABELS } from '../components/ui/code-labels.js';
 import PageHeader from '../components/ui/page-header.jsx';
 import ClosureRequestPanel from '../features/platform/ClosureRequestPanel.jsx';
 import PlatformGovernance from '../features/platform/PlatformGovernance.jsx';
+import Toast from '../components/ui/toast.jsx';
+import LoadingState from '../components/ui/loading-state.jsx';
 
 const platformRoleList = (roles) => (roles.length ? roles.map((role) => PLATFORM_ROLE_LABELS_VI[role] || role).join(', ') : t('Không có'));
 const initialQuery = Object.freeze({ search: '', status: '', emailVerified: '', platformRole: '', sort: 'displayName', direction: 'asc', limit: 20, offset: 0 });
@@ -157,7 +160,7 @@ export default function PlatformUsersPage() {
   const feedback = (
     <>
       <CanonicalErrorAlert error={actionError} />
-      {actionNotice && <p className="notice" role="status">{actionNotice}</p>}
+      {actionNotice && <Toast>{actionNotice}</Toast>}
     </>
   );
 
@@ -177,11 +180,11 @@ export default function PlatformUsersPage() {
         <label className="field"><span>{t('Xác minh Email')}</span><select name="platform_users_f3" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.emailVerified} onChange={(event) => setDraft({ ...draft, emailVerified: event.target.value })}><option value="">{t('Tất cả')}</option><option value="true">{t('Đã xác minh')}</option><option value="false">{t('Chưa xác minh')}</option></select></label>
         <label className="field"><span>{t('Vai trò nền tảng')}</span><select name="platform_users_f4" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.platformRole} onChange={(event) => setDraft({ ...draft, platformRole: event.target.value })}><option value="">{t('Tất cả vai trò')}</option>{Object.entries(PLATFORM_ROLE_LABELS_VI).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label className="field"><span>{t('Sắp xếp theo')}</span><select name="platform_users_f5" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.sort} onChange={(event) => setDraft({ ...draft, sort: event.target.value })}><option value="displayName">{t('Tên hiển thị')}</option><option value="createdAt">{t('Ngày tạo')}</option></select></label>
-        <label className="field"><span>{t('Thứ tự')}</span><select name="platform_users_f6" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.direction} onChange={(event) => setDraft({ ...draft, direction: event.target.value })}><option value="asc">{t('Tăng dần')}</option><option value="desc">{t('Giảm dần')}</option></select></label>
+        <OrderToggle value={draft.direction} onChange={(direction) => { setDraft({ ...draft, direction }); setQuery((current) => ({ ...current, direction, offset: 0 })); }} />
         <div className="flex items-end"><Button type="submit" wide>{t('Áp dụng bộ lọc')}</Button></div>
       </form>
       <CanonicalErrorAlert error={error} onRetry={() => { void reload(); }} />
-      {loading ? <p role="status" aria-live="polite">{t('Đang tải danh sách người dùng…')}</p> : error ? null : items.length === 0 ? <p className="muted-copy" role="status">{t('Không tìm thấy người dùng phù hợp.')}</p> : (
+      {loading ? <LoadingState>{t('Đang tải danh sách người dùng…')}</LoadingState> : error ? null : items.length === 0 ? <p className="muted-copy" role="status">{t('Không tìm thấy người dùng phù hợp.')}</p> : (
         <div className="rounded-xl border border-hairline">
           <table className="ll-stack-table w-full text-left text-sm">
             <caption className="sr-only">{t('Danh sách người dùng được phép hiển thị cho Quản trị viên nền tảng')}</caption>
@@ -200,7 +203,6 @@ export default function PlatformUsersPage() {
                   <th className="p-3 font-semibold [overflow-wrap:anywhere]" scope="row">
                     {item.displayName}
                     <span className="block text-sm font-normal text-text-secondary">{item.email}</span>
-                    <span className="block select-all break-all text-xs font-normal text-muted">{t('Mã {userPublicId}', { userPublicId: item.userPublicId })}</span>
                   </th>
                   <td className="p-3" data-label={t('Trạng thái')}>
                     <span className={`ll-user-status is-${item.status}`}>{USER_STATUS_VI[item.status] || t('Không xác định')}</span>
@@ -217,7 +219,7 @@ export default function PlatformUsersPage() {
           </table>
         </div>
       )}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted" aria-live="polite">{t('{total} người dùng', { total: pagination.total })}</p><div className="flex gap-2"><Button variant="secondary" disabled={loading || pagination.offset === 0} onClick={() => move(Math.max(0, pagination.offset - pagination.limit))}>{t('Trang trước')}</Button><Button variant="secondary" disabled={loading || pagination.offset + pagination.limit >= pagination.total} onClick={() => move(pagination.offset + pagination.limit)}>{t('Trang sau')}</Button></div></div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted" aria-live="polite">{t('{total} người dùng', { total: pagination.total })}</p>{(pagination.offset > 0 || pagination.total > pagination.limit) && <div className="flex gap-2"><Button variant="secondary" disabled={loading || pagination.offset === 0} onClick={() => move(Math.max(0, pagination.offset - pagination.limit))}>{t('Trang trước')}</Button><Button variant="secondary" disabled={loading || pagination.offset + pagination.limit >= pagination.total} onClick={() => move(pagination.offset + pagination.limit)}>{t('Trang sau')}</Button></div>}</div>
 
       {selectedUser && (
         <RevealPanel key={selectedUser.userPublicId}>
@@ -225,7 +227,7 @@ export default function PlatformUsersPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 id="manage-user-title" tabIndex={-1} className="text-xl font-semibold">{t('Quản lý {displayName}', { displayName: selectedUser.displayName })}</h2>
-              <p className="text-sm text-muted [overflow-wrap:anywhere]">{t('{userPublicId} · Trạng thái:', { userPublicId: selectedUser.userPublicId })}{' '}<strong>{USER_STATUS_VI[selectedUser.status] || selectedUser.status.replaceAll('_', ' ')}</strong>{' '}{t('· Vai trò:')}{' '}<strong>{platformRoleList(selectedUser.platformRoles)}</strong></p>
+              <p className="text-sm text-muted [overflow-wrap:anywhere]">{t('{userPublicId}, trạng thái:', { userPublicId: selectedUser.userPublicId })}{' '}<strong>{USER_STATUS_VI[selectedUser.status] || selectedUser.status.replaceAll('_', ' ')}</strong><span className="ll-gap" />{t('Vai trò:')}{' '}<strong>{platformRoleList(selectedUser.platformRoles)}</strong></p>
             </div>
             <Button variant="quiet" type="button" onClick={() => setSelectedUserId(null)}>{t('Đóng')}</Button>
           </div>

@@ -21,9 +21,11 @@ import {
   validateColumnMappingClient,
   validateImportFileClient,
 } from '../api/market-import-batches.js';
+import { formatFileSize } from '../api/market-import-model.js';
 import { intlLocale, t } from '../i18n/locale.js';
 import PageHeader from '../components/ui/page-header.jsx';
 import { cleanSyntheticTitle } from '../components/ui/display-hygiene.js';
+import LoadingState from '../components/ui/loading-state.jsx';
 
 const BATCH_STATUS_LABELS = Object.freeze({
   created: t('Đã tạo (chờ chọn trường cho các cột)'),
@@ -375,10 +377,10 @@ export default function MarketImportsAdminPage() {
       <Card className="market-source-editor" aria-labelledby="import-step1-title">
         <h2 id="import-step1-title">{t('1. Chọn nguồn đã xác minh và tệp CSV')}</h2>
         <p className="fine-print">
-          {t('Giới hạn tệp CSV: tối đa {csvBytes} byte, {dataRows} dòng dữ liệu logic, mã hóa UTF-8.', { csvBytes: MARKET_IMPORT_LIMITS.csvBytes.toLocaleString(intlLocale()), dataRows: MARKET_IMPORT_LIMITS.dataRows.toLocaleString(intlLocale()) })}
+          {t('Tệp CSV tối đa {size} và {dataRows} dòng dữ liệu, lưu ở dạng CSV UTF-8.', { size: formatFileSize(MARKET_IMPORT_LIMITS.csvBytes), dataRows: MARKET_IMPORT_LIMITS.dataRows.toLocaleString(intlLocale()) })}
         </p>
         {sourcesLoading ? (
-          <p role="status">{t('Đang tải danh sách nguồn hoạt động…')}</p>
+          <LoadingState>{t('Đang tải danh sách nguồn hoạt động…')}</LoadingState>
         ) : sources.length === 0 ? (
           <div className="empty-state" role="status">
             <p>{t('Chưa có nguồn dữ liệu thị trường nào được xác minh và kích hoạt. Hãy thẩm định nguồn trước.')}</p>
@@ -420,19 +422,22 @@ export default function MarketImportsAdminPage() {
               </label>
               <label className="field">
                 <span>{t('Tệp CSV (.csv, UTF-8)')}</span>
-                <Input required
-                  key={fileInputKey}
-                  name="csvFile"
-                  type="file"
-                  accept=".csv,text/csv"
-                  aria-invalid={Boolean(fileError)}
-                  aria-describedby={fileError ? 'csv-file-error' : undefined}
-                  onChange={handleFileChange}
-                  disabled={Boolean(staged) || isTerminal || Boolean(busyAction)}
-                />
+                <span className="ll-file">
+                  <Input required
+                    key={fileInputKey}
+                    name="csvFile"
+                    type="file"
+                    accept=".csv,text/csv"
+                    aria-invalid={Boolean(fileError)}
+                    aria-describedby={fileError ? 'csv-file-error' : undefined}
+                    onChange={handleFileChange}
+                    disabled={Boolean(staged) || isTerminal || Boolean(busyAction)}
+                  />
+                  <span className="ll-file-face" aria-hidden="true"><b>{t('Chọn tệp')}</b><span>{file ? file.name : t('Chưa chọn tệp')}</span></span>
+                </span>
                 {file && (
                   <small>
-                    {t('Đã chọn: {name} ({size} byte)', { name: file.name, size: file.size.toLocaleString(intlLocale()) })}
+                    {t('Đã chọn: {name} ({size})', { name: file.name, size: formatFileSize(file.size) })}
                   </small>
                 )}
                 {fileError && <small className="field-error" id="csv-file-error" role="alert">{fileError}</small>}
@@ -497,7 +502,7 @@ export default function MarketImportsAdminPage() {
                           <option value={MARKET_IMPORT_SKIP}>{t('Bỏ qua cột này')}</option>
                           {MARKET_IMPORT_FIELDS.map((field) => (
                             <option key={field.value} value={field.value}>
-                              {field.label} ({field.value})
+                              {field.label}
                             </option>
                           ))}
                         </select>
@@ -526,7 +531,7 @@ export default function MarketImportsAdminPage() {
             </span>
           </div>
           <p className="muted-copy">
-            {t('Ba trường thời gian được tách bạch: thời gian thu thập nội bộ (')}<code>collected_at</code>{t('), thời gian nguồn công bố (')}<code>source_published_at</code>{t('), và trạng thái độ mới (đã rõ hoặc chưa rõ). Không tự suy diễn ngày đăng nếu bị thiếu.')}
+            {t('Thời gian thu thập và thời gian nguồn đăng được ghi riêng. Tin không có ngày đăng được đánh dấu là chưa rõ độ mới, hệ thống không tự đoán ngày.')}
           </p>
           <dl className="import-counts">
             <div><dt>{t('Hợp lệ mới')}</dt><dd>{staged.counts?.newEligible ?? 0}</dd></div>

@@ -169,6 +169,8 @@ export default function OnboardingExperience() {
     }
 
     if (step.anchor) {
+      // A folded menu section opens so that the step can point at its entry.
+      document.querySelectorAll(`[data-tour-anchor="${step.anchor}"]`).forEach((element) => element.closest('.sidebar-group.is-closed')?.querySelector('button.sidebar-group-title')?.click());
       void waitForTourAnchor(step.anchor, { timeoutMs: 1200, intervalMs: 80 }).then((found) => {
         if (cancelled) return;
         // The menu entry is absent on small screens and on public pages: point at the page's own heading instead.

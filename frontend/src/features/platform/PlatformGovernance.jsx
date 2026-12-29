@@ -13,6 +13,7 @@ import { intlLocale, t } from '../../i18n/locale.js';
 import ClosureEffects from '../account/ClosureEffects.jsx';
 import { useClosurePreview } from '../account/useClosurePreview.js';
 import DecisionForm from './DecisionForm.jsx';
+import Toast from '../../components/ui/toast.jsx';
 
 const ACTION_LABELS = Object.freeze({
   grant: t('Cấp quyền'),
@@ -60,7 +61,7 @@ function ClosureRequest({ item, busy, decide }) {
   return (
     <li className="rounded-xl border border-hairline p-3">
       <p className="font-semibold">{t('Đóng tài khoản của {name}', { name: item.targetName })}</p>
-      <p className="text-sm text-muted [overflow-wrap:anywhere]">{item.targetEmail} · {t('Người đề nghị: {name}', { name: item.requesterName })} · {t('Hết hạn {date}', { date: date(item.expiresAt) })}</p>
+      <p className="text-sm text-muted [overflow-wrap:anywhere]">{item.targetEmail}<span className="ll-gap" />{t('Người đề nghị: {name}', { name: item.requesterName })}<span className="ll-gap" />{t('Hết hạn {date}', { date: date(item.expiresAt) })}</p>
       <p className="mb-2 text-sm [overflow-wrap:anywhere]">{item.reason}</p>
       <Disclosure label={t('Xem điều gì sẽ thay đổi')} closeLabel={t('Ẩn bớt')} variant="secondary" open={open} onOpenChange={setOpen}>
         {open && <RequestedClosureEffects userPublicId={item.targetUserId} />}
@@ -144,10 +145,10 @@ export default function PlatformGovernance({ selectedUser, isSelf, version = 0, 
         <p className="text-sm text-muted">{t('Cấp quyền cần hai phê duyệt từ hai người khác nhau, không tính người đề nghị và người được cấp. Thu hồi, từ nhiệm và đóng tài khoản cần một người khác xác nhận. Không ai tự quyết định đề nghị của mình.')}</p>
       </div>
       <CanonicalErrorAlert error={error} />
-      {notice && <p className="notice" role="status">{notice}</p>}
+      {notice && <Toast>{notice}</Toast>}
       {view && (
         <>
-          <p className="text-sm">{t('{admins} Quản trị viên nền tảng · {moderators} Kiểm duyệt viên nền tảng đang hoạt động', { admins: view.activeAdmins, moderators: view.activeModerators })}</p>
+          <p className="text-sm">{t('{admins} Quản trị viên nền tảng và {moderators} Kiểm duyệt viên nền tảng đang hoạt động', { admins: view.activeAdmins, moderators: view.activeModerators })}</p>
           {view.escalatedReportsWaiting > 0 && (
             <StatusNotice variant="warning">{t('Báo cáo chuyển cấp đang chờ: {total}. Nghiêm trọng: {high}. Chưa có người nhận: {unclaimed}. Quá hạn: {overdue}. Quản trị viên nền tảng chỉ thấy số lượng, không xử lý nội dung.', { total: view.escalatedReportsWaiting, high: view.escalatedReportsHigh, unclaimed: view.escalatedReportsUnclaimed, overdue: view.escalatedReportsOverdue })}</StatusNotice>
           )}
@@ -160,8 +161,8 @@ export default function PlatformGovernance({ selectedUser, isSelf, version = 0, 
               {view.requests.map((item) => (
                 <li key={item.requestId} className="rounded-xl border border-hairline p-3">
                   <p className="font-semibold">{requestTitle(item)}</p>
-                  <p className="text-sm text-muted [overflow-wrap:anywhere]">{item.targetEmail} · {t('Người đề nghị: {name}', { name: item.requesterName })} · {t('Hết hạn {date}', { date: date(item.expiresAt) })}</p>
-                  <p className="text-sm [overflow-wrap:anywhere]">{item.reason}{item.evidenceRef && ` · ${t('Số phiếu bên ngoài: {ref}', { ref: item.evidenceRef })}`}</p>
+                  <p className="text-sm text-muted [overflow-wrap:anywhere]">{item.targetEmail}<span className="ll-gap" />{t('Người đề nghị: {name}', { name: item.requesterName })}<span className="ll-gap" />{t('Hết hạn {date}', { date: date(item.expiresAt) })}</p>
+                  <p className="text-sm [overflow-wrap:anywhere]">{item.reason}{item.evidenceRef && `. ${t('Số phiếu bên ngoài: {ref}', { ref: item.evidenceRef })}`}</p>
                   <p className="text-sm">{t('Đã có {received}/{required} phê duyệt.', { received: item.approvalsReceived, required: item.approvalsRequired })}</p>
                   {item.approvals.length > 0 && (
                     <ul className="text-sm text-muted">
@@ -204,9 +205,9 @@ export default function PlatformGovernance({ selectedUser, isSelf, version = 0, 
               <ul className="grid gap-3">
                 {view.incidents.map((incident) => (
                   <li key={incident.incidentId} className="rounded-xl border border-hairline p-3 text-sm">
-                    <p className="font-semibold">{incident.accountName} · {incident.incidentRef}</p>
+                    <p className="font-semibold">{incident.accountName}<span className="ll-gap" />{incident.incidentRef}</p>
                     <p className="[overflow-wrap:anywhere]">{incident.reason}</p>
-                    <p className="text-muted">{t('Người khóa: {name} · {date}', { name: incident.openedByName, date: date(incident.openedAt) })}{incident.externalRef && ` · ${t('Số phiếu bên ngoài: {ref}', { ref: incident.externalRef })}`}</p>
+                    <p className="text-muted">{t('Người khóa: {name}, ngày {date}', { name: incident.openedByName, date: date(incident.openedAt) })}{incident.externalRef && `. ${t('Số phiếu bên ngoài: {ref}', { ref: incident.externalRef })}`}</p>
                     {incident.canReview
                       ? <DecisionForm name={`incident_${incident.incidentId}`} busy={busy} noteLabel={t('Ghi chú hậu kiểm')} actions={[{ key: 'review', label: t('Xác nhận đã hậu kiểm'), variant: 'secondary', run: (password, note) => run(() => reviewSecurityIncident(incident.incidentId, { note, stepUpPassword: password }), t('Đã ghi nhận hậu kiểm.')) }]} />
                       : <p className="text-muted">{t('Người khác phải hậu kiểm sự cố này.')}</p>}

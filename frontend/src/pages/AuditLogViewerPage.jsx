@@ -484,8 +484,8 @@ export default function AuditLogViewerPage({ scope }) {
             <option value="failed">{t('Thất bại')}</option>
           </select>
         </label>
-        <div className="flex items-end gap-2">
-          <Button type="submit" wide>{t('Áp dụng bộ lọc')}</Button>
+        <div className="flex flex-wrap items-end gap-2 sm:col-span-full">
+          <Button type="submit" className="whitespace-nowrap">{t('Áp dụng bộ lọc')}</Button>
           <Button type="button" variant="secondary" className="shrink-0 whitespace-nowrap" onClick={resetFilters}>{t('Đặt lại')}</Button>
         </div>
       </form>
@@ -507,15 +507,15 @@ export default function AuditLogViewerPage({ scope }) {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted tabular-nums" aria-live="polite">{t('{total} sự kiện', { total: pagination.total })}</p>
-        <div className="flex items-center gap-2">
-          <label className="sr-only" htmlFor="audit-page-size">{t('Số sự kiện mỗi trang')}</label>
-          <select id="audit-page-size" name="pageSize" className="min-h-10 rounded-xl border border-border bg-surface px-2.5 text-sm" value={query.limit} onChange={(event) => setSearchParams(writeAuditQueryParams({ ...query, limit: Number(event.target.value), offset: 0 }))}>
-            <option value="20">{t('20 / trang')}</option>
-            <option value="100">{t('100 / trang')}</option>
-          </select>
+        {(pagination.offset > 0 || pagination.total > 20) && <div className="flex items-center gap-2">
+          <div className="ll-choices" role="group" aria-label={t('Số sự kiện mỗi trang')}>
+            {[20, 100].map((size) => (
+              <button key={size} type="button" aria-pressed={query.limit === size} onClick={() => setSearchParams(writeAuditQueryParams({ ...query, limit: size, offset: 0 }))}>{size === 20 ? t('20 / trang') : t('100 / trang')}</button>
+            ))}
+          </div>
           <Button variant="secondary" disabled={loading || pagination.offset === 0} onClick={() => setSearchParams(writeAuditQueryParams({ ...query, offset: Math.max(0, pagination.offset - pagination.limit) }))}>{t('Trước')}</Button>
           <Button variant="secondary" disabled={loading || pagination.offset + pagination.limit >= pagination.total} onClick={() => setSearchParams(writeAuditQueryParams({ ...query, offset: pagination.offset + pagination.limit }))}>{t('Sau')}</Button>
-        </div>
+        </div>}
       </div>
     </div>
   );

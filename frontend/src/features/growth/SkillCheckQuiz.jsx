@@ -31,7 +31,7 @@ export default function SkillCheckQuiz({ check, answers, busy, hasResult, onAnsw
         <div className="min-w-0">
           <h3 className="quiz-title">{check.title}</h3>
           <p className="quiz-meta">
-            {t('Phiên bản {version} · {total} câu hỏi · Ngưỡng tham chiếu {passingScorePct}%', { version: check.version, total, passingScorePct: check.passingScorePct })}
+            {t('Phiên bản {version}, {total} câu hỏi, ngưỡng tham chiếu {passingScorePct}%', { version: check.version, total, passingScorePct: check.passingScorePct })}
           </p>
         </div>
         <div className="quiz-progress">

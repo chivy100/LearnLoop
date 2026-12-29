@@ -156,11 +156,10 @@ export default function GroupThread({
                         <span>{post.postType === 'q_and_a' ? t('Hỏi & đáp') : t('Thảo luận')}</span>
                         {post.createdAt && (
                           <>
-                            <span aria-hidden="true">·</span>
                             <span className="tabular-nums">{formatTimestamp(post.createdAt)}</span>
                           </>
                         )}
-                        {post.editedAt && <><span aria-hidden="true">·</span><span title={formatTimestamp(post.editedAt)}>{t('đã sửa')}</span></>}
+                        {post.editedAt && <><span title={formatTimestamp(post.editedAt)}>{t('đã sửa')}</span></>}
                       </p>
                     </div>
                   </div>
@@ -170,7 +169,7 @@ export default function GroupThread({
                 </div>
 
                 <div>
-                  <h2 className="text-lg font-semibold text-teal-900 leading-snug">{post.title}</h2>
+                  <h2 className="text-xl font-semibold text-teal-900 leading-snug">{post.title}</h2>
                   <p className="mt-2 text-sm leading-relaxed text-ink whitespace-pre-wrap">{post.body}</p>
                 </div>
 

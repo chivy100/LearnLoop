@@ -371,16 +371,6 @@ export function createCommunityRepository() {
     },
 
     // --- Posts, comments, reactions ---
-    async findPublicGroupForThreads(tx, groupPublicId) {
-      const [rows] = await tx.execute("SELECT id, public_id, name, topic, description, visibility, status FROM study_groups WHERE public_id = ? AND visibility = 'public' AND status = 'active' LIMIT 1", [groupPublicId]);
-      return rows[0] ?? null;
-    },
-
-    async findPublicGroupId(tx, groupPublicId) {
-      const [rows] = await tx.execute("SELECT id FROM study_groups WHERE public_id = ? AND visibility = 'public' AND status = 'active' LIMIT 1", [groupPublicId]);
-      return rows[0] ?? null;
-    },
-
     async listOpenProfiles(tx, { viewerUserId, publicIds }) {
       if (!publicIds.length) return [];
       const [rows] = await tx.execute(

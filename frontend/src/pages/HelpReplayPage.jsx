@@ -265,7 +265,7 @@ export default function HelpReplayPage() {
             {visibleGuides.map((guide) => {
               const Icon = guide.icon;
               return (
-                <article key={guide.id} className="flex flex-col justify-between rounded-xl border border-hairline bg-subtle p-5">
+                <article key={guide.id} className="help-topic-card flex flex-col justify-between rounded-xl border border-hairline bg-subtle p-5">
                   <div>
                     <div className="inline-flex size-9 items-center justify-center rounded-xl bg-surface border border-hairline text-teal-800">
                       <Icon size={18} aria-hidden="true" />

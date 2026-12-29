@@ -75,6 +75,8 @@ export const DEFAULT_OLLAMA_MAX_CONCURRENCY = 1;
 export const DEFAULT_OLLAMA_QUEUE_MAX_WAITING = 4;
 export const DEFAULT_OLLAMA_MAX_RESPONSE_BYTES = 65_536;
 export const DEFAULT_OLLAMA_MIN_FREE_RAM_BYTES = 1_536 * 1024 * 1024; // 1.5 GiB demo safety floor
+// A model already in memory needs only working room, not the space to load it again.
+export const DEFAULT_OLLAMA_MIN_FREE_RAM_WHEN_LOADED_BYTES = 512 * 1024 * 1024;
 
 export class AiAdapterError extends Error {
   constructor({ code, readinessState = 'unavailable', statusCode = 503, message = 'Local AI request failed' }) {
@@ -428,6 +430,7 @@ export function createLocalOllamaClient({
   maxWaiting = DEFAULT_OLLAMA_QUEUE_MAX_WAITING,
   maxResponseBytes = DEFAULT_OLLAMA_MAX_RESPONSE_BYTES,
   minFreeRamBytes = 0,
+  minFreeRamBytesWhenLoaded = minFreeRamBytes,
   getFreeRamBytes = defaultFreemem,
   fetchImpl = globalThis.fetch,
   lookupImpl = defaultDnsLookup,
@@ -445,6 +448,9 @@ export function createLocalOllamaClient({
   if (!Number.isInteger(minFreeRamBytes) || minFreeRamBytes < 0) {
     throw new RangeError('minFreeRamBytes must be a non-negative integer');
   }
+  if (!Number.isInteger(minFreeRamBytesWhenLoaded) || minFreeRamBytesWhenLoaded < 0 || minFreeRamBytesWhenLoaded > minFreeRamBytes) {
+    throw new RangeError('minFreeRamBytesWhenLoaded must be an integer between 0 and minFreeRamBytes');
+  }
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 180_000) {
     throw new RangeError('timeoutMs must be an integer between 1000 and 180000');
   }
@@ -453,6 +459,30 @@ export function createLocalOllamaClient({
   }
   const queue = createBoundedExecutionQueue({ maxConcurrent, maxWaiting });
   const shutdownController = new AbortController();
+
+  /** Whether the runtime already holds the model in memory. Any doubt counts as "no". */
+  async function isModelLoaded(model, signal) {
+    try {
+      const signals = [shutdownController.signal, AbortSignal.timeout(2_000)];
+      if (signal) signals.push(signal);
+      const origin = await assertLoopbackHostResolution(validateLoopbackBaseUrl(normalizedBaseUrl), lookupImpl);
+      const res = await fetchImpl(`${origin}/api/ps`, {
+        method: 'GET',
+        redirect: 'error',
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.any(signals),
+      });
+      if (!res.ok) {
+        await res.body?.cancel?.().catch(() => {});
+        return false;
+      }
+      const payload = JSON.parse(await readBodyTextWithLimit(res, maxResponseBytes));
+      const names = Array.isArray(payload?.models) ? payload.models.map((item) => item?.name) : [];
+      return matchesModelTag(names, model);
+    } catch {
+      return false;
+    }
+  }
 
   return Object.freeze({
     defaultModel,
@@ -518,7 +548,9 @@ export function createLocalOllamaClient({
           } catch {
             freeRamBytes = NaN;
           }
-          if (!Number.isFinite(freeRamBytes) || freeRamBytes < minFreeRamBytes) {
+          const enough = Number.isFinite(freeRamBytes) && (freeRamBytes >= minFreeRamBytes
+            || (freeRamBytes >= minFreeRamBytesWhenLoaded && await isModelLoaded(model, signal)));
+          if (!enough) {
             throw new AiAdapterError({
               code: AiAdapterErrorCodes.AI_BUSY,
               readinessState: 'overloaded',

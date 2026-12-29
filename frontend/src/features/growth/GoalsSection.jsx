@@ -57,7 +57,7 @@ export default function GoalsSection({
             <select name="personal_growth_f4" required value={form.canonicalRoleId ?? ''} onChange={(e) => setForm({ ...form, canonicalRoleId: e.target.value })}>
               <option value="">{t('Chọn một vai trò chuẩn đang hoạt động')}</option>
               {canonicalRoles.map((role) => (
-                <option key={role.id} value={role.id}>{role.name} · {TRACK_LABELS[role.domainTrack] || role.domainTrack}</option>
+                <option key={role.id} value={role.id}>{role.name} ({TRACK_LABELS[role.domainTrack] || role.domainTrack})</option>
               ))}
             </select>
           </label>
@@ -117,8 +117,8 @@ export default function GoalsSection({
                   <strong className="text-base text-ink">{goal.roleName}</strong>
                   <p className="text-xs text-muted mt-1">
                     {goal.currentLevel ? t('Trình độ: {value}', { value: GOAL_LEVEL_LABELS[goal.currentLevel] || goal.currentLevel }) : t('Chưa đặt trình độ')}
-                    {goal.targetDate ? t(' · Hạn: {targetDate}', { targetDate: formatDay(goal.targetDate) }) : ''}
-                    {goal.weeklyTimeBudget ? t(' · {weeklyTimeBudget} giờ/tuần', { weeklyTimeBudget: goal.weeklyTimeBudget }) : ''}
+                    {goal.targetDate ? t('. Hạn: {targetDate}', { targetDate: formatDay(goal.targetDate) }) : ''}
+                    {goal.weeklyTimeBudget ? t('. Mỗi tuần {weeklyTimeBudget} giờ', { weeklyTimeBudget: goal.weeklyTimeBudget }) : ''}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-1.5">

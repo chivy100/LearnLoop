@@ -55,7 +55,7 @@ const FRIENDLY_MESSAGES = Object.freeze({
   ORG_SUSPENDED: 'This organization is suspended. Switch back to Personal Workspace to continue.',
   CSRF_HEADER_MISSING: 'Security verification header was missing. Refresh the page and try again.',
   CSRF_ORIGIN_MISMATCH: 'Request origin is not allowed for this operation.',
-  CSV_FILE_TOO_LARGE: 'CSV file exceeds the 5,000,000 byte limit.',
+  CSV_FILE_TOO_LARGE: 'CSV file exceeds the 5 MB limit.',
   CSV_ROW_LIMIT_EXCEEDED: 'CSV file exceeds the 5,000 data row limit.',
   CSV_MAPPING_INVALID: 'Check the CSV headers and make sure every column maps to a unique field.',
   DATA_SOURCE_NOT_IMPORTABLE: 'Only a verified active market data source can accept CSV imports.',

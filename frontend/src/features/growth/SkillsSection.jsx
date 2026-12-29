@@ -3,6 +3,8 @@ import { StatusDistributionBar } from '../../components/ui/data-viz.jsx';
 import { formatDay, t } from '../../i18n/locale.js';
 import { growthApi } from '../../api/growth.js';
 import Button from '../../components/ui/button.jsx';
+import Drawer from '../../components/ui/drawer.jsx';
+import CanonicalErrorAlert from '../../components/CanonicalErrorAlert.jsx';
 import RevealPanel from '../../components/ui/reveal-panel.jsx';
 import { SkeletonCardList } from '../../components/ui/skeleton.jsx';
 import EmptyState from '../../components/ui/empty-state.jsx';
@@ -21,6 +23,7 @@ export default function SkillsSection({
   taxonomyError,
   editingEvidenceId,
   evidenceEditForm,
+  error,
   evidencesBySkill,
   expandedSkillId,
   field,
@@ -91,7 +94,7 @@ export default function SkillsSection({
             description={searching ? t('Hãy thử từ khóa khác.') : t('Thêm kỹ năng chuẩn bạn đang rèn luyện để đính kèm minh chứng thực tế và thực hiện bài Tự đánh giá kỹ năng.')}
           />
         ) : (
-          <ul className="mt-5 grid gap-3 list-none p-0">
+          <ul className="ll-card-grid ll-stagger mt-5">
             {ordered.map((skill) => {
               const archived = Boolean(skill.archivedAt);
               const verifiedAtOtherLevel = skill.verifiedLevel && skill.verifiedLevel !== skill.proficiencyLevel;
@@ -103,7 +106,7 @@ export default function SkillsSection({
                   ? 'status-validated'
                   : '';
               return (
-                <li key={skill.id} className="rounded-xl border border-hairline bg-surface p-4">
+                <li key={skill.id} className="ll-skill-card">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <strong className="text-base text-ink">{skill.skillName}</strong>
@@ -136,20 +139,25 @@ export default function SkillsSection({
                     </p>
                   )}
                   {skill.verificationStatus === 'assessed' && <p className="mt-2 text-sm text-muted">{t('Bài tự đánh giá không xác nhận mức trình độ.')}</p>}
-                  <div className="button-row mt-3">
+                  <div className="mt-3">
                     <Button
                       type="button"
                       variant="secondary"
                       disabled={busy}
                       onClick={async () => {
-                        if (isExpanded) { setExpandedSkillId(''); return; }
+                        setError(null);
                         setExpandedSkillId(skill.id);
                         try { await loadEvidencesForSkill(skill.id); }
                         catch (requestError) { setError(requestError); }
                       }}
                     >
-                      {isExpanded ? t('Ẩn minh chứng') : t('Xem minh chứng')}
+                      {t('Xem minh chứng')}
                     </Button>
+                  </div>
+                  {isExpanded && (
+                    <Drawer title={skill.skillName} description={VERIFICATION_LABELS[skill.verificationStatus] || null} onClose={() => setExpandedSkillId('')}>
+                  <CanonicalErrorAlert error={error} />
+                  <div className="button-row">
                     {!archived && (
                       <Link className="ll-inline-action-link" to={`/growth/skill-checks?skillId=${skill.id}`}>
                         <Sparkles size={14} aria-hidden="true" />
@@ -164,8 +172,7 @@ export default function SkillsSection({
                     </Button>
                   </div>
                   {!archived && <p className="fine-print mt-2">{t('Lưu trữ sẽ ẩn kỹ năng khỏi phân tích và ngừng chia sẻ minh chứng của nó; lịch sử duyệt được giữ.')}</p>}
-                  {isExpanded && (
-                    <div className="mt-4 border-t border-hairline pt-4">
+                    <div className="border-t border-hairline pt-4">
                       {skillEvidences.length === 0 && !busy ? (
                         <EmptyState
                           compact
@@ -194,7 +201,7 @@ export default function SkillsSection({
                                 {(item.completedOn || item.createdAt) && (
                                   <small className="muted-copy block mt-1 tabular-nums">
                                     {item.completedOn ? t('Ngày hoàn thành: {value}', { value: formatDay(item.completedOn) }) : ''}
-                                    {item.completedOn && item.createdAt ? ' · ' : ''}
+                                    {item.completedOn && item.createdAt ? ', ' : ''}
                                     {item.createdAt ? t('Ngày thêm: {value}', { value: formatDay(item.createdAt) }) : ''}
                                   </small>
                                 )}
@@ -314,6 +321,7 @@ export default function SkillsSection({
                         </div>
                       </form>}
                     </div>
+                    </Drawer>
                   )}
                 </li>
               );

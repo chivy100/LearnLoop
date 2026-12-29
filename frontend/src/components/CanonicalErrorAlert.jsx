@@ -12,7 +12,10 @@ import { isBackendConnectionError, isFinalRefusal, isInputRefusal } from './ui/d
  * states so a failure is never presented as "no data".
  */
 export default function CanonicalErrorAlert({ error, message, id, onRetry = null, busy = false, compact = true }) {
-  const loadError = onRetry ? { 'data-load-error': true } : {};
+  // A failed change is not a failed load: reloading would not send it again, so no retry is offered for it.
+  const failedChange = !['get', undefined].includes(error?.config?.method?.toLowerCase());
+  const retry = failedChange ? null : onRetry;
+  const loadError = retry ? { 'data-load-error': true } : {};
   if (!message && isBackendConnectionError(error)) {
     return (
       <div id={id} className="my-2" {...loadError}>
@@ -25,10 +28,10 @@ export default function CanonicalErrorAlert({ error, message, id, onRetry = null
   return (
     <Alert variant="error" className="alert alert-error" id={id} role="alert" {...loadError}>
       {text}
-      {onRetry && !isInputRefusal(error) && (isFinalRefusal(error) ? (
-        <Link className={buttonStyles({ variant: 'secondary', className: 'mt-2' })} to="/">{t('Về trang chủ')}</Link>
+      {retry && !isInputRefusal(error) && (isFinalRefusal(error) ? (
+        <Link className={buttonStyles({ variant: 'secondary', className: 'mt-2 flex w-fit' })} to="/">{t('Về trang chủ')}</Link>
       ) : (
-        <Button variant="secondary" type="button" className="mt-2 block" onClick={onRetry} disabled={busy}>
+        <Button variant="secondary" type="button" className="mt-2 block" onClick={retry} disabled={busy}>
           {t('Thử lại')}
         </Button>
       ))}

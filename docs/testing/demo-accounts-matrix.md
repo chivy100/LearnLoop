@@ -34,11 +34,11 @@ Tài liệu này liệt kê 38 tài khoản mẫu, dữ liệu đi kèm và các
 
 | Khu vực | Có gì | Đăng nhập để xem |
 |---|---|---|
-| Thị trường công nghệ thông tin | 36 kỹ năng, 6 vai trò kèm yêu cầu kỹ năng, 26 tin mẫu, 8 báo cáo, đề xuất từ điển chờ duyệt | Không cần đăng nhập; quản trị: `platform-admin` |
+| Thị trường công nghệ thông tin | 36 kỹ năng, 6 vai trò kèm yêu cầu kỹ năng, 26 tin mẫu, 8 báo cáo, đề xuất từ điển chờ duyệt | Tin và báo cáo: không cần đăng nhập. Từ điển kỹ năng: cần đăng nhập. Quản trị: `platform-admin` |
 | Phát triển cá nhân | Hồ sơ, mục tiêu, kỹ năng, minh chứng, lộ trình, nhật ký, danh sách theo dõi, ghi nhận nhịp học | `learner-a01` đến `a04`, `learner-b01` |
 | Hỗ trợ học tập | Yêu cầu ở đủ các trạng thái | Người học: `learner-a01` đến `a06`; người xử lý: `instructor`, `mentor`, `org-admin` |
-| Phân tích giáo dục | Cơ cấu đào tạo, số liệu 2 tháng đã chốt, đề xuất cải tiến, mục "Bạn nói, chúng tôi làm" | `org-admin`, `instructor`; `employer` chỉ xem hai mục tổ chức đã chia sẻ |
-| Cộng đồng | Nhóm công khai, cần chấp thuận và nội bộ; bài viết, bình luận, báo cáo vi phạm | `learner-a02`, `mentor`, `group-mod`, `platform-mod` |
+| Phân tích giáo dục | Cơ cấu đào tạo, số liệu 2 tháng đã chốt, đề xuất cải tiến, mục "Bạn nói – Chúng tôi thực hiện" | `org-admin`, `instructor`; `employer` chỉ xem hai mục tổ chức đã chia sẻ |
+| Cộng đồng | Nhóm công khai, cần chấp thuận và nội bộ; bài viết, bình luận, báo cáo vi phạm (khách chỉ thấy tên nhóm công khai, đăng nhập mới đọc được bài) | `learner-a02`, `mentor`, `group-mod`, `platform-mod` |
 | Nhật ký kiểm toán | Hoạt động mẫu | `org-admin`, `platform-admin` |
 
 Tài khoản như `learner-a07` để trống hồ sơ cá nhân, dùng để thử trải nghiệm của người mới.
@@ -52,9 +52,9 @@ Lần đăng nhập đầu của mỗi tài khoản có hộp chào mừng, bấ
 | Bước | Làm | Thấy |
 |---|---|---|
 | 1 | Đăng nhập | Vào không gian cá nhân |
-| 2 | Mở **Việc làm IT**, ở **Chế độ dữ liệu** chọn **Demo**, rồi tìm và lọc tin | Danh sách tin mẫu, có phân trang |
+| 2 | Mở **Việc làm IT**, ở **Chế độ dữ liệu** chọn **Minh họa**, rồi tìm và lọc tin | Danh sách tin mẫu; còn tin thì có nút **Tải thêm tin tuyển dụng** |
 | 3 | Mở **Danh sách theo dõi**, tạo danh sách, thêm một vai trò ở ô **Thêm vai trò hoặc kỹ năng**, tìm `Node` ở ô **Tìm việc làm để thêm** rồi thêm một tin, sau đó bấm vào từng mục đã lưu | Vai trò mở trang việc làm đã lọc; tin mở đúng trang chi tiết |
-| 4 | Mở **Báo cáo thị trường** (giữ chế độ **Demo**), bấm **Diễn giải báo cáo** | Phần diễn giải theo quy tắc, có nhắc cỡ mẫu nhỏ |
+| 4 | Mở **Báo cáo thị trường** ở **Chế độ dữ liệu** chọn **Minh họa**, bấm **Diễn giải báo cáo** | Phần diễn giải theo quy tắc, có nhắc cỡ mẫu nhỏ |
 | 5 | Mở **Mục tiêu nghề nghiệp**, xem hoặc thêm mục tiêu chính | Mục tiêu dùng làm cơ sở phân tích |
 | 6 | Mở **Phân tích khoảng trống** | Kỹ năng còn thiếu hoặc chưa có minh chứng |
 | 7 | Mở **Lộ trình học**, tạo lộ trình (có thể **Chỉnh sửa** sau đó) | Tải lại trang vẫn còn |
@@ -81,9 +81,9 @@ Lần đăng nhập đầu của mỗi tài khoản có hộp chào mừng, bấ
 
 ### 3.5. Phê duyệt hai người (ba Quản trị nền tảng)
 
-1. `platform-admin` vào **Quản trị nền tảng → Người dùng**, chọn một tài khoản người học, đề nghị cấp quyền Kiểm duyệt viên, ghi lý do, mã hồ sơ và nhập lại mật khẩu.
-2. `platform-admin-2` đăng nhập và phê duyệt. Đề nghị vẫn chờ vì mới có một phê duyệt.
-3. `platform-admin-3` phê duyệt. Quyền có hiệu lực.
+1. `platform-admin` vào **Quản trị nền tảng → Người dùng**, chọn một tài khoản người học, đề nghị cấp quyền Kiểm duyệt viên, ghi lý do (kèm số phiếu bên ngoài nếu có) và nhập lại mật khẩu.
+2. `platform-admin-2` đăng nhập, ở trang **Người dùng** nhập mật khẩu dưới đề nghị đang chờ rồi bấm **Duyệt**. Đề nghị vẫn chờ vì mới có một phê duyệt.
+3. `platform-admin-3` làm tương tự. Quyền có hiệu lực.
 
 Người đề nghị không được tính là người phê duyệt. Đây là tài khoản mẫu; khi vận hành thật, ba quản trị phải là ba người khác nhau.
 

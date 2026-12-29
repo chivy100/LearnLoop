@@ -51,6 +51,14 @@ export function formatDay(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(intlLocale());
 }
 
+/** A stretch of days in words: a bare dash between two dates reads like one long number. */
+export function formatRange(start, end) {
+  const from = formatDay(start);
+  const to = formatDay(end);
+  if (!from || !to || from === to) return from || to;
+  return t('Từ {from} đến {to}', { from, to });
+}
+
 export function t(message, values) {
   return translate(getLocale(), message, values);
 }

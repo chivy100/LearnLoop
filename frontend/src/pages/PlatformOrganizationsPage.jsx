@@ -1,3 +1,4 @@
+import OrderToggle from '../components/ui/order-toggle.jsx';
 import { useCallback, useEffect, useState } from 'react';
 import {
   assignPlatformOrgAdmin,
@@ -19,6 +20,8 @@ import PageHeader from '../components/ui/page-header.jsx';
 import OrgAdminRoster from '../features/platform/OrgAdminRoster.jsx';
 import RecipientPicker from '../components/RecipientPicker.jsx';
 import { useAccountSearch } from '../features/platform/useAccountSearch.js';
+import Toast from '../components/ui/toast.jsx';
+import LoadingState from '../components/ui/loading-state.jsx';
 
 const initialQuery = Object.freeze({ search: '', status: '', sort: 'name', direction: 'asc', limit: 20, offset: 0 });
 // Each state has one way on. Approving a new organization and reopening a locked one send the same status.
@@ -165,7 +168,7 @@ export default function PlatformOrganizationsPage() {
   const feedback = (
     <>
       <CanonicalErrorAlert error={actionError} />
-      {actionNotice && <p className="notice" role="status">{actionNotice}</p>}
+      {actionNotice && <Toast>{actionNotice}</Toast>}
     </>
   );
 
@@ -175,9 +178,9 @@ export default function PlatformOrganizationsPage() {
     <Card className="content-card" aria-labelledby="platform-orgs-title">
 
       <section className="my-5 rounded-xl border border-hairline bg-canvas/40 p-4" aria-labelledby="create-org-title">
-        <h2 id="create-org-title" className="text-lg font-semibold">{t('Tạo tổ chức nháp')}</h2>
+        <h2 id="create-org-title" className="text-xl font-semibold">{t('Tạo tổ chức nháp')}</h2>
         <form className="mt-3 grid gap-3 sm:grid-cols-3" onSubmit={handleCreateOrg} aria-busy={actionBusy}>
-          <label className="field"><span>{t('Tên tổ chức')}</span><Input name="platform_organizations_f1" value={newOrgName} maxLength={200} onChange={(event) => setNewOrgName(event.target.value)} required disabled={actionBusy} /></label>
+          <label className="field"><span>{t('Tên tổ chức')}</span><Input name="platform_organizations_f1" autoComplete="off" value={newOrgName} maxLength={200} onChange={(event) => setNewOrgName(event.target.value)} required disabled={actionBusy} /></label>
           <label className="field"><span>{t('Mật khẩu xác nhận')}</span><Input name="platform_organizations_f2" type="password" autoComplete="current-password" value={createPassword} onChange={(event) => setCreatePassword(event.target.value)} required disabled={actionBusy} /></label>
           <div className="flex items-end"><Button type="submit" wide disabled={actionBusy || !newOrgName.trim() || !createPassword}>{actionBusy ? t('Đang lưu…') : t('Tạo bản nháp')}</Button></div>
         </form>
@@ -189,14 +192,14 @@ export default function PlatformOrganizationsPage() {
         <label className="field"><span>{t('Tìm theo tên hoặc mã tổ chức')}</span><Input name="platform_organizations_f3" value={draft.search} onChange={(event) => setDraft({ ...draft, search: event.target.value })} /></label>
         <label className="field"><span>{t('Trạng thái')}</span><select name="platform_organizations_f4" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value })}><option value="">{t('Tất cả trạng thái')}</option><option value="draft">{t('Bản nháp')}</option><option value="approved">{t('Đã duyệt')}</option><option value="suspended">{t('Đang tạm khóa')}</option></select></label>
         <label className="field"><span>{t('Sắp xếp theo')}</span><select name="platform_organizations_f5" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.sort} onChange={(event) => setDraft({ ...draft, sort: event.target.value })}><option value="name">{t('Tên')}</option><option value="status">{t('Trạng thái')}</option><option value="createdAt">{t('Ngày tạo')}</option></select></label>
-        <label className="field"><span>{t('Thứ tự')}</span><select name="platform_organizations_f6" className="min-h-11 rounded-xl border border-hairline bg-surface px-3" value={draft.direction} onChange={(event) => setDraft({ ...draft, direction: event.target.value })}><option value="asc">{t('Tăng dần')}</option><option value="desc">{t('Giảm dần')}</option></select></label>
+        <OrderToggle value={draft.direction} onChange={(direction) => { setDraft({ ...draft, direction }); setQuery((current) => ({ ...current, direction, offset: 0 })); }} />
         <div className="flex items-end"><Button type="submit" wide>{t('Áp dụng bộ lọc')}</Button></div>
       </form>
       <CanonicalErrorAlert error={error} onRetry={() => { void reload(); }} />
-      {loading ? <p role="status" aria-live="polite">{t('Đang tải danh sách tổ chức…')}</p> : error ? null : items.length === 0 ? <p className="muted-copy" role="status">{t('Không tìm thấy tổ chức phù hợp.')}</p> : (
+      {loading ? <LoadingState>{t('Đang tải danh sách tổ chức…')}</LoadingState> : error ? null : items.length === 0 ? <p className="muted-copy" role="status">{t('Không tìm thấy tổ chức phù hợp.')}</p> : (
         <div className="overflow-x-auto rounded-xl border border-hairline"><table className="w-full min-w-[44rem] text-left text-sm"><caption className="sr-only">{t('Danh sách tổ chức trên nền tảng và số lượng Quản trị tổ chức hợp lệ')}</caption><thead className="bg-canvas text-teal-900"><tr><th className="p-3" scope="col">{t('Tổ chức')}</th><th className="p-3" scope="col">{t('Trạng thái')}</th><th className="p-3" scope="col">{t('Quản trị tổ chức hoạt động')}</th><th className="p-3" scope="col">{t('Ngày tạo')}</th><th className="p-3" scope="col">{t('Thao tác')}</th></tr></thead><tbody>{items.map((item) => <tr className="border-t border-hairline" key={item.organizationPublicId}><th className="p-3 font-semibold" scope="row">{item.name}<span className="block break-all text-xs font-normal text-muted">{item.organizationPublicId}</span></th><td className="p-3">{ORG_STATUS_VI[item.status] || item.status}</td><td className="p-3">{item.activeOrgAdminCount}</td><td className="p-3">{new Date(item.createdAt).toLocaleDateString(intlLocale())}</td><td className="p-3"><Button variant={selectedOrgId === item.organizationPublicId ? 'primary' : 'secondary'} type="button" onClick={() => selectOrg(item)}>{t('Quản lý')}</Button></td></tr>)}</tbody></table></div>
       )}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted" aria-live="polite">{t('{total} tổ chức', { total: pagination.total })}</p><div className="flex gap-2"><Button variant="secondary" disabled={loading || pagination.offset === 0} onClick={() => move(Math.max(0, pagination.offset - pagination.limit))}>{t('Trang trước')}</Button><Button variant="secondary" disabled={loading || pagination.offset + pagination.limit >= pagination.total} onClick={() => move(pagination.offset + pagination.limit)}>{t('Trang sau')}</Button></div></div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted" aria-live="polite">{t('{total} tổ chức', { total: pagination.total })}</p>{(pagination.offset > 0 || pagination.total > pagination.limit) && <div className="flex gap-2"><Button variant="secondary" disabled={loading || pagination.offset === 0} onClick={() => move(Math.max(0, pagination.offset - pagination.limit))}>{t('Trang trước')}</Button><Button variant="secondary" disabled={loading || pagination.offset + pagination.limit >= pagination.total} onClick={() => move(pagination.offset + pagination.limit)}>{t('Trang sau')}</Button></div>}</div>
 
       {selectedOrg && (
         <RevealPanel key={selectedOrg.organizationPublicId}>
@@ -204,7 +207,7 @@ export default function PlatformOrganizationsPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 id="manage-org-title" tabIndex={-1} className="text-xl font-semibold">{t('Quản lý {name}', { name: selectedOrg.name })}</h2>
-              <p className="text-sm text-muted">{t('Trạng thái:')}{' '}<strong>{ORG_STATUS_VI[selectedOrg.status] || selectedOrg.status}</strong>{' '}{t('· Số Quản trị tổ chức hoạt động:')}{' '}<strong>{selectedOrg.activeOrgAdminCount}</strong></p>
+              <p className="text-sm text-muted">{t('Trạng thái:')}{' '}<strong>{ORG_STATUS_VI[selectedOrg.status] || selectedOrg.status}</strong><span className="ll-gap" />{t('Số Quản trị tổ chức hoạt động:')}{' '}<strong>{selectedOrg.activeOrgAdminCount}</strong></p>
             </div>
             <Button variant="quiet" type="button" onClick={() => setSelectedOrgId(null)}>{t('Đóng')}</Button>
           </div>

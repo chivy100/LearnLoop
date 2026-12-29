@@ -811,10 +811,12 @@ test('scenario 10: preserves posts, comments, reports, and moderation_actions an
   };
   const communityService = createCommunityService({
     dbGateway: { withConnection: async (fn) => fn(readTx), withTransaction: async (fn) => fn(readTx) },
-    coordinator: { runAuthorizedTransaction: async (opts) => opts.action({ tx: readTx, liveContext: {} }) },
+    coordinator: { runAuthorizedTransaction: async (opts) => opts.action({ tx: readTx, liveContext: { community: {
+      group: { id: 10, public_id: GROUP_1_ID, visibility: 'public', status: 'active', name: 'Study', topic: 'SQL', description: null }, groupMembership: null,
+    } } }) },
     auditWriter: { record: async () => {} },
   });
-  const thread = await communityService.listThreads({ groupPublicId: GROUP_1_ID });
+  const thread = await communityService.listThreads({ authContext: { userId: 2 }, groupPublicId: GROUP_1_ID });
   assert.equal(thread.posts[0].authorDisplayName, '[Deleted User]');
   assert.equal(thread.comments[0].authorDisplayName, '[Deleted User]');
   assert.ok(readQueries.some((sql) => sql.includes("u.status = 'disabled_pseudonymized' THEN '[Deleted User]'")));

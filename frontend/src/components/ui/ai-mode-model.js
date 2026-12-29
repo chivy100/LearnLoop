@@ -4,7 +4,7 @@ const SAFE_REASON_LABELS = Object.freeze({
   LOCAL_RUNTIME_UNAVAILABLE: t('Dịch vụ AI cục bộ tạm thời không khả dụng.'),
   MODEL_MISSING: t('Mô hình AI cục bộ chưa được cài đặt.'),
   TIMEOUT: t('Yêu cầu AI quá thời gian chờ.'),
-  AI_BUSY: t('AI cục bộ đang bận hoặc máy còn dưới 1,5 GB bộ nhớ trống. Vui lòng thử lại sau.'),
+  AI_BUSY: t('AI cục bộ đang bận hoặc máy không đủ bộ nhớ trống. Hãy đóng bớt ứng dụng khác rồi thử lại sau.'),
   VALIDATION_FAILED: t('Đầu ra AI không đạt kiểm tra tính xác thực và ràng buộc dữ liệu.'),
   CLIENT_CANCELLED: t('Yêu cầu AI đã được hủy.'),
   AI_DISABLED: t('Tính năng AI đang tắt theo cấu hình.'),
@@ -40,8 +40,8 @@ export function describeAiMode(aiMeta) {
     return Object.freeze({
       mode: 'fallback_deterministic',
       tone: 'warning',
-      label: t('Dự phòng theo quy tắc (không dùng LLM)'),
-      detail: reasonText || t('Kết quả dự phòng tất định — không phải đầu ra từ mô hình ngôn ngữ.'),
+      label: t('Dự phòng theo quy tắc (không dùng mô hình ngôn ngữ)'),
+      detail: reasonText || t('Kết quả dự phòng theo quy tắc cố định, không phải do mô hình ngôn ngữ viết.'),
       isLiveLocalLlm: false,
     });
   }
@@ -50,7 +50,7 @@ export function describeAiMode(aiMeta) {
       mode: 'mock_deterministic',
       tone: 'info',
       label: t('Phân tích tự động theo quy tắc'),
-      detail: t('Kết quả tất định trực tiếp từ dữ liệu báo cáo và quy tắc nghiệp vụ; không gọi mô hình ngôn ngữ.'),
+      detail: t('Làm theo quy tắc cố định trên dữ liệu đã có, không dùng mô hình ngôn ngữ.'),
       isLiveLocalLlm: false,
     });
   }

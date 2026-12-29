@@ -42,7 +42,7 @@ function MarketDemandCard({ market }) {
               <li key={skill.canonicalSkillId} className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-ink">{skill.name}</span>
                 <span className="text-sm text-muted">
-                  {skill.postings}/{sampleSize} {t('tin')} ({skill.sharePct}%) · {skill.inProfile ? t('Đã có trong hồ sơ') : t('Chưa có trong hồ sơ')}
+                  {skill.postings}/{sampleSize} {t('tin')} ({skill.sharePct}%)<span className="ll-gap" />{skill.inProfile ? t('Đã có trong hồ sơ') : t('Chưa có trong hồ sơ')}
                 </span>
               </li>
             ))}
@@ -83,7 +83,7 @@ export default function GapAnalysisSection({
             description={t('Độ dài thanh là trọng số của kỹ năng trong vai trò mục tiêu. Màu đỏ: chưa có trong hồ sơ. Màu vàng: tự khai, chưa có minh chứng. Màu xanh lá: đã duyệt minh chứng. Màu còn lại: đã có minh chứng hoặc đã tự đánh giá.')}
             items={gapChartItems}
             maxValue={100}
-            sourceNote={t('Phân tích tất định dựa trên kỹ năng bạn đã khai báo và khung kỹ năng chuẩn. Khung chuẩn chưa quy định mức thành thạo, nên không kỹ năng nào được kết luận là đã đạt. Không dùng AI và không đọc nhật ký.')}
+            sourceNote={t('Đối chiếu theo quy tắc cố định giữa kỹ năng bạn đã khai báo và khung kỹ năng chuẩn. Khung chuẩn chưa quy định mức thành thạo, nên không kỹ năng nào được kết luận là đã đạt. Không dùng AI và không đọc nhật ký.')}
             emptyMessage={t('Chưa có dữ liệu trọng số kỹ năng cho mục tiêu này.')}
           />
           {(state.gap.items || []).some((item) => item.status === 'missing') && (

@@ -23,6 +23,7 @@ import {
 import ChangeDialog from '../features/taxonomy/ChangeDialog.jsx';
 import ProposalCard from '../features/taxonomy/ProposalCard.jsx';
 import { CHANGE_LABELS, OPEN_TRACKS, TIER_LABELS, TRACK_LABELS, existingTermMessage, matchesSearch } from '../features/taxonomy/proposal-model.js';
+import Toast from '../components/ui/toast.jsx';
 
 const EMPTY_DRAFT = Object.freeze({ proposalKind: 'new_skill', proposedTerm: '', code: '', category: '', domainTrack: '', targetSkillId: '', targetRoleId: '', importanceTier: '', weightPct: '' });
 const NEW_KINDS = Object.freeze(['new_skill', 'new_role', 'alias_to_skill', 'add_requirement']);
@@ -270,7 +271,7 @@ export default function TaxonomyPage() {
       {actionError && !actionMessage && <CanonicalErrorAlert error={actionError} />}
       {/* The form and the dialog show this sentence beside their own button. */}
       {actionMessage && activeTab !== 'propose' && !changeRequest && <p className="alert alert-error" role="alert">{actionMessage}</p>}
-      {notice && <StatusNotice variant="success" onDismiss={() => setNotice('')}>{notice}</StatusNotice>}
+      {notice && <Toast onDismiss={() => setNotice('')}>{notice}</Toast>}
 
       {catalog && (
         <KpiStrip
@@ -297,7 +298,7 @@ export default function TaxonomyPage() {
           <label className="field max-w-md"><span>{t('Tìm trong danh mục')}</span><Input type="search" name="catalogSearch" maxLength={150} value={search} onChange={(event) => setSearch(event.target.value)} /></label>
           {tables.map(([key, title, columns, rows]) => (
             <section key={key}>
-              <h2 className="text-lg font-semibold text-teal-900 mb-3">{title}</h2>
+              <h2 className="text-xl font-semibold text-teal-900 mb-3">{title}</h2>
               <DataTable caption={title} columns={columns} rows={rows} getRowKey={(item) => item.id ?? `${item.canonicalRoleId}-${item.canonicalSkillId}`} emptyMessage={search.trim() ? t('Không có mục nào khớp.') : t('Chưa có mục nào.')} />
             </section>
           ))}
@@ -340,7 +341,7 @@ export default function TaxonomyPage() {
               <div className="grid gap-3 mt-5">
                 {aiResult.suggestions.map((item) => (
                   <div className="rounded-xl border border-hairline p-4 grid gap-2" key={item.rawTerm}>
-                    <p className="text-sm"><strong>{item.rawTerm}</strong> · {SUGGESTED_ACTION_LABELS[item.suggestedAction] || item.suggestedAction} · {IT_DOMAIN_LABELS[item.itDomain] || item.itDomain} · {CONFIDENCE_TIER_LABELS[item.confidenceTier] || item.confidenceTier}</p>
+                    <p className="text-sm"><strong>{item.rawTerm}</strong><span className="ll-gap" />{SUGGESTED_ACTION_LABELS[item.suggestedAction] || item.suggestedAction}<span className="ll-gap" />{IT_DOMAIN_LABELS[item.itDomain] || item.itDomain}<span className="ll-gap" />{CONFIDENCE_TIER_LABELS[item.confidenceTier] || item.confidenceTier}</p>
                     <p className="fine-print mt-0">{describeSuggestion(item)}</p>
                     {item.suggestedAction !== 'OUT_OF_IT_SCOPE' && !isExistingName(item) && (
                       <div><Button type="button" variant="secondary" disabled={busy} onClick={() => applySuggestionToProposalForm(item)}>{t('Chuyển vào biểu mẫu đề xuất')}</Button></div>

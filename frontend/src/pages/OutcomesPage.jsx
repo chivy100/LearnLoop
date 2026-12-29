@@ -9,11 +9,12 @@ import ListControls from '../components/ui/list-controls.jsx';
 import { useListQuery } from '../components/ui/use-list-query.js';
 import PageHeader from '../components/ui/page-header.jsx';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
-import Alert from '../components/ui/alert.jsx';
 import Disclosure from '../components/ui/disclosure.jsx';
 import { t } from '../i18n/locale.js';
 import YswdBoard, { YswdForm } from '../features/proposals/YswdBoard.jsx';
 import { formatWorkspaceName } from '../components/ui/display-hygiene.js';
+import Toast from '../components/ui/toast.jsx';
+import LoadingState from '../components/ui/loading-state.jsx';
 
 const cancelled = (error) => error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED';
 
@@ -108,9 +109,9 @@ export default function OutcomesPage() {
       />
 
       <div className="grid gap-3">
-        {notice && <Alert variant="success" role="status">{notice}</Alert>}
+        {notice && <Toast>{notice}</Toast>}
         <CanonicalErrorAlert error={error} onRetry={() => { setError(null); void load(); }} />
-        {loading && <p role="status" data-loading className="center-state">{t('Đang tải…')}</p>}
+        {loading && <LoadingState>{t('Đang tải…')}</LoadingState>}
       </div>
 
       {staff && (

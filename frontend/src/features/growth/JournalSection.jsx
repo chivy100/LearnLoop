@@ -141,7 +141,7 @@ export default function JournalSection({
                     <li className="text-sm text-muted">{t('Chưa chia sẻ cho ai.')}</li>
                   ) : consents[journal.id].map((consent) => (
                     <li key={consent.consentId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-subtle p-2.5 text-sm">
-                      <span>{consent.grantee.displayName} · {CONSENT_PURPOSE_LABELS_VI[consent.purpose] || consent.purpose} · {consent.status === 'active' ? t('Đang hiệu lực') : t('Đã thu hồi')}</span>
+                      <span>{consent.grantee.displayName}<span className="ll-gap" />{CONSENT_PURPOSE_LABELS_VI[consent.purpose] || consent.purpose}<span className="ll-gap" />{consent.status === 'active' ? t('Đang hiệu lực') : t('Đã thu hồi')}</span>
                       {consent.status === 'active' && (
                         <Button variant="secondary" disabled={busy} onClick={() => submit({ preventDefault() {} }, async () => { await growthApi.revokeJournalConsent(consent.consentId); await refreshConsents(journal.id); })}>
                           {t('Thu hồi')}
@@ -152,7 +152,7 @@ export default function JournalSection({
                 </ul>
               )}
               {!activeOrganizationPublicId ? (
-                <p className="mt-4 border-t border-hairline pt-4 text-sm text-muted">{t('Chọn một tổ chức đang hoạt động để chia sẻ nhật ký.')}</p>
+                <p className="mt-4 border-t border-hairline pt-4 text-sm text-muted">{t('Muốn chia sẻ nhật ký, hãy chuyển sang không gian tổ chức của bạn ở đầu trang.')}</p>
               ) : (
                 <JournalShareForm journalId={journal.id} organizationPublicId={activeOrganizationPublicId} recipients={recipients} busy={busy} submit={submit} refreshConsents={refreshConsents} />
               )}

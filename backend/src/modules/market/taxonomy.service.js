@@ -96,7 +96,7 @@ export function createTaxonomyService({ repository, auditWriter, aiUc01Gateway =
     async publicList() { return repository.withRead((tx) => repository.list(tx, false)); },
     async adminList({ authContext, query = {} } = {}) {
       const { includeDeprecated } = parse(taxonomyListQuerySchema, query);
-      return repository.withPlatformAdmin(authContext?.userId, (tx) => repository.list(tx, includeDeprecated === 'true'));
+      return repository.withPlatformAdmin(authContext?.userId, (tx) => repository.list(tx, includeDeprecated === 'true'), { retrySafe: true });
     },
     // The two writes below serve the reference-list command only; no web route reaches them.
     async createSkill({ authContext, payload, requestId } = {}) {

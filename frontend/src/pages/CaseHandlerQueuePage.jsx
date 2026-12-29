@@ -1,3 +1,4 @@
+import { periodLabel } from '../api/education-model.js';
 import ListControls from '../components/ui/list-controls.jsx';
 import { useListQuery } from '../components/ui/use-list-query.js';
 import { useCallback, useEffect, useState } from 'react';
@@ -12,10 +13,14 @@ import { Card } from '../components/ui/card.jsx';
 import PageHeader from '../components/ui/page-header.jsx';
 import EmptyState from '../components/ui/empty-state.jsx';
 import { SkeletonCardList } from '../components/ui/skeleton.jsx';
-import StatusNotice from '../components/ui/status-notice.jsx';
 import { t } from '../i18n/locale.js';
 import { CASE_STATUS_LABELS, caseHistoryLine, caseStatusLabel } from '../features/support/case-status.js';
 import RecipientPicker, { useRecipients } from '../components/RecipientPicker.jsx';
+import Toast from '../components/ui/toast.jsx';
+
+// The steps a case normally goes through; a rejected or withdrawn one has left this path.
+const STAGES = ['received', 'assigned', 'in_progress', 'responded', 'verified', 'closed'];
+const stageOf = (status) => STAGES.indexOf(status === 'classified' ? 'received' : status);
 
 export default function CaseHandlerQueuePage() {
   const { orgId, caseRef: linkedCaseRef = '' } = useParams();
@@ -36,6 +41,7 @@ export default function CaseHandlerQueuePage() {
   const list = useListQuery('createdAt', 'desc', linkedCaseRef);
   const handlers = useRecipients(orgId, { enabled: isOrgAdmin && draftAction?.nextStatus === 'reassign', purpose: 'support_handler' });
 
+  const [selectedRef, setSelectedRef] = useState('');
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -149,6 +155,8 @@ export default function CaseHandlerQueuePage() {
     }
   }
 
+  const selected = items.find((item) => item.caseRef === selectedRef) ?? items.find((item) => item.caseRef === linkedCaseRef) ?? items[0];
+
   return (
     <div className="grid gap-5 ll-enter">
       <PageHeader
@@ -160,7 +168,7 @@ export default function CaseHandlerQueuePage() {
       />
       <Card className="content-card">
       <CanonicalErrorAlert error={error} onRetry={() => { void load(); }} />
-      {notice && <StatusNotice variant="success" onDismiss={() => setNotice('')}>{notice}</StatusNotice>}
+      {notice && <Toast onDismiss={() => setNotice('')}>{notice}</Toast>}
 
       <ListControls list={list} label={t('Tìm trong hồ sơ')} filters={[['status', t('Trạng thái'), CASE_STATUS_LABELS]]} sorts={[['createdAt', t('Thời điểm tạo')], ['topic', t('Chủ đề')], ['status', t('Trạng thái')]]} pagination={pagination} />
       {loading ? (
@@ -172,10 +180,22 @@ export default function CaseHandlerQueuePage() {
           description={list.q ? t('Hãy thử từ khóa khác.') : t('Khi người học gửi phản hồi thuộc phạm vi phụ trách của bạn, hồ sơ sẽ xuất hiện tại đây.')}
         />
       ) : (
-        <ul className="mt-5 grid gap-5 list-none p-0">
-          {items.map((item) => (
-            <li key={item.caseRef} className="border-b border-hairline pb-5 last:border-b-0">
-              <article>
+        <div className="ll-queue mt-5">
+          <ul className="ll-queue-list ll-stagger">
+            {items.map((entry) => (
+              <li key={entry.caseRef}>
+                <button type="button" className={entry.caseRef === selected?.caseRef ? 'is-current' : undefined} aria-current={entry.caseRef === selected?.caseRef ? 'true' : undefined} onClick={() => { setSelectedRef(entry.caseRef); setDraftAction(null); setError(null); }}>
+                  <strong>{entry.topic}</strong>
+                  <span className="status-pill status-validated">{caseStatusLabel(entry)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {[selected].map((item) => (
+              <article key={item.caseRef} className="ll-queue-detail">
+                {!item.withdrawn && item.status !== 'rejected' && <ol className="ll-stages" aria-label={t('Tiến trình hồ sơ')}>
+                  {STAGES.map((code, index) => <li key={code} className={index <= stageOf(item.status) ? 'is-done' : undefined}><span aria-hidden="true" style={{ animationDelay: `${index * 120}ms` }} />{CASE_STATUS_LABELS[code]}</li>)}
+                </ol>}
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="mt-0">{item.topic}</h2>
                   <span className="flex flex-wrap gap-2">
@@ -184,7 +204,7 @@ export default function CaseHandlerQueuePage() {
                   </span>
                 </div>
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{item.body}</p>
-                <p className="fine-print mt-2 tabular-nums">{t('Kỳ gửi: {displayPeriodBucket}', { displayPeriodBucket: item.displayPeriodBucket })}</p>
+                <p className="fine-print mt-2 tabular-nums">{t('Kỳ gửi: {displayPeriodBucket}', { displayPeriodBucket: periodLabel(item.displayPeriodBucket) })}</p>
                 <p className="fine-print mt-1 font-mono break-all"><Link className="underline" to={`/orgs/${encodeURIComponent(orgId)}/support/cases/${encodeURIComponent(item.caseRef)}`}>{t('Mã hồ sơ: {ref}', { ref: item.caseRef })}</Link></p>
                 {isOrgAdmin && (
                   <p className="fine-print mt-1">
@@ -308,9 +328,8 @@ export default function CaseHandlerQueuePage() {
                   </section>
                 )}
               </article>
-            </li>
           ))}
-        </ul>
+        </div>
       )}
       </Card>
     </div>

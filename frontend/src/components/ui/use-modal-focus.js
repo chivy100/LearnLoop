@@ -9,6 +9,9 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
 
+/** Open modal layers, oldest first. */
+const layers = [];
+
 /**
  * Focus management for a modal layer (dialog, navigation drawer): moves focus
  * inside, keeps Tab there, closes on Escape and gives focus back on close.
@@ -36,7 +39,11 @@ export function useModalFocus(open, panelRef, onClose, { initialFocusRef, return
 
     (initialFocusRef?.current || focusableElements()[0] || panel)?.focus?.();
 
+    const layer = {};
+    layers.push(layer);
+
     function handleKeyDown(event) {
+      if (layers[layers.length - 1] !== layer) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onCloseRef.current?.();
@@ -64,6 +71,7 @@ export function useModalFocus(open, panelRef, onClose, { initialFocusRef, return
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
+      layers.splice(layers.indexOf(layer), 1);
       trigger?.focus?.();
     };
   }, [open, panelRef, initialFocusRef, returnFocusRef]);

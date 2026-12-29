@@ -10,10 +10,10 @@ import { Card } from '../components/ui/card.jsx';
 import PageHeader from '../components/ui/page-header.jsx';
 import EmptyState from '../components/ui/empty-state.jsx';
 import { SkeletonCardList } from '../components/ui/skeleton.jsx';
-import StatusNotice from '../components/ui/status-notice.jsx';
 import { intlLocale, t } from '../i18n/locale.js';
 import { useNotifications } from '../features/notifications/NotificationsProvider.jsx';
-import { CASE_STATUS_LABELS, caseHistoryLine, caseStatusLabel } from '../features/support/case-status.js';
+import { CASE_STATUS_LABELS, caseHistoryLine, caseStatusLabel, shortCaseRef } from '../features/support/case-status.js';
+import Toast from '../components/ui/toast.jsx';
 
 export default function FeedbackCasesPage() {
   const { refresh } = useNotifications();
@@ -114,7 +114,7 @@ export default function FeedbackCasesPage() {
       />
       <Card className="content-card">
       <CanonicalErrorAlert error={error} onRetry={() => { void load(); }} />
-      {notice && <StatusNotice variant="success" onDismiss={() => setNotice('')}>{notice}</StatusNotice>}
+      {notice && <Toast onDismiss={() => setNotice('')}>{notice}</Toast>}
       <ListControls list={list} label={t('Tìm trong phản hồi')} filters={[['status', t('Trạng thái'), CASE_STATUS_LABELS]]} sorts={[['submittedAt', t('Thời điểm gửi')], ['topic', t('Chủ đề')], ['status', t('Trạng thái')]]} pagination={items.pagination} />
       {loading ? (
         <SkeletonCardList count={2} />
@@ -137,7 +137,7 @@ export default function FeedbackCasesPage() {
               </div>
               <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{item.body}</p>
               <p className="fine-print mt-2 tabular-nums">{t('Đã gửi ngày {value}', { value: new Date(item.submittedAt).toLocaleDateString(intlLocale()) })}</p>
-              <p className="fine-print mt-1 font-mono break-all">{t('Mã hồ sơ: {ref}', { ref: item.caseRef })}</p>
+              <p className="fine-print mt-1 font-mono break-all">{t('Mã hồ sơ: {ref}', { ref: shortCaseRef(item.caseRef) })}</p>
               {item.identityAccessedAt && (
                 <p className="notice mt-3" role="status">{t('Danh tính của bạn đã được truy xuất theo quy trình ngoại lệ ngày {value}.', { value: new Date(item.identityAccessedAt).toLocaleDateString(intlLocale()) })}</p>
               )}
@@ -145,7 +145,7 @@ export default function FeedbackCasesPage() {
                 <div className="mt-3 rounded-lg bg-subtle p-3 text-sm" key={index}>
                   <p className="fine-print font-semibold">
                     {entry.responderType === 'sender_masked' ? t('Bạn viết thêm') : t('Người xử lý trả lời')}
-                    {entry.createdAt && ` · ${new Date(entry.createdAt).toLocaleDateString(intlLocale())}`}
+                    {entry.createdAt && `, ${new Date(entry.createdAt).toLocaleDateString(intlLocale())}`}
                   </p>
                   <p className="mt-1 whitespace-pre-wrap">{entry.body}</p>
                 </div>

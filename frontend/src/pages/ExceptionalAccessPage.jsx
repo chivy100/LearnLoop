@@ -137,7 +137,7 @@ export default function ExceptionalAccessPage() {
             {requests.items.map((item) => (
               <li key={item.id} className="rounded-xl border border-hairline bg-subtle p-4 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <strong>{formatWorkspaceName(item.organizationName)} · {item.requesterName}</strong>
+                  <strong>{formatWorkspaceName(item.organizationName)}<span className="ll-gap" />{item.requesterName}</strong>
                   <span className="status-pill">{REQUEST_STATUS_LABELS[item.status] || item.status}</span>
                 </div>
                 <p className="fine-print mt-1 tabular-nums">{new Date(item.createdAt).toLocaleDateString(intlLocale())}</p>

@@ -9,10 +9,11 @@ import ListControls from '../components/ui/list-controls.jsx';
 import { useListQuery } from '../components/ui/use-list-query.js';
 import PageHeader from '../components/ui/page-header.jsx';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
-import Alert from '../components/ui/alert.jsx';
 import { t } from '../i18n/locale.js';
 import ProposalBoard from '../features/proposals/ProposalBoard.jsx';
 import { formatWorkspaceName } from '../components/ui/display-hygiene.js';
+import Toast from '../components/ui/toast.jsx';
+import LoadingState from '../components/ui/loading-state.jsx';
 
 const cancelled = (error) => error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED';
 
@@ -125,9 +126,9 @@ export default function ImprovementProposalsPage() {
       />
 
       <div className="grid gap-3">
-        {notice && <Alert variant="success" role="status">{notice}</Alert>}
+        {notice && <Toast>{notice}</Toast>}
         <CanonicalErrorAlert error={error} onRetry={() => { setError(null); void load(); }} />
-        {loading && <p role="status" data-loading className="center-state">{t('Đang tải…')}</p>}
+        {loading && <LoadingState>{t('Đang tải…')}</LoadingState>}
       </div>
 
       {mayOpen && <ListControls list={list} label={t('Tìm trong đề xuất')} sorts={[['createdAt', t('Thời điểm tạo')], ['updatedAt', t('Lần cập nhật')], ['title', t('Tiêu đề')], ['status', t('Trạng thái')]]} pagination={proposals.pagination} />}

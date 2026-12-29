@@ -1,5 +1,9 @@
 import { intlLocale, t } from '../../i18n/locale.js';
 import { ORG_ROLE_LABELS_VI } from '../../i18n/vi.js';
+import { periodLabel } from '../../api/education-model.js';
+
+/** People quote this to each other; the first eight characters are enough to tell their cases apart. */
+export const shortCaseRef = (ref) => String(ref ?? '').slice(0, 8).toUpperCase();
 
 export const CASE_STATUS_LABELS = Object.freeze({
   received: t('Đã tiếp nhận'),
@@ -28,6 +32,6 @@ export function caseHistoryLine(entry) {
   const actor = entry.actorName && role ? `${entry.actorName} (${role})` : role;
   const when = entry.changedAt
     ? new Date(entry.changedAt).toLocaleDateString(intlLocale())
-    : entry.displayPeriodBucket ?? null;
-  return [step, actor, when, entry.reason].filter(Boolean).join(' · ');
+    : entry.displayPeriodBucket ? periodLabel(entry.displayPeriodBucket) : null;
+  return [step, actor, when, entry.reason].filter(Boolean).join(', ');
 }

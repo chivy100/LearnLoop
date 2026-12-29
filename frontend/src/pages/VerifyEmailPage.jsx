@@ -5,7 +5,7 @@ import { firstInvalidField, getValidationSummary, validateEmailOnlyForm } from '
 import { initialResendRequestState, resendRequestReducer } from '../auth/resend-request-state.js';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
 import { FieldValidationMessage, FormValidationSummary } from '../components/FormValidationMessages.jsx';
-import Button from '../components/ui/button.jsx';
+import Button, { buttonStyles } from '../components/ui/button.jsx';
 import Input from '../components/ui/input.jsx';
 import { Card } from '../components/ui/card.jsx';
 import { t } from '../i18n/locale.js';
@@ -82,37 +82,43 @@ export default function VerifyEmailPage() {
       {status === 'verified' && <p className="notice mt-3" role="status">{t('Email đã được xác minh. Bạn có thể đăng nhập ngay bây giờ.')}</p>}
       {status === 'ready' && <p className="muted-copy text-sm">{t('Mở liên kết dùng một lần đã gửi tới email của bạn, hoặc yêu cầu gửi lại bên dưới.')}</p>}
       <CanonicalErrorAlert error={resendState.error || error} />
-      <form onSubmit={resend} noValidate aria-busy={busy}>
-        <FormValidationSummary message={getValidationSummary(fieldErrors)} errors={fieldErrors} id="verify-validation-summary" />
-        <label className="field" htmlFor="verify-email-address">
-          <span>{t('Email cần gửi lại liên kết xác minh')}</span>
-          <Input
-            id="verify-email-address"
-            name="email"
-            autoComplete="email"
-            type="email"
-            maxLength={255}
-            value={email}
-            onChange={(event) => {
-              const nextRequestId = ++resendRequestId.current;
-              submitting.current = false;
-              dispatchResend({ type: 'attempt', requestId: nextRequestId });
-              setEmail(event.target.value);
-              setError(null);
-              if (Object.keys(fieldErrors).length) setFieldErrors(validateEmailOnlyForm({ email: event.target.value }));
-            }}
-            required
-            aria-invalid={Boolean(fieldErrors.email)}
-            aria-describedby={fieldErrors.email ? 'verify-email-error' : undefined}
-          />
-          <FieldValidationMessage id="verify-email-error">{fieldErrors.email}</FieldValidationMessage>
-        </label>
-        <Button variant="secondary" type="submit" disabled={busy} className="button-wide">
-          {busy ? t('Đang gửi…') : t('Gửi lại email xác minh')}
-        </Button>
-      </form>
-      {resendState.status === 'success' && resendState.message && <p className="notice mt-4" role="status">{resendState.message}</p>}
-      <p className="fine-print"><Link to="/login">{t('Quay lại trang đăng nhập')}</Link></p>
+      {status === 'verified' ? (
+        <Link className={`${buttonStyles({ variant: 'primary', wide: true })} button-wide mt-4`} to="/login">{t('Tiếp tục đăng nhập')}</Link>
+      ) : (
+        <>
+          <form onSubmit={resend} noValidate aria-busy={busy}>
+            <FormValidationSummary message={getValidationSummary(fieldErrors)} errors={fieldErrors} id="verify-validation-summary" />
+            <label className="field" htmlFor="verify-email-address">
+              <span>{t('Email cần gửi lại liên kết xác minh')}</span>
+              <Input
+                id="verify-email-address"
+                name="email"
+                autoComplete="email"
+                type="email"
+                maxLength={255}
+                value={email}
+                onChange={(event) => {
+                  const nextRequestId = ++resendRequestId.current;
+                  submitting.current = false;
+                  dispatchResend({ type: 'attempt', requestId: nextRequestId });
+                  setEmail(event.target.value);
+                  setError(null);
+                  if (Object.keys(fieldErrors).length) setFieldErrors(validateEmailOnlyForm({ email: event.target.value }));
+                }}
+                required
+                aria-invalid={Boolean(fieldErrors.email)}
+                aria-describedby={fieldErrors.email ? 'verify-email-error' : undefined}
+              />
+              <FieldValidationMessage id="verify-email-error">{fieldErrors.email}</FieldValidationMessage>
+            </label>
+            <Button variant="secondary" type="submit" disabled={busy} className="button-wide">
+              {busy ? t('Đang gửi…') : t('Gửi lại email xác minh')}
+            </Button>
+          </form>
+          {resendState.status === 'success' && resendState.message && <p className="notice mt-4" role="status">{resendState.message}</p>}
+          <p className="fine-print"><Link to="/login">{t('Quay lại trang đăng nhập')}</Link></p>
+        </>
+      )}
     </Card>
   );
 }

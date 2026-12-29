@@ -5,13 +5,13 @@ import { EN_RELEASED, getLocale, setLocale } from '../../i18n/locale.js';
 export default function LanguageSwitcher() {
   if (!EN_RELEASED) return null;
   return (
-    <label className="ll-language">
+    <div className="ll-language" role="group" aria-label="Language / Ngôn ngữ">
       <Globe size={16} aria-hidden="true" />
-      <span className="sr-only">Language / Ngôn ngữ</span>
-      <select value={getLocale()} onChange={(event) => setLocale(event.target.value)}>
-        <option value="vi">VI</option>
-        <option value="en">EN</option>
-      </select>
-    </label>
+      {[['vi', 'VI'], ['en', 'EN']].map(([value, short]) => (
+        <button key={value} type="button" lang={value} aria-pressed={getLocale() === value} onClick={() => { if (getLocale() !== value) setLocale(value); }}>
+          {short}
+        </button>
+      ))}
+    </div>
   );
 }

@@ -2074,7 +2074,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
           if (!uploadedFile || typeof uploadedFile.text !== 'function') {
             return fail(axios, config, 422, 'CSV_MAPPING_INVALID', 'Multipart request must contain one CSV file named file.');
           }
-          if (uploadedFile.size > 5_000_000) return fail(axios, config, 413, 'CSV_FILE_TOO_LARGE', 'CSV file exceeds the 5,000,000 byte limit.');
+          if (uploadedFile.size > 5 * 1024 * 1024) return fail(axios, config, 413, 'CSV_FILE_TOO_LARGE', 'CSV file exceeds the 5 MB limit.');
           const csvText = await uploadedFile.text();
           const parsed = parseMockCsv(csvText);
           if (parsed.error) return fail(axios, config, parsed.error.status || 422, parsed.error.code, parsed.error.message);

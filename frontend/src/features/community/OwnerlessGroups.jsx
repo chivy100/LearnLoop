@@ -4,10 +4,10 @@ import { assignGroupOwner, listOwnerlessGroups } from '../../api/org-members.js'
 import CanonicalErrorAlert from '../../components/CanonicalErrorAlert.jsx';
 import Button from '../../components/ui/button.jsx';
 import Input from '../../components/ui/input.jsx';
-import StatusNotice from '../../components/ui/status-notice.jsx';
 import { t } from '../../i18n/locale.js';
 import ActionDialog from './ActionDialog.jsx';
 import GroupSuccessorPicker from './GroupSuccessorPicker.jsx';
+import Toast from '../../components/ui/toast.jsx';
 
 function ChooseOwner({ organizationPublicId, group, onClose, onDone }) {
   const [reason, setReason] = useState('');
@@ -49,7 +49,7 @@ export default function OwnerlessGroups({ organizationPublicId, refreshKey }) {
     <section className="mt-8 grid gap-3" aria-labelledby="ownerless-groups-title">
       <h2 id="ownerless-groups-title" className="text-xl font-semibold">{t('Nhóm học tập không còn chủ')}</h2>
       <CanonicalErrorAlert error={error} onRetry={() => setVersion((value) => value + 1)} />
-      {notice && <StatusNotice variant="success" onDismiss={() => setNotice('')}>{notice}</StatusNotice>}
+      {notice && <Toast onDismiss={() => setNotice('')}>{notice}</Toast>}
       {groups.length > 0 && <p className="text-sm text-text-secondary">{t('Chủ của các nhóm này đã rời tổ chức. Hãy chọn một thành viên của nhóm làm chủ để nhóm có người quản lý.')}</p>}
       <ul className="grid gap-2">
         {groups.map((group) => (

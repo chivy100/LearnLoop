@@ -44,13 +44,13 @@ export function createCommunityRouter({ communityService, authenticateMiddleware
   router.post('/groups/:groupId/members/:userId/remove', requiredAuth, json, validate({ body: communityRequests.memberReason }), controller.removeGroupMember);
   router.post('/groups/:groupId/members/:userId/block', requiredAuth, json, validate({ body: communityRequests.memberReason }), controller.blockGroupMember);
   router.post('/groups/:groupId/members/:userId/unblock', requiredAuth, json, validate({ body: communityRequests.noFields }), controller.unblockGroupMember);
-  router.get('/groups/:groupId/posts', optionalAuth, controller.listThreads);
+  router.get('/groups/:groupId/posts', requiredAuth, controller.listThreads);
   router.post('/groups/:groupId/posts', requiredAuth, json, validate({ body: communityRequests.post }), once, controller.createPost);
   router.patch('/groups/:groupId/posts/:postId', requiredAuth, json, validate({ body: communityRequests.editPost }), controller.editPost);
   router.delete('/groups/:groupId/posts/:postId', requiredAuth, controller.deletePost);
   router.patch('/groups/:groupId/comments/:commentId', requiredAuth, json, validate({ body: communityRequests.editComment }), controller.editComment);
   router.delete('/groups/:groupId/comments/:commentId', requiredAuth, controller.deleteComment);
-  router.get('/groups/:groupId/posts/:postId/comments', optionalAuth, controller.listThreadComments);
+  router.get('/groups/:groupId/posts/:postId/comments', requiredAuth, controller.listThreadComments);
   router.post('/groups/:groupId/posts/:postId/comments', requiredAuth, json, validate({ body: communityRequests.comment }), once, controller.createComment);
   router.put('/groups/:groupId/items/:type/:id/reaction', requiredAuth, json, validate({ body: communityRequests.reaction }), controller.react);
   router.delete('/groups/:groupId/items/:type/:id/reaction', requiredAuth, controller.removeReaction);

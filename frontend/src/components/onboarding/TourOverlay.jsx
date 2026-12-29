@@ -48,7 +48,7 @@ export default function TourOverlay({
         <div className="mt-3 flex items-start justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="eyebrow">
-              {t('{value} · Bước', { value: step.sectionLabel || t('Hướng dẫn') })}{' '}{index + 1}/{total}
+              {t('{value}, bước', { value: step.sectionLabel || t('Hướng dẫn') })}{' '}{index + 1}/{total}
             </span>
             {replayMode && (
               <span className="status-pill status-neutral text-[11px]">

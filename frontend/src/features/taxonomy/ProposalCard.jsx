@@ -21,10 +21,10 @@ export default function ProposalCard({ item, busy, onReview, onWithdraw }) {
         <strong className="text-ink [overflow-wrap:anywhere]">{item.proposedTerm}</strong>
         <span className={`status-pill ${PILL[item.status] ?? ''}`}>{DECISION_LABELS[item.status] ?? item.status}</span>
       </div>
-      <p className="text-sm">{CHANGE_LABELS[item.proposalKind] ?? item.proposalKind} · {describeChange(item)}</p>
+      <p className="text-sm">{CHANGE_LABELS[item.proposalKind] ?? item.proposalKind}: {describeChange(item)}</p>
       <p className="text-xs text-muted">
         {item.isOwn ? t('Bạn đề xuất ngày {date}', { date: formatDay(item.createdAt) }) : t('{name} đề xuất ngày {date}', { name: item.proposedByName ?? t('Không rõ người đề xuất'), date: formatDay(item.createdAt) })}
-        {item.originType !== 'manual' && ` · ${PROPOSAL_ORIGIN_LABELS[item.originType] ?? item.originType}`}
+        {item.originType !== 'manual' && `, ${PROPOSAL_ORIGIN_LABELS[item.originType] ?? item.originType}`}
       </p>
       {!waiting && item.reviewedByName && <p className="text-xs text-muted">{t('{name} quyết định ngày {date}', { name: item.reviewedByName, date: formatDay(item.reviewedAt) })}</p>}
       {item.reviewNote && <p className="text-sm [overflow-wrap:anywhere]">{t('Lý do: {reason}', { reason: item.reviewNote })}</p>}

@@ -10,9 +10,9 @@ import { Card } from '../components/ui/card.jsx';
 import PageHeader from '../components/ui/page-header.jsx';
 import EmptyState from '../components/ui/empty-state.jsx';
 import { SkeletonCardList } from '../components/ui/skeleton.jsx';
-import StatusNotice from '../components/ui/status-notice.jsx';
 import { t } from '../i18n/locale.js';
 import { SKILL_LEVEL_LABELS } from '../features/growth/growth-shared.js';
+import Toast from '../components/ui/toast.jsx';
 
 export default function EvidenceReviewPage() {
   const { orgId } = useParams();
@@ -69,7 +69,7 @@ export default function EvidenceReviewPage() {
       />
 
       <CanonicalErrorAlert error={error} onRetry={() => { void load(); }} />
-      {notice && <StatusNotice variant="success" onDismiss={() => setNotice('')}>{notice}</StatusNotice>}
+      {notice && <Toast onDismiss={() => setNotice('')}>{notice}</Toast>}
 
       <ListControls list={list} label={t('Tìm trong minh chứng')} sorts={[['createdAt', t('Thời điểm tạo')], ['title', t('Tiêu đề')]]} pagination={items.pagination} />
       {busy && items.length === 0 ? (
@@ -91,7 +91,7 @@ export default function EvidenceReviewPage() {
                 <Card className="content-card">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <h2 className="mt-0 text-lg font-semibold text-ink">{item.skill?.name}: {item.title}</h2>
+                      <h2 className="mt-0 text-xl font-semibold text-ink">{item.skill?.name}: {item.title}</h2>
                       <p className="text-sm text-text-secondary mt-0.5">{item.owner?.displayName}</p>
                       {item.skill?.proficiencyLevel && <p className="text-sm text-text-secondary mt-0.5">{t('Phê duyệt sẽ xác minh mức {level}.', { level: SKILL_LEVEL_LABELS[item.skill.proficiencyLevel] })}</p>}
                     </div>

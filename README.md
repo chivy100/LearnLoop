@@ -42,9 +42,9 @@ Dự án phân biệt rõ hai loại dữ liệu:
 | **Phát triển cá nhân** | Tạo hồ sơ kỹ năng, đặt mục tiêu nghề nghiệp, xem khoảng cách giữa kỹ năng hiện có và kỹ năng cần có, xây dựng lộ trình học tập, làm bài đánh giá và gửi minh chứng năng lực. Người học chọn riêng phạm vi hiển thị cho tiêu đề và phần giới thiệu; thành viên chung nhóm học tập bấm vào tên để xem hồ sơ. Với minh chứng là đường dẫn bên ngoài, người học tự quản lý quyền truy cập đường dẫn đó. |
 | **Hỗ trợ học tập** | Theo dõi quá trình học, gửi câu hỏi hoặc yêu cầu hỗ trợ, tiếp nhận phản hồi từ giảng viên và cố vấn. Việc truy cập thông tin nhạy cảm cần có sự cho phép phù hợp và được ghi nhận. |
 | **Phân tích giáo dục** | Xem báo cáo tổng hợp về lớp học và chương trình đào tạo, quản lý cơ cấu đào tạo, gửi đề xuất cải tiến và theo dõi kết quả phản hồi của đơn vị. Báo cáo chỉ hiển thị khi nhóm có ít nhất 10 người học, nhằm hạn chế việc nhận diện từng cá nhân từ dữ liệu tổng hợp. |
-| **Cộng đồng học tập** | Tạo và tham gia nhóm học tập công khai, nhóm cần được chấp thuận hoặc nhóm nội bộ tổ chức; đăng bài, đặt câu hỏi, trả lời, bình luận theo hai cấp, bày tỏ cảm xúc, báo cáo nội dung, kiểm duyệt. Người viết sửa hoặc xóa được bài của mình; chủ nhóm mời người khác làm chủ, đưa ra khỏi nhóm hoặc chặn thành viên, lưu trữ và khôi phục nhóm. |
+| **Cộng đồng học tập** | Khách chưa đăng nhập xem được danh sách nhóm công khai; đọc bài và tham gia thì cần đăng nhập. Tạo và tham gia nhóm học tập công khai, nhóm cần được chấp thuận hoặc nhóm nội bộ tổ chức; đăng bài, đặt câu hỏi, trả lời, bình luận theo hai cấp, bày tỏ cảm xúc, báo cáo nội dung, kiểm duyệt. Người viết sửa hoặc xóa được bài của mình; chủ nhóm mời người khác làm chủ, đưa ra khỏi nhóm hoặc chặn thành viên, lưu trữ và khôi phục nhóm. |
 | **Hướng dẫn sử dụng** | Nhận hướng dẫn khi bắt đầu sử dụng và xem lại hướng dẫn tại trang `/help`. |
-| **Hỗ trợ trí tuệ nhân tạo** | Có thể bật Ollama trên máy cá nhân để nhận gợi ý học tập. Nếu không bật hoặc dịch vụ này không sẵn sàng, các chức năng hỗ trợ phù hợp sẽ tiếp tục sử dụng cách xử lý theo quy tắc có sẵn. |
+| **Hỗ trợ trí tuệ nhân tạo** | Quản trị viên nền tảng có thể bật Ollama trên máy cá nhân để được gợi ý cách phân loại thuật ngữ kỹ năng mới. Nếu không bật hoặc AI không sẵn sàng, việc phân loại vẫn làm bằng tay. Các phần khác không dùng mô hình ngôn ngữ. |
 
 ### Tính năng chính: từ nhu cầu tuyển dụng đến lộ trình học
 
@@ -87,7 +87,7 @@ LearnLoop/
 | **OpenSSL** | Có sẵn trong hệ thống hoặc đi kèm Git for Windows | Dùng để tạo chứng chỉ bảo mật cho MySQL khi cài đặt môi trường riêng. |
 | **Chrome hoặc Microsoft Edge** | Phiên bản hiện hành | Dùng để mở và trải nghiệm ứng dụng. |
 | **Mailpit** | Không bắt buộc | Chỉ cần khi muốn thử đăng ký tài khoản mới hoặc khôi phục mật khẩu bằng thư điện tử trên máy cá nhân. |
-| **Ollama** | Không bắt buộc | Chỉ cần khi muốn bật chức năng gợi ý học tập bằng mô hình AI chạy trên máy cá nhân. |
+| **Ollama** | Không bắt buộc | Chỉ cần khi muốn bật gợi ý phân loại thuật ngữ bằng mô hình AI chạy trên máy cá nhân (xem Mục 6). |
 
 Kiểm tra các công cụ đã cài trong cửa sổ dòng lệnh:
 
@@ -184,7 +184,7 @@ Mở trình duyệt và truy cập:
 
 Bạn có thể đăng nhập bằng một trong các tài khoản mẫu ở Mục 4.
 
-**Lưu ý về trang thị trường:** trang **Việc làm IT** và **Báo cáo thị trường** mặc định hiển thị dữ liệu **Thực tế**. Ngay sau khi cài đặt chưa có dữ liệu thực tế nên danh sách sẽ trống. Hãy chọn **Demo** ở mục **Chế độ dữ liệu** để xem 26 tin mẫu, hoặc đồng bộ dữ liệu thật theo Mục 8.
+**Lưu ý về trang thị trường:** trang **Việc làm IT** và **Báo cáo thị trường** mặc định hiển thị dữ liệu **Thực tế**. Ngay sau khi cài đặt chưa có dữ liệu thực tế nên danh sách sẽ trống. Hãy chọn **Minh họa** ở mục **Chế độ dữ liệu** để xem 26 tin mẫu, hoặc đồng bộ dữ liệu thật theo Mục 8.
 
 Nếu muốn kiểm tra riêng phần xử lý phía máy chủ, mở địa chỉ `http://127.0.0.1:3000/api/v1/healthz`. Địa chỉ này dùng để kiểm tra máy chủ có đang hoạt động hay không; người dùng thông thường không cần truy cập.
 
@@ -455,7 +455,7 @@ Một số việc cần hai Quản trị nền tảng khác nhau phê duyệt. V
 Không có lệnh tạo thẳng tài khoản quản trị thứ hai. Dữ liệu mẫu đã có sẵn ba Quản trị nền tảng. Cách dưới đây dùng cho hệ thống tự cài, khi mới có một hoặc hai Quản trị nền tảng, mỗi lần làm cho một người:
 
 1. Người được đề nghị tự đăng ký tài khoản trên web và xác minh email.
-2. Một Quản trị nền tảng vào **Quản trị nền tảng → Người dùng**, chọn tài khoản đó, gửi đề nghị cấp quyền Quản trị, ghi lý do, mã hồ sơ xác minh danh tính và nhập lại mật khẩu.
+2. Một Quản trị nền tảng vào **Quản trị nền tảng → Người dùng**, chọn tài khoản đó, gửi đề nghị cấp quyền Quản trị, ghi lý do (kèm số phiếu bên ngoài nếu có) và nhập lại mật khẩu.
 3. Người vận hành máy chủ (không phải người đề nghị hay người được đề nghị) mở cửa sổ dòng lệnh tại thư mục `backend/` và chạy:
 
 ```powershell
@@ -506,6 +506,21 @@ Một số thiết lập quan trọng:
 Cả phần xử lý phía máy chủ và giao diện web đều tự đọc tệp `.env` ở thư mục gốc `LearnLoop/`, không phụ thuộc vào thư mục bạn đang đứng khi chạy lệnh. Biến được khai báo trực tiếp trong cửa sổ dòng lệnh hoặc môi trường hệ thống luôn có độ ưu tiên cao hơn tệp `.env`.
 
 Nếu muốn đổi địa chỉ máy chủ mà giao diện web chuyển tiếp `/api` khi phát triển, chỉnh biến `LEARNLOOP_API_PROXY_TARGET` ngay trong tệp `.env` ở thư mục gốc. Không đặt mật khẩu hoặc khóa bí mật vào biến bắt đầu bằng `VITE_`, vì những giá trị đó có thể được đưa vào mã nguồn giao diện.
+
+### Bật gợi ý bằng AI chạy trên máy (Ollama)
+
+Chức năng này giúp Quản trị viên nền tảng phân loại thuật ngữ mới ở trang **Quản trị kỹ năng → Gợi ý thông minh**. Kết quả chỉ là gợi ý, người quản trị phải xem lại trước khi đề xuất. Diễn giải báo cáo thị trường làm theo quy tắc cố định, không dùng mô hình.
+
+1. Cài Ollama từ [ollama.com](https://ollama.com), rồi tải mô hình (khoảng 1 GB):
+
+   ```bash
+   ollama pull gemma3:1b-it-qat
+   ```
+
+2. Trong tệp `.env`, đặt `AI_PROVIDER_MODE=local_ollama`.
+3. Khởi động lại ứng dụng (`Ctrl+C`, rồi `npm run dev`).
+
+**Bộ nhớ cần có:** khi mô hình chưa được nạp, máy cần còn trống ít nhất 1,5 GB RAM; khi mô hình đã nằm trong bộ nhớ thì cần khoảng 0,5 GB. Nếu thiếu, trang báo AI đang bận: đóng bớt thẻ trình duyệt hoặc ứng dụng khác rồi thử lại. Ollama giữ mô hình khoảng 5 phút sau lần dùng cuối; muốn trả lại bộ nhớ ngay, chạy `ollama stop gemma3:1b-it-qat`.
 
 ---
 
@@ -686,7 +701,7 @@ Thay `<duong-dan-tep-sao-luu.sql>` bằng đường dẫn thực tế đến t�
 | Không nhận được thư điện tử đăng ký hoặc khôi phục mật khẩu | Tài khoản mẫu có thể đăng nhập ngay, không cần thư điện tử. Nếu thử đăng ký mới, hãy bật Mailpit và kiểm tra hộp thư tại `http://127.0.0.1:8025`. |
 | Không tạo được tài khoản quản trị ban đầu | Cơ sở dữ liệu có thể đã từng có tài khoản quản trị nền tảng. Nếu đã dùng bản cài có dữ liệu mẫu, hãy đăng nhập bằng `platform-admin@example.test` thay vì tạo thêm tài khoản ban đầu. |
 | Không thể cập nhật cấu trúc cơ sở dữ liệu | Kiểm tra đã dùng đúng tài khoản dành cho việc cập nhật cấu trúc, đã cấp quyền theo hướng dẫn và đang kết nối đúng cơ sở dữ liệu hay chưa. |
-| Chức năng AI không phản hồi | Kiểm tra Ollama đã được cài đặt, khởi chạy và cấu hình đúng chưa. Nếu không bật AI trên máy, LearnLoop vẫn có thể sử dụng các cách hỗ trợ theo quy tắc có sẵn. |
+| Chức năng AI không phản hồi | Kiểm tra Ollama đã cài, đang chạy, đã tải mô hình, tệp `.env` có `AI_PROVIDER_MODE=local_ollama` và máy còn đủ RAM trống (xem Mục 6). Không bật AI thì các chức năng khác vẫn dùng bình thường. |
 
 ---
 

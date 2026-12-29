@@ -25,7 +25,7 @@ test('an employer is an outside partner, so its organization is not offered for 
 });
 
 test('an internal group is named with its organization, and only when the server sent the name', () => {
-  assert.equal(visibilityLabel({ visibility: 'org_restricted', organizationName: 'Trường A' }), 'Nội bộ · Trường A');
+  assert.equal(visibilityLabel({ visibility: 'org_restricted', organizationName: 'Trường A' }), 'Nội bộ của Trường A');
   assert.equal(visibilityLabel({ visibility: 'org_restricted' }), 'Nội bộ tổ chức');
   assert.equal(visibilityLabel({ visibility: 'public', organizationName: 'Trường A' }), 'Công khai');
   const item = { event: 'GROUP_OWNER_OFFERED', params: { groupId: 'g', groupName: 'SQL' } };

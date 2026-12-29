@@ -1,6 +1,7 @@
 import { runListQuery, withPagination } from '../../shared/list-query.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { nameKey } from '../../shared/text-key.js';
+import { runTransactionWithDeadlockRetry } from '../trust-governance/authz-tx.js';
 
 const requireTx = (tx) => { if (!tx || typeof tx.execute !== 'function') throw new TypeError('Taxonomy repository requires an active transaction'); };
 const roleDto = (r) => Object.freeze({ id: String(r.id), code: r.code, name: r.name, domainTrack: r.domain_track, status: r.status, replacedByRoleId: r.replaced_by_role_id == null ? null : String(r.replaced_by_role_id), createdAt: r.created_at, updatedAt: r.updated_at });
@@ -23,15 +24,17 @@ const PROPOSAL_SELECT = `SELECT p.id, p.proposal_kind, p.proposed_term, p.target
   LEFT JOIN canonical_skills skill ON skill.id = p.target_skill_id
   LEFT JOIN canonical_roles role ON role.id = p.target_role_id`;
 
-export function createTaxonomyRepository({ dbGateway } = {}) {
+export function createTaxonomyRepository({ dbGateway, logger = null } = {}) {
   if (typeof dbGateway?.withTransaction !== 'function') throw new Error('Taxonomy requires a transaction-capable DbGateway');
-  async function withPlatformAdmin(actorId, callback) {
+  /** `retrySafe` is for reads only: a deadlock then repeats the whole transaction. */
+  async function withPlatformAdmin(actorId, callback, { retrySafe = false } = {}) {
     if (actorId == null) throw new AppError({ statusCode: 401, code: 'UNAUTHORIZED', message: 'Authentication is required' });
-    return dbGateway.withTransaction(async (tx) => {
+    const operation = async (tx) => {
       const [rows] = await tx.execute(`SELECT u.id FROM users u JOIN platform_role_grants p ON p.user_id = u.id WHERE u.id = ? AND u.status = 'active' AND p.role_code = 'platform_admin' AND p.status = 'active' ORDER BY p.id LIMIT 1 FOR UPDATE`, [actorId]);
       if (!rows[0]) throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Platform Admin access is required' });
       return callback(tx, String(rows[0].id));
-    });
+    };
+    return runTransactionWithDeadlockRetry({ dbGateway, operation, retrySafe, logger, logContext: 'Taxonomy read' });
   }
   return Object.freeze({
     withRead: (callback) => dbGateway.withTransaction(callback),

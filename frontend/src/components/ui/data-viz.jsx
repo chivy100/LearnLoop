@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Circle, Clock, Lock, PauseCircle } from 'lucide-react';
 import { cn } from './utils.js';
+import CountUp from './count-up.jsx';
 import { t } from '../../i18n/locale.js';
 
 /**
@@ -26,7 +27,7 @@ export function KpiStrip({ items = [], className = '' }) {
               )}
             </div>
             <div className="ll-kpi-value tabular-nums">
-              {item.value === null || item.value === undefined ? '—' : item.value}
+              {item.value === null || item.value === undefined ? '—' : Number.isInteger(item.value) ? <CountUp value={item.value} /> : item.value}
             </div>
             {item.hint && <p className="ll-kpi-hint">{item.hint}</p>}
           </>
@@ -269,7 +270,7 @@ export function MilestoneTimeline({ items = [], emptyMessage = t('Chưa có mố
             <div className="ll-timeline-body">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <strong className="text-sm font-semibold text-ink">{item.title}</strong>
-                <span className={cn('ll-timeline-status', cfg.cls)}>{item.statusLabel || cfg.label}</span>
+                {!item.hideStatus && <span className={cn('ll-timeline-status', cfg.cls)}>{item.statusLabel || cfg.label}</span>}
               </div>
               {item.meta && <p className="text-xs text-muted mt-0.5">{item.meta}</p>}
               {item.action && <div className="mt-2">{item.action}</div>}

@@ -11,7 +11,7 @@ const SERVER_ISSUES = [
   ['REQUIRED_FIELD', 'title', 'Title is required', /Thiếu "Tiêu đề"/u],
   ['FIELD_TOO_LONG', 'title', 'Title exceeds 255 characters', /255 ký tự/u],
   ['STABLE_IDENTIFIER_REQUIRED', 'external_ref', 'A valid HTTP or HTTPS source URL is required as a stable identifier', /URL nguồn hợp lệ/u],
-  ['FIELD_TOO_LONG', 'external_ref', 'Source URL exceeds 500 bytes', /500 byte/u],
+  ['FIELD_TOO_LONG', 'external_ref', 'Source URL exceeds 500 bytes', /500 ký tự/u],
   ['INVALID_TIMESTAMP', 'collected_at', 'Collected timestamp is invalid', /Thời điểm thu thập.*định dạng/u],
   ['INVALID_TIMESTAMP', 'source_published_at', 'Published timestamp is invalid', /Thời điểm nguồn đăng.*định dạng/u],
   ['DUPLICATE_CONFLICT', 'external_ref', 'Rows with the same source URL contain conflicting content', /nội dung khác nhau/u],

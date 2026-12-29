@@ -8,7 +8,7 @@ import { EN } from '../src/i18n/messages.en.js';
 
 const root = fileURLToPath(new URL('../src', import.meta.url));
 const VIETNAMESE = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/iu;
-const SKIPPED = /mock-adapter\.js$|(messages|content)\.en\.js$/u;
+const SKIPPED = /mock-adapter\.js$|(messages|content)\.en\.js$|content\.vi\.js$/u;
 // Shown in both languages on purpose.
 const BILINGUAL = 'Language / Ngôn ngữ';
 

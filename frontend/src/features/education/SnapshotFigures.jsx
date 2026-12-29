@@ -13,7 +13,7 @@ function figureLines(metrics) {
     }));
   }
   if (Array.isArray(metrics.cells)) {
-    return metrics.cells.flatMap((cell) => figureLines(cell.metrics).map((line) => ({ name: `${cell.label} · ${line.name}`, value: line.value })));
+    return metrics.cells.flatMap((cell) => figureLines(cell.metrics).map((line) => ({ name: `${cell.label}: ${line.name}`, value: line.value })));
   }
   const lines = [];
   if (metrics.meanConfidence != null) lines.push({ name: t('Mức tự tin trung bình'), value: t('{value} trên 5', { value: decimal(metrics.meanConfidence) }) });
@@ -27,7 +27,7 @@ export default function SnapshotFigures({ snapshot, cohortName }) {
     <div className="rounded-xl border border-hairline bg-canvas p-3 text-sm">
       <p className="font-semibold text-ink">{REPORT_CATALOGUE[snapshot.reportCode]?.label ?? t('Báo cáo tổng hợp')}</p>
       <p className="text-xs text-muted">
-        {[cohortName || t('Toàn tổ chức'), periodLabel(snapshot.periodBucket), t('{count} người góp dữ liệu', { count: snapshot.contributors }), snapshot.savedAt ? t('lưu ngày {date}', { date: new Date(snapshot.savedAt).toLocaleDateString(intlLocale()) }) : null].filter(Boolean).join(' · ')}
+        {[cohortName || t('Toàn tổ chức'), periodLabel(snapshot.periodBucket), t('{count} người góp dữ liệu', { count: snapshot.contributors }), snapshot.savedAt ? t('lưu ngày {date}', { date: new Date(snapshot.savedAt).toLocaleDateString(intlLocale()) }) : null].filter(Boolean).join(', ')}
       </p>
       <dl className="mt-2 grid gap-1">
         {lines.map((line) => (

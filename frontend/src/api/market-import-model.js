@@ -1,10 +1,16 @@
 import { intlLocale, t } from '../i18n/locale.js';
 
 export const MARKET_IMPORT_LIMITS = Object.freeze({
-  csvBytes: 5_000_000,
+  csvBytes: 5 * 1024 * 1024,
   dataRows: 5_000,
   columns: 256,
 });
+
+/** A size the way people read it; 1 MB is 1024 × 1024 bytes, as the file manager shows. */
+export function formatFileSize(bytes) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.ceil(bytes / 1024)).toLocaleString(intlLocale())} KB`;
+  return `${(Math.ceil(bytes / (1024 * 1024) * 10) / 10).toLocaleString(intlLocale())} MB`;
+}
 
 export const MARKET_IMPORT_STEPS = Object.freeze([
   Object.freeze({ number: 1, key: 'source', label: t('Nguồn và tệp') }),
@@ -16,7 +22,7 @@ export const MARKET_IMPORT_STEPS = Object.freeze([
 
 export const MARKET_IMPORT_FIELDS = Object.freeze([
   Object.freeze({ value: 'title', label: t('Tiêu đề'), hint: t('Tên vị trí, bắt buộc, tối đa 255 ký tự') }),
-  Object.freeze({ value: 'external_ref', label: t('URL nguồn'), hint: t('Bắt buộc, địa chỉ HTTP/HTTPS ổn định, tối đa 500 byte') }),
+  Object.freeze({ value: 'external_ref', label: t('URL nguồn'), hint: t('Bắt buộc, địa chỉ HTTP/HTTPS ổn định, tối đa 500 ký tự') }),
   Object.freeze({ value: 'collected_at', label: t('Thời điểm thu thập (UTC)'), hint: t('Ngày ghi nhận, định dạng ISO-8601') }),
   Object.freeze({ value: 'source_published_at', label: t('Thời điểm nguồn đăng'), hint: t('Không bắt buộc; để trống nếu chưa rõ độ mới') }),
   Object.freeze({ value: 'level', label: t('Cấp độ'), hint: 'intern, fresher, junior, mid, senior, lead_other, unspecified' }),
@@ -52,7 +58,7 @@ export function validateImportFileClient(file) {
   if (!name.toLowerCase().endsWith('.csv')) return t('Vui lòng chọn tệp có đuôi .csv.');
   if (typeof file.size === 'number' && file.size <= 0) return t('Tệp CSV đã chọn đang trống.');
   if (typeof file.size === 'number' && file.size > MARKET_IMPORT_LIMITS.csvBytes) {
-    return t('Tệp CSV vượt quá giới hạn 5.000.000 byte.');
+    return t('Tệp CSV lớn hơn 5 MB. Hãy tách thành nhiều tệp nhỏ hơn.');
   }
   return null;
 }
@@ -126,8 +132,7 @@ export function describeImportIssue({ code, field, message, comparisonComplete, 
     case 'FIELD_TOO_LONG': {
       const limit = /exceeds (\d+) (characters|bytes)/u.exec(String(message ?? ''));
       if (!limit) return t('"{label}" dài quá giới hạn cho phép.', { label });
-      const unit = limit[2] === 'bytes' ? 'byte' : t('ký tự');
-      return t('"{label}" dài quá giới hạn {value} {unit}.', { label, value: Number(limit[1]).toLocaleString(intlLocale()), unit });
+      return t('"{label}" dài quá giới hạn {value} ký tự.', { label, value: Number(limit[1]).toLocaleString(intlLocale()) });
     }
     case 'STABLE_IDENTIFIER_REQUIRED':
       return t('Cần một URL nguồn hợp lệ bắt đầu bằng http hoặc https để nhận diện tin.');

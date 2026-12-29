@@ -632,11 +632,7 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
           comments: comments.map(linked).map((comment) => ({ ...comment, isMine: Number(comment.isMine ?? 0) === 1, viewerReaction: viewerUserId ? normalizeViewerReaction(comment.viewerReaction) : null })),
         };
       };
-      if (!authContext?.userId) {
-        const group = await dbGateway.withConnection((tx) => repository.findPublicGroupForThreads(tx, groupPublicId));
-        if (!group) throw notFound();
-        return dbGateway.withConnection((tx) => load(tx, group));
-      }
+      // Guests may see which public groups exist, not what people wrote in them: transact refuses them.
       return transact({ authContext, groupPublicId, readOnly: true, action: async ({ tx, liveContext }) => {
         return load(tx, requireReadableGroup(liveContext));
       } });
@@ -646,11 +642,6 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
       const pageSize = parsePageSize(limit === undefined ? undefined : String(limit), 50);
       const pageOffset = Number.isSafeInteger(Number(offset)) && Number(offset) >= 0 ? Number(offset) : 0;
       const queryComments = (tx, group) => repository.listThreadComments(tx, { postId, groupId: group.id, pageSize, pageOffset });
-      if (!authContext?.userId) {
-        const group = await dbGateway.withConnection((tx) => repository.findPublicGroupId(tx, groupPublicId));
-        if (!group) throw notFound();
-        return dbGateway.withConnection((tx) => queryComments(tx, group));
-      }
       return transact({ authContext, groupPublicId, readOnly: true, action: async ({ tx, liveContext }) => {
         return queryComments(tx, requireReadableGroup(liveContext));
       } });

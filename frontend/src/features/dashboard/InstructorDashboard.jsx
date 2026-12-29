@@ -1,7 +1,6 @@
 import { pageCount } from './page-count.js';
-import PageHeader from '../../components/ui/page-header.jsx';
+import Hero from '../../components/ui/hero.jsx';
 import { Link } from 'react-router-dom';
-import { buttonStyles } from '../../components/ui/button.jsx';
 import { t } from '../../i18n/locale.js';
 import CanonicalErrorAlert from '../../components/CanonicalErrorAlert.jsx';
 import { SkeletonKpiStrip } from '../../components/ui/skeleton.jsx';
@@ -27,13 +26,12 @@ export default function InstructorDashboard({
 
   return (
     <div className="grid gap-6 ll-enter">
-      <PageHeader
+      <Hero
         eyebrow={meta.eyebrow}
         title={headerTitle}
-        description={meta.subtitle}
-        helpTo="/help"
+        note={meta.subtitle}
         actions={
-          <Link className={buttonStyles({ variant: 'primary' })} to={`/orgs/${encodedOrgId}/${canTeach ? 'reviews/evidence' : 'support/cases'}`}>
+          <Link className="ll-hero-primary" to={`/orgs/${encodedOrgId}/${canTeach ? 'reviews/evidence' : 'support/cases'}`}>
             {canTeach ? t('Duyệt minh chứng') : t('Xử lý yêu cầu hỗ trợ')}
           </Link>
         }

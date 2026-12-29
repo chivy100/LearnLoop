@@ -14,7 +14,9 @@ import ListControls from '../components/ui/list-controls.jsx';
 import PageHeader from '../components/ui/page-header.jsx';
 import Tabs from '../components/ui/tabs.jsx';
 import { useListQuery } from '../components/ui/use-list-query.js';
-import { t } from '../i18n/locale.js';
+import { t, formatRange } from '../i18n/locale.js';
+import Toast from '../components/ui/toast.jsx';
+import LoadingState from '../components/ui/loading-state.jsx';
 
 const STATUS_LABELS = { planned: () => t('Sắp mở'), active: () => t('Đang hoạt động'), completed: () => t('Đã kết thúc'), archived: () => t('Đã lưu trữ'), revoked: () => t('Đã gỡ') };
 const statusLabel = (status) => STATUS_LABELS[status]?.() ?? status;
@@ -142,7 +144,7 @@ function Roster({ orgId, cohort, kind, members, membersPagination, memberQuery, 
               <span>
                 <span className="font-semibold">{item.displayName}</span>{' '}
                 <span className="text-sm text-muted">
-                  {isInstructors ? `· ${item.roleScope === 'mentor' ? t('Cố vấn') : t('Giảng viên')} ` : ''}· {statusLabel(item.status)}
+                  {isInstructors ? `${item.roleScope === 'mentor' ? t('Cố vấn') : t('Giảng viên')}, ` : ''}{statusLabel(item.status)}
                 </span>
               </span>
               {item.status === 'active' && cohort.status !== 'archived' && (
@@ -266,7 +268,7 @@ function StructureSection({ orgId, kind, members, membersPagination, memberQuery
   return (
     <div className="grid gap-3">
       <div><Button onClick={startCreate}>{t('Tạo {thing}', { thing: config.one() })}</Button></div>
-      {notice && <Alert variant="success">{notice}</Alert>}
+      {notice && <Toast>{notice}</Toast>}
       <CanonicalErrorAlert error={loadError} />
       {!editing && !archiving && (parentArchived(error)
         ? <Alert variant="error">{t('Chưa khôi phục được vì cấp trên đang lưu trữ. Hãy khôi phục cấp trên trước.')}</Alert>
@@ -309,13 +311,13 @@ function StructureSection({ orgId, kind, members, membersPagination, memberQuery
         </RevealPanel>
       )}
       <ListControls list={list} label={t('Tìm theo mã hoặc tên')} sorts={[['createdAt', t('Thời điểm tạo')], ['name', t('Tên')], ['code', t('Mã')]]} pagination={items.pagination} />
-      {loading ? <p className="text-muted" role="status">{t('Đang tải…')}</p> : items.length === 0 ? <p className="text-muted">{list.q ? t('Không tìm thấy kết quả phù hợp') : t('Chưa có mục nào.')}</p> : items.map((item) => (
+      {loading ? <LoadingState>{t('Đang tải…')}</LoadingState> : items.length === 0 ? <p className="text-muted">{list.q ? t('Không tìm thấy kết quả phù hợp') : t('Chưa có mục nào.')}</p> : items.map((item) => (
         <Card key={item.id} className="grid gap-3 p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="font-semibold">{item.name}</h3>
               <p className="text-sm text-muted">
-                {[item.code, parentName(item), item.termLabel, item.startDate && item.endDate ? `${item.startDate} – ${item.endDate}` : null, statusLabel(item.status)].filter(Boolean).join(' · ')}
+                {[item.code, parentName(item), item.termLabel, item.startDate && item.endDate ? formatRange(item.startDate, item.endDate) : null, statusLabel(item.status)].filter(Boolean).join(', ')}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">

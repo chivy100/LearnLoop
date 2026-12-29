@@ -1,6 +1,7 @@
 import { Card } from '../../components/ui/card.jsx';
 import { intlLocale, t } from '../../i18n/locale.js';
 import { localizeContent } from '../../i18n/server-content.js';
+import { localizeQuiz } from '../../i18n/content.vi.js';
 import EmptyState from '../../components/ui/empty-state.jsx';
 import { CheckCircle2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -77,7 +78,7 @@ export default function SkillChecksSection({
       {checkData?.check && (
         <SkillCheckQuiz
           key={`${checkData.check.code}-${selectedSkillId}`}
-          check={checkData.check}
+          check={localizeQuiz(checkData.check)}
           answers={checkAnswers}
           busy={checkBusy}
           hasResult={Boolean(attemptResult)}
@@ -118,7 +119,7 @@ export default function SkillChecksSection({
           </div>
           {attemptResult.reviewGuidance?.length > 0 && (
             <ul className="mt-3 list-disc pl-5 text-sm">
-              {attemptResult.reviewGuidance.map((tip) => <li key={tip}>{tip}</li>)}
+              {attemptResult.reviewGuidance.map((tip) => <li key={tip}>{localizeQuiz(tip)}</li>)}
             </ul>
           )}
           <p role="note" className="mt-3 text-xs text-muted">
@@ -132,7 +133,7 @@ export default function SkillChecksSection({
           <ul className="mt-2 grid gap-2 list-none p-0 text-sm">
             {checkData.attempts.map((attempt) => (
               <li key={attempt.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-subtle px-3 py-2">
-                <span>{attempt.submittedAt ? t('Nộp lúc {value}', { value: new Date(attempt.submittedAt).toLocaleString(intlLocale()) }) : t('Lượt làm bài')}{' '}{t('· phiên bản {skillCheckVersion}', { skillCheckVersion: attempt.skillCheckVersion })}</span>
+                <span>{attempt.submittedAt ? t('Nộp lúc {value}', { value: new Date(attempt.submittedAt).toLocaleString(intlLocale()) }) : t('Lượt làm bài')}{t(', phiên bản {skillCheckVersion}', { skillCheckVersion: attempt.skillCheckVersion })}</span>
                 <span className={`status-pill tabular-nums ${attempt.passed ? 'status-verified_active' : ''}`}>
                   {attempt.scorePct}% ({attempt.passed ? t('Đạt') : t('Cần ôn lại')})
                 </span>

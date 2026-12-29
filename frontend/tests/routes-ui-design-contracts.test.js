@@ -124,7 +124,7 @@ test('refactored pages contain zero direct apiClient calls and zero window.confi
   assert.match(community, /<Dialog\b/);
 });
 
-test('design system enforces Be Vietnam Pro + Newsreader, dark theme tokens, motion tokens, OFL licenses, and zero CDN font URLs', () => {
+test('design system enforces Be Vietnam Pro text, Bricolage Grotesque headings, dark theme tokens, motion tokens, OFL licenses, and zero CDN font URLs', () => {
   const styles = readRel('src/styles.css');
   assert.match(styles, /--ll-subtle\s*:/);
   assert.match(styles, /--ll-border-hairline\s*:/);
@@ -145,15 +145,17 @@ test('design system enforces Be Vietnam Pro + Newsreader, dark theme tokens, mot
   const fontDir = path.join(frontendRoot, 'src/assets/fonts');
   const fontFiles = fs.readdirSync(fontDir);
   const woff2Files = fontFiles.filter((name) => name.endsWith('.woff2'));
-  assert.equal(woff2Files.length, 12, 'Expected 12 self-hosted .woff2 subsets (Be Vietnam Pro 400/500/600/700 + Newsreader 400/600, vi+latin)');
+  assert.equal(woff2Files.length, 14, 'Expected 14 self-hosted .woff2 subsets (Be Vietnam Pro 400/500/600/700, Newsreader 400/600, Bricolage Grotesque 600-800, vi+latin)');
   assert.equal(woff2Files.some((name) => name.startsWith('inter-')), false, 'Inter .woff2 files must be removed after Be Vietnam Pro amendment');
   assert.ok(fontFiles.includes('LICENSE-BeVietnamPro-OFL.txt'));
   assert.ok(fontFiles.includes('LICENSE-Newsreader-OFL.txt'));
+  assert.ok(fontFiles.includes('LICENSE-BricolageGrotesque-OFL.txt'));
+  assert.match(styles, /Bricolage Grotesque/);
   assert.ok(fontFiles.includes('ATTRIBUTION.md'));
 
   const fontsCss = readRel('src/fonts.css');
-  assert.equal((fontsCss.match(/@font-face/g) || []).length, 12);
-  assert.equal((fontsCss.match(/font-display:\s*swap/g) || []).length, 12);
+  assert.equal((fontsCss.match(/@font-face/g) || []).length, 14);
+  assert.equal((fontsCss.match(/font-display:\s*swap/g) || []).length, 14);
   assert.doesNotMatch(fontsCss, /https?:\/\//i);
 
   const indexHtml = readRel('index.html');
@@ -205,6 +207,6 @@ test('App.jsx uses lazy loading, PublicShell, AuthBrandPanel, zero nested main i
   assert.match(marketReports, /<AiModeBadge\b/);
   assert.match(marketReports, /report\.metrics\?\.topSkill/);
   assert.match(marketReports, /không quy đổi thành chỉ số tỷ trọng tổng hợp/);
-  assert.match(marketReports, /chưa đủ chỉ số tổng hợp \(top metrics\)/);
+  assert.match(marketReports, /chưa đủ số liệu tổng hợp/);
   assert.doesNotMatch(app, /path="\/dashboard"/);
 });

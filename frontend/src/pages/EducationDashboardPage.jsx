@@ -168,7 +168,7 @@ export default function EducationDashboardPage() {
   });
   // Saved figures name one cohort or the whole organization, so an instructor picks a cohort first.
   const needsCohort = !isAdmin && !cohortId;
-  const title = `${reportMeta.label}${reportData?.periodBucket ? ` · ${periodLabel(reportData.periodBucket)}` : ''}`;
+  const title = `${reportMeta.label}${reportData?.periodBucket ? `, ${periodLabel(reportData.periodBucket)}` : ''}`;
   const openSnapshot = snapshots.find((item) => item.id === openSnapshotId) ?? null;
 
   return (
@@ -247,7 +247,7 @@ export default function EducationDashboardPage() {
         <SkeletonTable rows={4} cols={3} />
       ) : chartItems.length > 0 ? (
         <HorizontalBarChart
-          title={t('Biểu đồ {label}{value}', { label: reportMeta.label, value: reportData?.periodBucket ? ` · ${periodLabel(reportData.periodBucket)}` : '' })}
+          title={t('Biểu đồ {label}{value}', { label: reportMeta.label, value: reportData?.periodBucket ? `, ${periodLabel(reportData.periodBucket)}` : '' })}
           items={chartItems}
           sourceNote={reportNote(reportData)}
         />

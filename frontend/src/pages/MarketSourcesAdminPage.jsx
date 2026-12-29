@@ -17,6 +17,8 @@ import { t } from '../i18n/locale.js';
 import { publisherName, SOURCE_KIND_LABELS } from '../components/ui/code-labels.js';
 import { cleanSyntheticTitle } from '../components/ui/display-hygiene.js';
 import PageHeader from '../components/ui/page-header.jsx';
+import Toast from '../components/ui/toast.jsx';
+import LoadingState from '../components/ui/loading-state.jsx';
 
 const STATUS_LABELS = Object.freeze({
   candidate: t('Ứng viên'),
@@ -257,7 +259,7 @@ export default function MarketSourcesAdminPage() {
   const feedback = (
     <>
       <CanonicalErrorAlert error={error} onRetry={() => { void loadPage(); }} />
-      {notice && <p className="notice" role="status">{notice}</p>}
+      {notice && <Toast>{notice}</Toast>}
     </>
   );
 
@@ -265,14 +267,14 @@ export default function MarketSourcesAdminPage() {
     <div className="market-source-page">
       <PageHeader eyebrow={t('Vận hành nền tảng')} title={t('Nguồn dữ liệu thị trường IT')} description={t('Rà soát nguồn gốc dữ liệu và 9 tiêu chí thẩm định bắt buộc. Các URL chỉ được lưu để rà soát, không được tự động truy xuất từ màn hình này.')} actions={<Button type="button" onClick={() => { detailRequestId.current += 1; setDetailLoading(false); setSelected(null); setCreating(true); setNotice(''); }}>{t('Đăng ký nguồn')}</Button>} />
       {!panelOpen && feedback}
-      {detailLoading && <p className="notice" role="status">{t('Đang tải chi tiết nguồn…')}</p>}
+      {detailLoading && <LoadingState>{t('Đang tải chi tiết nguồn…')}</LoadingState>}
       <Card className="market-source-list" aria-labelledby="source-list-title">
         <div className="market-source-list-heading"><h2 id="source-list-title">{t('Danh sách nguồn dữ liệu')}</h2><label className="field"><span>{t('Lọc theo trạng thái')}</span><select name="market_sources_admin_f4" value={status} onChange={(event) => changeStatusFilter(event.target.value)}><option value="">{t('Tất cả trạng thái')}</option>{Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
         <ListControls list={list} label={t('Tìm nguồn dữ liệu')} sorts={[['createdAt', t('Thời điểm tạo')], ['name', t('Tên')], ['status', t('Trạng thái')]]} pagination={sourcesPagination} />
-        {loading ? <p className="center-state" role="status">{t('Đang tải nguồn dữ liệu…')}</p> : items.length === 0 ? <p className="empty-state" role="status">{t('Không có nguồn dữ liệu nào phù hợp.')}</p> : (
+        {loading ? <LoadingState>{t('Đang tải nguồn dữ liệu…')}</LoadingState> : items.length === 0 ? <p className="empty-state" role="status">{t('Không có nguồn dữ liệu nào phù hợp.')}</p> : (
           <div className="table-scroll" tabIndex={0} role="region" aria-label={t('Bảng, cuộn ngang được')}><table><caption className="sr-only">{t('Danh sách nguồn dữ liệu thị trường IT và trạng thái thẩm định')}</caption><thead><tr><th scope="col">{t('Tên nguồn')}</th><th scope="col">{t('Đơn vị phát hành')}</th><th scope="col">{t('Loại')}</th><th scope="col">{t('Trạng thái')}</th><th scope="col">{t('Thao tác')}</th></tr></thead><tbody>{items.map((source) => <tr key={source.id}><th scope="row">{cleanSyntheticTitle(source.name)}</th><td>{publisherName(source.publisherOwner) || t('Chưa ghi nhận')}</td><td>{SOURCE_KIND_LABELS[source.sourceKind] || source.sourceKind}</td><td><span className={`status-pill status-${source.status}`}>{STATUS_LABELS[source.status] || source.status}</span></td><td><Button variant="secondary" type="button" disabled={detailLoading || Boolean(busySourceId)} onClick={() => chooseSource(source.id)}>{t('Rà soát')}</Button></td></tr>)}</tbody></table></div>
         )}
-        <div className="button-row market-pagination"><Button variant="secondary" type="button" disabled={pageIndex === 0 || loading} onClick={() => setPageIndex((current) => Math.max(0, current - 1))}>{t('Trang trước')}</Button><span aria-live="polite">{t('Trang')}{' '}{pageIndex + 1}</span><Button variant="secondary" type="button" disabled={!nextAfter || loading} onClick={moveNextPage}>{t('Trang sau')}</Button></div>
+        {(pageIndex > 0 || nextAfter) && <div className="button-row market-pagination"><Button variant="secondary" type="button" disabled={pageIndex === 0 || loading} onClick={() => setPageIndex((current) => Math.max(0, current - 1))}>{t('Trang trước')}</Button><span aria-live="polite">{t('Trang')}{' '}{pageIndex + 1}</span><Button variant="secondary" type="button" disabled={!nextAfter || loading} onClick={moveNextPage}>{t('Trang sau')}</Button></div>}
       </Card>
       {creating && <RevealPanel key="new" className="grid gap-5">{feedback}<SourceEditor onCancel={() => { detailRequestId.current += 1; setDetailLoading(false); setCreating(false); }} onSaved={(source, message) => { detailRequestId.current += 1; setDetailLoading(false); setCreating(false); setSelected(source); setNotice(message); void loadPage(); }} /></RevealPanel>}
       {selected && <RevealPanel key={selected.id} className="grid gap-5">{feedback}<SourceEditor key={selected.id} source={selected} onCancel={() => { detailRequestId.current += 1; setSelected(null); }} onSaved={(source, message) => { detailRequestId.current += 1; setSelected(source); setNotice(message); void loadPage(); }} /><Card className="content-card market-source-actions" aria-labelledby="source-actions-title"><h2 id="source-actions-title">{t('Thao tác trạng thái')}</h2><p>{t('Chỉ từ chối được khi tiêu chí điều khoản và pháp lý được đánh dấu Không đạt.')}</p>{selected.needsAnotherAdminToActivate && ['candidate', 'hidden'].includes(selected.status) && <p className="notice" role="status">{t('Bạn là người tạo hoặc sửa phiếu gần nhất, nên một Quản trị nền tảng khác phải kích hoạt nguồn này.')}</p>}<div className="button-row">{allowedMarketSourceTransitions(selected).map((nextStatus) => <Button key={nextStatus} variant={['archived', 'rejected'].includes(nextStatus) ? 'danger' : 'secondary'} type="button" disabled={busySourceId === selected.id} onClick={() => transition(selected, nextStatus)}>{busySourceId === selected.id ? t('Đang cập nhật…') : t('Chuyển sang {value}', { value: STATUS_LABELS[nextStatus] })}</Button>)}</div>{allowedMarketSourceTransitions(selected).length === 0 && <p role="status">{t('Nguồn này không còn chuyển trạng thái nào khả dụng.')}</p>}</Card></RevealPanel>}

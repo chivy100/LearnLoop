@@ -228,7 +228,7 @@ export default function MarketJobsPage() {
           </div>
         )}
         <div id="market-job-filters" className={`ll-filter-form grid gap-3 sm:grid-cols-2 lg:grid-cols-4 ${filtersOpen ? 'is-open' : ''}`}>
-          <label className="field sm:col-span-2" htmlFor="market-job-query">
+          <label className="field sm:col-span-2 lg:col-span-3" htmlFor="market-job-query">
             <span>{t('Từ khóa')}</span>
             <div className="relative">
               <Search size={15} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
@@ -237,7 +237,7 @@ export default function MarketJobsPage() {
           </label>
           <button type="button" className="button button-secondary ll-filter-toggle min-h-11 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-semibold" aria-expanded={filtersOpen} aria-controls="market-job-filters" onClick={() => setFiltersOpen((value) => !value)}>
             <SlidersHorizontal size={16} aria-hidden="true" />
-            {filtersOpen ? t('Ẩn bộ lọc') : activeFilterCount ? t('Bộ lọc ({activeFilterCount})', { activeFilterCount }) : t('Bộ lọc và sắp xếp')}
+            {filtersOpen ? t('Ẩn bộ lọc') : activeFilterCount ? t('Bộ lọc ({activeFilterCount})', { activeFilterCount }) : t('Lọc thêm')}
           </button>
           <label className="field" htmlFor="market-job-role">
             <span>{t('Vai trò chuẩn')}</span>
@@ -280,8 +280,8 @@ export default function MarketJobsPage() {
           </label>
         </div>
 
-        <div className={`flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3 ${filtersOpen ? 'flex' : 'hidden sm:flex'}`}>
-          <div className="flex flex-wrap items-center gap-2">
+        <div className={`flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3 flex`}>
+          <div className={`flex-wrap items-center gap-2 ${filtersOpen ? 'flex' : 'hidden'}`}>
             <span className="text-xs font-medium text-muted">{t('Độ mới:')}</span>
             {[['', t('Tất cả')], ['known', t('Có ngày đăng')], ['unknown', t('Không rõ ngày đăng')]].map(([val, label]) => (
               <button
@@ -294,7 +294,7 @@ export default function MarketJobsPage() {
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-1.5" role="group" aria-label={t('Chế độ hiển thị')}>
+          <div className="ml-auto flex items-center gap-1.5" role="group" aria-label={t('Chế độ hiển thị')}>
             <button type="button" className={`ll-pill-tab ${viewMode === 'cards' ? 'is-active' : ''}`} onClick={() => setViewMode('cards')}>
               <LayoutGrid size={14} aria-hidden="true" /><span>{t('Thẻ')}</span>
             </button>
@@ -323,15 +323,16 @@ export default function MarketJobsPage() {
           }
         />
       ) : viewMode === 'cards' ? (
-        <div className="grid gap-3">
+        <div className="grid gap-3 ll-stagger">
           {items.map((item) => (
-            <article key={item.id} className="ll-group-card">
+            <article key={item.id} className="ll-group-card ll-job-card">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 className="text-base font-semibold text-teal-900">
+                <span className="ll-job-mark" aria-hidden="true">{(item.companyName || '?').trim().charAt(0).toUpperCase()}</span>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-lg font-semibold text-teal-900">
                     <button
                       type="button"
-                      className="text-button text-left text-base font-semibold text-teal-900 no-underline hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/40 rounded"
+                      className="ll-card-link text-button text-left text-lg font-semibold text-teal-900 no-underline hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/40 rounded"
                       aria-label={t('Xem chi tiết tin tuyển dụng: {title}', { title: cleanSyntheticTitle(item.title) })}
                       onClick={() => setSelectedJob(item)}
                     >
@@ -349,15 +350,13 @@ export default function MarketJobsPage() {
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
                 <span className="inline-flex items-center gap-1"><MapPin size={13} aria-hidden="true" />{item.locationLabel || GEOGRAPHY_LABELS_VI[item.geography] || item.geography}</span>
                 <span className="inline-flex items-center gap-1"><Briefcase size={13} aria-hidden="true" />{LEVEL_LABELS[item.careerLevel] || t('Chưa ghi rõ')}</span>
-                <span>{t('Lương: {value}', { value: formatSalary(item) })}</span>
+                <span className="ll-salary">{t('Lương: {value}', { value: formatSalary(item) })}</span>
                 {item.sourcePublishedAt && <span>{t('Đăng: {value}', { value: formatDate(item.sourcePublishedAt) })}</span>}
                 {item.sourceUpdatedAt && <span>{t('Cập nhật: {value}', { value: formatDate(item.sourceUpdatedAt) })}</span>}
                 <span className="inline-flex items-center gap-1"><Clock size={13} aria-hidden="true" />{t('Thu thập: {value}', { value: formatDate(item.collectedAt) })}</span>
-                <span className={`status-pill ${item.freshnessStatus === 'known' ? 'status-freshness-known' : 'status-freshness-unknown'}`}>
-                  {item.freshnessStatus === 'known' ? t('Có ngày đăng') : t('Không rõ ngày đăng')}
-                </span>
+                {item.freshnessStatus !== 'known' && <span className="status-pill status-freshness-unknown">{t('Không rõ ngày đăng')}</span>}
               </div>
-              {item.descriptionSummary && <p className="text-sm text-text-secondary line-clamp-2">{cleanSyntheticTitle(item.descriptionSummary)}</p>}
+              {item.descriptionSummary && <p className="text-sm text-text-secondary line-clamp-1">{cleanSyntheticTitle(item.descriptionSummary)}</p>}
               <div className="flex justify-end">
                 <Button type="button" variant="quiet" onClick={() => setSelectedJob(item)}>
                   {t('Xem chi tiết')}
@@ -386,7 +385,7 @@ export default function MarketJobsPage() {
               <div className="flex items-start justify-between gap-3 border-b border-hairline pb-4">
                 <div>
                   <p className="eyebrow">{t('Chi tiết tin tuyển dụng')}</p>
-                  <h2 className="font-editorial text-2xl text-teal-900">{cleanSyntheticTitle(selectedJob.title)}</h2>
+                  <h2 className="font-editorial text-xl text-teal-900">{cleanSyntheticTitle(selectedJob.title)}</h2>
                   <p className="text-sm text-text-secondary mt-1">{selectedJob.companyName || t('Chưa công bố doanh nghiệp')}</p>
                 </div>
                 <button

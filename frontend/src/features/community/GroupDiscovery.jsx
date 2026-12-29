@@ -23,6 +23,7 @@ export default function GroupDiscovery({
   setSearchQuery,
   status,
   submit,
+  toolbar,
   topics,
 }) {
   const own = scope !== 'all';
@@ -30,16 +31,20 @@ export default function GroupDiscovery({
     ? t('Không tìm thấy nhóm phù hợp')
     : { all: t('Chưa có nhóm học tập công khai'), mine: t('Bạn chưa tham gia nhóm nào'), managed: t('Bạn chưa quản lý nhóm nào') }[scope];
   return (
-    <div className="grid gap-5">
-      {status === 'authenticated' && (
-        <Tabs label={t('Chọn danh sách nhóm')} value={scope} onChange={setScope} items={[['all', t('Tất cả')], ['mine', t('Nhóm của tôi')], ['managed', t('Tôi quản lý')]]} />
-      )}
+    <div className="grid gap-5" data-list-root>
+      {/* One row for whose groups and in what order, so the sort picker never pushes the list down. */}
+      <div className="flex flex-wrap items-center gap-3 empty:hidden [&>.ll-list-bar]:my-0 [&>.ll-list-bar]:ml-auto">
+        {status === 'authenticated' && (
+          <Tabs label={t('Chọn danh sách nhóm')} value={scope} onChange={setScope} items={[['all', t('Tất cả')], ['mine', t('Nhóm của tôi')], ['managed', t('Tôi quản lý')]]} />
+        )}
+        {toolbar}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs
           label={t('Lọc theo chủ đề')}
           value={activeTopic}
           onChange={setActiveTopic}
-          items={[['all', t('Tất cả chủ đề ({length})', { length: groups.length })], ...topics.map((topic) => [topic, topic])]}
+          items={[['all', t('Tất cả chủ đề')], ...topics.map((topic) => [topic, topic])]}
         />
         <div className="relative min-w-[15rem] flex-1 max-w-xs">
           <Search size={15} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
@@ -103,10 +108,14 @@ export default function GroupDiscovery({
 
                 {cleanDesc && <p className="text-sm text-text-secondary leading-relaxed line-clamp-2">{cleanDesc}</p>}
                 {item.status === 'archived' && <p className="text-sm text-muted">{t('Đã lưu trữ, chỉ đọc')}</p>}
-                {waiting.length > 0 && <p className="text-sm font-semibold text-ink">{waiting.join(' · ')}</p>}
+                {waiting.length > 0 && <p className="text-sm font-semibold text-ink">{waiting.join(', ')}</p>}
 
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3">
-                  {canOpen ? (
+                  {status !== 'authenticated' ? (
+                    <Link className="text-sm font-semibold text-teal-700" to="/login" state={{ from: item.visibility === 'public' ? `/community/groups/${encodeURIComponent(item.publicId)}` : '/community/groups' }}>
+                      {item.visibility === 'public' ? t('Đăng nhập để xem thảo luận →') : t('Đăng nhập để xin tham gia →')}
+                    </Link>
+                  ) : canOpen ? (
                     <Link className="text-sm font-semibold text-teal-700" to={`/community/groups/${encodeURIComponent(item.publicId)}`}>
                       {t('Mở thảo luận nhóm →')}
                     </Link>

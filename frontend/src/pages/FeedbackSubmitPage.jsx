@@ -10,7 +10,7 @@ import Input from '../components/ui/input.jsx';
 import RecipientPicker, { useRecipients } from '../components/RecipientPicker.jsx';
 import PageHeader from '../components/ui/page-header.jsx';
 import { t } from '../i18n/locale.js';
-import { caseStatusLabel } from '../features/support/case-status.js';
+import { caseStatusLabel, shortCaseRef } from '../features/support/case-status.js';
 
 // The stored value stays Vietnamese in every language, so reports count one concern once.
 const TOPICS = Object.freeze([
@@ -105,7 +105,7 @@ export default function FeedbackSubmitPage() {
         {result ? (
           <div className="notice" role="status">
             <p className="font-semibold">{t('Đã tiếp nhận phản hồi an toàn.')}</p>
-            <p className="mt-1 text-sm">{t('Mã hồ sơ:')}{' '}<strong>{result.caseRef}</strong>{' '}{t('· Trạng thái: {status}.', { status: caseStatusLabel(result) })}</p>
+            <p className="mt-1 text-sm">{t('Mã hồ sơ:')}{' '}<strong>{shortCaseRef(result.caseRef)}</strong><span className="ll-gap" />{t('Trạng thái: {status}.', { status: caseStatusLabel(result) })}</p>
             <p className="mt-1 text-sm">{t('Bạn có thể xem lại hồ sơ và câu trả lời bất cứ lúc nào trong mục "Phản hồi của tôi".')}</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <Link className={buttonStyles()} to={`/me/feedback-cases?case=${encodeURIComponent(result.caseRef)}`}>{t('Xem phản hồi của tôi')}</Link>

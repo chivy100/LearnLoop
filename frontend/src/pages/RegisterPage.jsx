@@ -82,7 +82,7 @@ export default function RegisterPage() {
     <Card className="auth-card" aria-labelledby="register-title">
       <p className="eyebrow">{t('Tài khoản cá nhân')}</p>
       <h1 id="register-title" className="font-editorial">{t('Tạo tài khoản mới')}</h1>
-      <p className="muted-copy text-sm">{t('Tài khoản mới ở trạng thái chờ xác minh email. Vai trò quản trị không thể tự đăng ký.')}</p>
+      <p className="muted-copy text-sm">{t('Bạn sẽ có tài khoản cá nhân để học, sau khi xác minh email. Vai trò giảng viên, tuyển dụng hay quản trị do tổ chức hoặc nền tảng cấp thêm.')}</p>
       <CanonicalErrorAlert error={error} message={typeof error === 'string' ? error : undefined} />
       <form onSubmit={handleSubmit} noValidate aria-busy={busy}>
         <FormValidationSummary

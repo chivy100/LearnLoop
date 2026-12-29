@@ -19,6 +19,7 @@ import {
 import { cleanSyntheticTitle } from '../components/ui/display-hygiene.js';
 import { intlLocale, t } from '../i18n/locale.js';
 import { CONTENT_STATUS_LABELS, MODERATION_DECISION_LABELS, REPORT_REASON_LABELS, VISIBILITY_META, visibilityLabel } from '../features/community/community-shared.js';
+import Toast from '../components/ui/toast.jsx';
 
 const ACTIONS = [
   ['hide', t('Ẩn nội dung')],
@@ -144,11 +145,11 @@ export default function ModerationQueuePage() {
         titleId="moderation-title"
         helpTo="/help"
       />
-      {group && <p className="text-sm text-text-secondary"><strong className="text-ink">{cleanSyntheticTitle(group.name)}</strong>{' · '}{visibilityLabel(group)}</p>}
+      {group && <p className="text-sm text-text-secondary"><strong className="text-ink">{cleanSyntheticTitle(group.name)}</strong><span className="ll-gap" />{visibilityLabel(group)}</p>}
 
       <div className="mt-4">
         <CanonicalErrorAlert error={error} onRetry={() => { void load(); }} />
-        {notice && <StatusNotice variant="success" onDismiss={() => setNotice('')}>{notice}</StatusNotice>}
+        {notice && <Toast onDismiss={() => setNotice('')}>{notice}</Toast>}
       </div>
 
       <Tabs label={t('Chọn danh sách kiểm duyệt')} items={[['', t('Chờ xử lý')], ['hidden', t('Đã ẩn hoặc gỡ')], ['history', t('Lịch sử quyết định')], ...(platform ? [] : [['deleted', t('Tác giả đã xóa')]])]} value={view} onChange={(next) => { if (next === view) return; setReports([]); setLoading(true); list.change({ q: '', filters: { view: next }, ...({ history: { sortBy: 'decidedAt', sortOrder: 'desc' }, deleted: { sortBy: 'deletedAt', sortOrder: 'desc' } }[next] ?? { sortBy: 'priority', sortOrder: 'asc' }) }); }} />
@@ -171,11 +172,11 @@ export default function ModerationQueuePage() {
               return (
                 <article className="community-item" key={report.contentKey}>
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h2 className="text-lg font-semibold text-teal-900">{report.contentTitle || TARGETS[report.targetType]}</h2>
+                    <h2 className="text-xl font-semibold text-teal-900">{report.contentTitle || TARGETS[report.targetType]}</h2>
                     <span className="status-pill">{CONTENT_STATUS_LABELS[report.visibilityStatus]}</span>
                   </div>
                   <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{report.contentBody}</p>
-                  <p className="fine-print mt-0">{t('Tác giả: {value}', { value: report.authorDisplayName || t('Tài khoản đã đóng') })}{' · '}{t('Xóa lúc {time}', { time: formatMoment(report.deletedAt) })}</p>
+                  <p className="fine-print mt-0">{t('Tác giả: {value}', { value: report.authorDisplayName || t('Tài khoản đã đóng') })}<span className="ll-gap" />{t('Xóa lúc {time}', { time: formatMoment(report.deletedAt) })}</p>
                 </article>
               );
             }
@@ -192,18 +193,18 @@ export default function ModerationQueuePage() {
             return (
               <article className="community-item" key={report.reportId}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="text-lg font-semibold text-teal-900">{report.targetType === 'comment' ? t('Báo cáo về một bình luận') : t('Báo cáo về một bài viết')}</h2>
+                  <h2 className="text-xl font-semibold text-teal-900">{report.targetType === 'comment' ? t('Báo cáo về một bình luận') : t('Báo cáo về một bài viết')}</h2>
                   <span className="status-pill">{REPORT_STATUS_LABELS[report.status] || report.status}</span>
                 </div>
-                <p className="text-sm text-text-secondary">{t('Phân loại: {reasonCategory} · Trạng thái nội dung: {visibilityStatus}', { reasonCategory: REPORT_REASON_LABELS[report.reasonCategory] || report.reasonCategory, visibilityStatus: CONTENT_STATUS_LABELS[report.visibilityStatus] || report.visibilityStatus })}</p>
-                {platform && <p className="text-sm text-text-secondary">{t('Nhóm: {name} · {visibility}', { name: cleanSyntheticTitle(report.groupName), visibility: (VISIBILITY_META[report.groupVisibility] ?? VISIBILITY_META.public).label })}</p>}
+                <p className="text-sm text-text-secondary">{t('Phân loại: {reasonCategory}. Trạng thái nội dung: {visibilityStatus}', { reasonCategory: REPORT_REASON_LABELS[report.reasonCategory] || report.reasonCategory, visibilityStatus: CONTENT_STATUS_LABELS[report.visibilityStatus] || report.visibilityStatus })}</p>
+                {platform && <p className="text-sm text-text-secondary">{t('Nhóm: {name} ({visibility})', { name: cleanSyntheticTitle(report.groupName), visibility: (VISIBILITY_META[report.groupVisibility] ?? VISIBILITY_META.public).label })}</p>}
                 {report.contentTitle && <h3 className="font-semibold text-ink">{report.contentTitle}</h3>}
                 <p className="text-sm leading-relaxed text-ink">{report.contentBody}</p>
                 <p className="fine-print mt-0">{t('Tác giả: {value}', { value: report.authorDisplayName || t('Tài khoản đã đóng') })}</p>
                 {report.details && <p className="text-sm text-text-secondary">{report.details}</p>}
                 {(hiddenView || view === 'history') && report.decision && (
                   <dl className="grid gap-1 rounded-xl border border-hairline bg-subtle p-3 text-sm">
-                    <div><dt className="inline font-semibold">{t('Quyết định')}: </dt><dd className="inline">{MODERATION_DECISION_LABELS[report.decision] ?? report.decision}{' · '}{formatMoment(report.decidedAt)}</dd></div>
+                    <div><dt className="inline font-semibold">{t('Quyết định')}: </dt><dd className="inline">{MODERATION_DECISION_LABELS[report.decision] ?? report.decision}<span className="ll-gap" />{formatMoment(report.decidedAt)}</dd></div>
                     <div><dt className="inline font-semibold">{t('Người quyết định')}: </dt><dd className="inline">{report.decidedByName || (report.decidedByPlatform ? t('Kiểm duyệt viên nền tảng') : t('Tài khoản đã đóng'))}</dd></div>
                     <div><dt className="inline font-semibold">{t('Lý do kiểm duyệt')}: </dt><dd className="inline break-words">{report.decisionReason}</dd></div>
                   </dl>
@@ -266,7 +267,7 @@ export default function ModerationQueuePage() {
         </div>
       )}
 
-      {!loading && (
+      {!loading && (offset > 0 || pagination.hasMore) && (
         <nav className="community-pagination" aria-label={t('Phân trang hàng đợi kiểm duyệt')}>
           <Button type="button" variant="secondary" disabled={offset === 0 || isBusy} onClick={() => setOffset(Math.max(0, offset - pagination.limit))}>
             {t('Trang trước')}

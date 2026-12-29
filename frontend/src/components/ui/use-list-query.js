@@ -6,8 +6,14 @@ export const LIST_PAGE_SIZE = 20;
 export function useListQuery(defaultSortBy, defaultOrder = 'asc', initialTerm = '') {
   const [state, setState] = useState({ q: initialTerm, sortBy: defaultSortBy, sortOrder: defaultOrder, offset: 0, filters: {} });
   // Any change to what is listed starts again from the first page.
-  const change = useCallback((patch) => setState((current) => ({ ...current, offset: 0, ...patch })), []);
-  const filter = useCallback((key, value) => setState((current) => ({ ...current, offset: 0, filters: { ...current.filters, [key]: value } })), []);
+  // Setting what is already set keeps the same state, so nothing is fetched or redrawn again.
+  const change = useCallback((patch) => setState((current) => {
+    const next = { ...current, offset: 0, ...patch };
+    return Object.keys(next).every((key) => next[key] === current[key]) ? current : next;
+  }), []);
+  const filter = useCallback((key, value) => setState((current) => ((current.filters[key] ?? '') === (value ?? '') && current.offset === 0
+    ? current
+    : { ...current, offset: 0, filters: { ...current.filters, [key]: value } })), []);
   const params = useMemo(() => ({
     ...(state.q ? { q: state.q } : {}),
     sortBy: state.sortBy,

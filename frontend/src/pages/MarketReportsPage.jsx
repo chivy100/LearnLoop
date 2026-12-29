@@ -17,7 +17,7 @@ import { HorizontalBarChart, KpiStrip } from '../components/ui/data-viz.jsx';
 import { SkeletonCardList } from '../components/ui/skeleton.jsx';
 import { cleanSyntheticTitle } from '../components/ui/display-hygiene.js';
 import { GEOGRAPHY_LABELS_VI } from '../i18n/vi.js';
-import { formatDay, t } from '../i18n/locale.js';
+import { t, formatRange, formatDay } from '../i18n/locale.js';
 import { useMarketDatasetMode } from '../features/market/market-dataset-mode.js';
 
 const METRIC_COLUMNS = [
@@ -30,6 +30,10 @@ const METRIC_COLUMNS = [
     render: (row) => `${String(row.ratioPct ?? '0.0').replace(/%$/u, '')}%`,
   },
 ];
+
+const readableSentence = (text) => String(text)
+  .replace(/\b\d{4}-\d{2}-\d{2}\b/g, (day) => formatDay(day))
+  .replace(' (synthetic/demo)', '');
 
 export default function MarketReportsPage() {
   const [reports, setReports] = useState([]);
@@ -86,7 +90,7 @@ export default function MarketReportsPage() {
   return (
     <div className="market-source-page ll-enter">
       <PageHeader
-        eyebrow={t('Phân tích thị trường · Nguồn gốc minh bạch')}
+        eyebrow={t('Phân tích thị trường')}
         title={t('Báo cáo thị trường IT')}
         description={t('Số lượng tin tuyển dụng không đồng nghĩa với số lượt tuyển thực tế hay tổng nhu cầu toàn thị trường. Hãy luôn kiểm tra cỡ mẫu và nguồn dữ liệu.')}
         actions={<Link className="button button-secondary" to={`/market/jobs?datasetType=${encodeURIComponent(datasetType)}`}>{t('Tìm việc làm IT')}</Link>}
@@ -143,9 +147,9 @@ export default function MarketReportsPage() {
                 <div className="min-w-0 grid gap-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <h2 className="font-editorial text-2xl text-teal-900">{reportTitle(report)}</h2>
+                      <h2 className="font-editorial text-xl text-teal-900">{reportTitle(report)}</h2>
                       <p className="mt-1 text-sm text-text-secondary tabular-nums">
-                        {formatDay(report.period.start)} – {formatDay(report.period.end)} · {GEOGRAPHY_LABELS_VI[report.geography] || report.geography}
+                        {formatRange(report.period.start, report.period.end)}<span className="ll-gap" />{GEOGRAPHY_LABELS_VI[report.geography] || report.geography}
                       </p>
                     </div>
                     <ProvenanceBadge
@@ -189,14 +193,14 @@ export default function MarketReportsPage() {
                         value: Number(m.count ?? 0),
                         ratioPct: m.ratioPct,
                       }))}
-                      sourceNote={t('Nguồn: {sourceNamesText} · Cỡ mẫu: {sampleSize} tin', { sourceNamesText, sampleSize: report.sampleSize })}
+                      sourceNote={t('Nguồn: {sourceNamesText}. Cỡ mẫu: {sampleSize} tin', { sourceNamesText, sampleSize: report.sampleSize })}
                     />
                   ) : (
                     <EmptyState
                       compact
                       icon={BarChart3}
                       title={t('Chưa đủ dữ liệu biểu đồ')}
-                      description={t('Dữ liệu hiện có chưa đủ chỉ số tổng hợp (top metrics) để vẽ biểu đồ tỷ trọng cho kỳ báo cáo này.')}
+                      description={t('Kỳ báo cáo này chưa đủ số liệu tổng hợp để vẽ biểu đồ tỷ trọng.')}
                     />
                   )}
 
@@ -205,7 +209,7 @@ export default function MarketReportsPage() {
                     columns={METRIC_COLUMNS}
                     rows={topMetrics}
                     getRowKey={(row, idx) => `${row.label}-${idx}`}
-                    emptyMessage={t('Dữ liệu hiện có chưa đủ chỉ số tổng hợp (top metrics) để lập bảng thống kê cho kỳ báo cáo này.')}
+                    emptyMessage={t('Kỳ báo cáo này chưa đủ số liệu tổng hợp để lập bảng thống kê.')}
                     minWidthClass="min-w-[26rem]"
                   />
 
@@ -220,34 +224,37 @@ export default function MarketReportsPage() {
                           <AiModeBadge aiMeta={interpretation.aiMeta} showDetail />
                         </div>
                         {(interpretation.summaryParagraphs || []).map((line) => (
-                          <p key={line} className="mt-2 text-sm leading-relaxed text-ink">{line}</p>
+                          <p key={line} className="mt-2 text-sm leading-relaxed text-ink">{readableSentence(line)}</p>
                         ))}
                         {interpretation.keyHighlights?.length > 0 && (
                           <ul className="mt-2.5 list-disc pl-5 text-sm text-ink space-y-1">
-                            {interpretation.keyHighlights.map((line) => <li key={line}>{line}</li>)}
+                            {interpretation.keyHighlights.map((line) => <li key={line}>{readableSentence(line)}</li>)}
                           </ul>
                         )}
                         {(interpretation.provenanceReminders || []).map((line) => (
-                          <p key={line} className="fine-print">{line}</p>
+                          <p key={line} className="fine-print">{readableSentence(line)}</p>
                         ))}
                       </section>
                     ) : interpretation ? (
-                      <section aria-label={t('Diễn giải tạm thời không khả dụng')}>
+                      <section aria-label={interpretation.aiMeta?.mode === 'disabled' ? t('Diễn giải tự động đang tắt') : t('Diễn giải tạm thời không khả dụng')}>
                         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                           <h3 className="text-base font-semibold text-teal-900">
-                            {interpretation.status === 'fallback_deterministic' ? t('Phân tích dự phòng theo quy tắc') : t('Không thể diễn giải lúc này')}
+                            {interpretation.aiMeta?.mode === 'disabled' ? t('Diễn giải tự động đang tắt')
+                              : interpretation.status === 'fallback_deterministic' ? t('Phân tích dự phòng theo quy tắc') : t('Không thể diễn giải lúc này')}
                           </h3>
-                          <AiModeBadge aiMeta={interpretation.aiMeta} showDetail />
+                          {interpretation.aiMeta?.mode !== 'disabled' && <AiModeBadge aiMeta={interpretation.aiMeta} showDetail />}
                         </div>
-                        <p className="muted-copy text-sm">{interpretation.message}</p>
+                        <p className="muted-copy text-sm">{interpretation.aiMeta?.mode === 'disabled' ? t('Các số liệu thống kê và thông tin nguồn của báo cáo vẫn đầy đủ.') : interpretation.message}</p>
                         {interpretation.fallbackSummary?.summaryParagraphs?.map((line) => (
-                          <p key={line} className="mt-2 text-sm">{line}</p>
+                          <p key={line} className="mt-2 text-sm">{readableSentence(line)}</p>
                         ))}
-                        <div className="mt-3">
-                          <Button type="button" variant="secondary" disabled={interpretingId !== null} onClick={() => interpret(report)}>
-                            {interpretingId === report.publicId ? t('Đang thử lại…') : t('Thử lại')}
-                          </Button>
-                        </div>
+                        {interpretation.aiMeta?.mode !== 'disabled' && (
+                          <div className="mt-3">
+                            <Button type="button" variant="secondary" disabled={interpretingId !== null} onClick={() => interpret(report)}>
+                              {interpretingId === report.publicId ? t('Đang thử lại…') : t('Thử lại')}
+                            </Button>
+                          </div>
+                        )}
                       </section>
                     ) : (
                       <div className="flex flex-wrap items-center justify-between gap-3">

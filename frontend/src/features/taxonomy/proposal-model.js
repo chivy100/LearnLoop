@@ -36,11 +36,11 @@ export const DECISION_LABELS = Object.freeze({
 export function describeChange({ proposalKind, change = {}, targetSkillName, targetRoleName }) {
   const code = change.code ? t('mã {code}', { code: change.code }) : t('mã tạo từ tên');
   switch (proposalKind) {
-    case 'new_skill': return [code, change.category && t('danh mục {category}', { category: change.category })].filter(Boolean).join(' · ');
-    case 'new_role': return [code, TRACK_LABELS[change.domainTrack] ?? t('người duyệt chọn nhóm ngành')].join(' · ');
+    case 'new_skill': return [code, change.category && t('danh mục {category}', { category: change.category })].filter(Boolean).join(', ');
+    case 'new_role': return [code, TRACK_LABELS[change.domainTrack] ?? t('người duyệt chọn nhóm ngành')].join(', ');
     case 'alias_to_skill': return t('Gắn vào kỹ năng {skill}', { skill: targetSkillName ?? '—' });
-    case 'edit_role': return t('Thành: {name} · {detail}', { name: change.name, detail: TRACK_LABELS[change.domainTrack] ?? '—' });
-    case 'edit_skill': return t('Thành: {name} · {detail}', { name: change.name, detail: change.category || t('CNTT tổng quát') });
+    case 'edit_role': return t('Thành: {name} ({detail})', { name: change.name, detail: TRACK_LABELS[change.domainTrack] ?? '—' });
+    case 'edit_skill': return t('Thành: {name} ({detail})', { name: change.name, detail: change.category || t('CNTT tổng quát') });
     case 'retire_role':
     case 'retire_skill': return change.replacementName ? t('Thay bằng {name}', { name: change.replacementName }) : t('Không có mục thay thế');
     case 'remove_alias': return t('Đang gắn với kỹ năng {skill}', { skill: targetSkillName ?? '—' });

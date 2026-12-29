@@ -31,4 +31,14 @@
 | `newsreader-latin-600-normal.woff2` | 23876 | `05c91a26d19a61eafe7ce8e0b77eff3fd279ce994dc89f432f4cd06784935e84` |
 | `LICENSE-Newsreader-OFL.txt` | 4520 | `26028ec4e13b650065fa525a09532176f8a668b76ff849ea01c564a7480f91e7` |
 
-Total `.woff2` font payload: **192,872 bytes (~188.4 KiB)**.
+## 3. Bricolage Grotesque (variable `600`–`800` — `vietnamese` + `latin`), headings only
+- **Upstream:** Google Fonts `ofl/bricolagegrotesque` (v10 woff2 subsets), downloaded 2026-12-29 with the product owner's permission
+- **License:** SIL Open Font License 1.1 (`LICENSE-BricolageGrotesque-OFL.txt`, fetched from `https://raw.githubusercontent.com/google/fonts/main/ofl/bricolagegrotesque/OFL.txt`)
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `bricolage-grotesque-vietnamese-600-800.woff2` | 8528 | `5732bce1913b78cac2bb90d5f3ea7ff7d43d180f79981fe88325930ebf13703b` |
+| `bricolage-grotesque-latin-600-800.woff2` | 41248 | `183c5d98c55eca732194a0ed8ffa9c41621d573e6ffc95a0117953c9f981ced4` |
+| `LICENSE-BricolageGrotesque-OFL.txt` | 4403 | `4b5a7d8f37f5602621c8a8d7358a6a2e71317e6c231c661e15aef0275d3e07ba` |
+
+Total `.woff2` font payload: **242,648 bytes (~237.0 KiB)**.

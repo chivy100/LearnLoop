@@ -114,7 +114,6 @@ function RouteTree() {
           <Route path="/market/jobs" element={<MarketJobsPage />} />
           <Route path="/market/jobs/:jobId" element={<MarketJobsPage />} />
           <Route path="/market/reports" element={<MarketReportsPage />} />
-          <Route path="/market/taxonomy" element={<PublicTaxonomyPage />} />
         </Route>
         <Route element={<GuestOnlyRoute />}>
           <Route element={<AuthLayout />}>
@@ -127,6 +126,8 @@ function RouteTree() {
         </Route>
         <Route element={<RequireAuth />}>
           <Route element={<AppShell />}>
+           {/* The skill list helps someone plan their own learning, so it sits behind sign-in. */}
+           <Route path="/market/taxonomy" element={<PublicTaxonomyPage />} />
            <Route element={<PageGate />}>
             <Route path="/app" element={<WorkspaceDashboardPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
@@ -177,7 +178,7 @@ export default function App() {
     <div className={isMockApi ? 'has-mock-banner' : undefined}>
       {isMockApi && (
         <div className="mock-banner" role="status">
-          {t('Chế độ dữ liệu mẫu · Nội dung hiển thị chỉ dùng để minh họa giao diện')}
+          {t('Chế độ dữ liệu mẫu. Nội dung hiển thị chỉ dùng để minh họa giao diện.')}
         </div>
       )}
       <RouteTree />

@@ -45,7 +45,7 @@ export default function SharedJournalsInboxPage() {
   return (
     <div className="grid gap-5 ll-enter">
       <PageHeader
-        eyebrow={t('Nhật ký học tập · Chia sẻ theo đồng ý')}
+        eyebrow={t('Nhật ký được chia sẻ')}
         title={t('Nhật ký được chia sẻ với bạn')}
         description={t('Chỉ hiển thị các nhật ký mà người học đang cấp quyền chia sẻ còn hiệu lực cho bạn trong tổ chức này.')}
         titleId="shared-journals-inbox-title"
@@ -76,7 +76,7 @@ export default function SharedJournalsInboxPage() {
                         item.owner?.displayName || t('Người học'),
                         CONSENT_PURPOSE_LABELS_VI[item.purpose] || item.purpose || t('Đồng ý rõ ràng'),
                         item.consentGrantedAt ? new Date(item.consentGrantedAt).toLocaleDateString(intlLocale()) : null,
-                      ].filter(Boolean).join(' · ')}
+                      ].filter(Boolean).join(', ')}
                     </p>
                   </div>
                   <Link

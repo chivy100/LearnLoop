@@ -259,16 +259,16 @@ test('runtime executes personalGrowthIp -> auth -> personalGrowthUser and short-
   assert.deepEqual(events, ['ip']);
 });
 
-test('personalGrowthUser enforces default 120/15m metadata, uses trusted req.auth.userId, and ignores spoofed client keys', async (t) => {
+test('personalGrowthUser enforces default 600/15m metadata, uses trusted req.auth.userId, and ignores spoofed client keys', async (t) => {
   const defaultLimiters = createAuthRateLimiters();
   t.after(() => defaultLimiters.shutdown());
   const defaultBase = await startTestApp(t, { rateLimiters: defaultLimiters });
   const probe = await fetch(`${defaultBase}/api/v1/growth/profile`, { headers: { 'x-test-auth-user': '42' } });
   assert.equal(probe.status, 200);
   const policyHeader = probe.headers.get('ratelimit-policy') ?? '';
-  assert.match(policyHeader, /q=120/u, 'user standard authenticated rate limit policy must default to 120 requests / 15m');
+  assert.match(policyHeader, /q=600/u, 'user standard authenticated rate limit policy must default to 600 requests / 15m');
 
-  const ipDefaultLimiters = createAuthRateLimiters({ limitsOverride: { personalGrowthUserLimit: 500 } });
+  const ipDefaultLimiters = createAuthRateLimiters({ limitsOverride: { personalGrowthUserLimit: 2000 } });
   t.after(() => ipDefaultLimiters.shutdown());
   const ipOnlyBase = await startTestApp(t, {
     rateLimiters: {
@@ -278,7 +278,7 @@ test('personalGrowthUser enforces default 120/15m metadata, uses trusted req.aut
   });
   const ipProbe = await fetch(`${ipOnlyBase}/api/v1/growth/profile`, { headers: { 'x-test-auth-user': '42' } });
   assert.equal(ipProbe.status, 200);
-  assert.match(ipProbe.headers.get('ratelimit-policy') ?? '', /q=300/u, 'IP standard authenticated rate limit policy must default to 300 requests / 15m');
+  assert.match(ipProbe.headers.get('ratelimit-policy') ?? '', /q=1200/u, 'IP standard authenticated rate limit policy must default to 1200 requests / 15m');
 
   const rateLimiters = createAuthRateLimiters({
     limitsOverride: { personalGrowthIpLimit: 100, personalGrowthUserLimit: 2 },

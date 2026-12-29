@@ -1,5 +1,6 @@
 import { runListQuery } from '../../shared/list-query.js';
 import { AppError } from '../../shared/errors/app-error.js';
+import { runTransactionWithDeadlockRetry } from '../trust-governance/authz-tx.js';
 import { normalizeMarketSourceId } from './import-source-preflight.js';
 
 const SOURCE_COLUMNS = `id, source_key, name, publisher_owner, reference_url, evidence_reference_url,
@@ -36,16 +37,17 @@ function requireTransaction(tx) {
 }
 
 /** All source reads and writes repeat the Platform Admin check in the same connection transaction. */
-export function createMarketSourceRepository({ dbGateway } = {}) {
+export function createMarketSourceRepository({ dbGateway, logger = null } = {}) {
   if (typeof dbGateway?.withTransaction !== 'function') {
     throw new Error('createMarketSourceRepository requires a transaction-capable DbGateway');
   }
 
-  async function withPlatformAdmin(actorUserId, callback) {
+  /** `retrySafe` is for reads only: a deadlock then repeats the whole transaction. */
+  async function withPlatformAdmin(actorUserId, callback, { retrySafe = false } = {}) {
     if (actorUserId === undefined || actorUserId === null) {
       throw new AppError({ statusCode: 401, code: 'UNAUTHORIZED', message: 'Authentication is required' });
     }
-    return dbGateway.withTransaction(async (tx) => {
+    const operation = async (tx) => {
       const [admins] = await tx.execute(
         `SELECT u.id
          FROM users AS u
@@ -59,7 +61,8 @@ export function createMarketSourceRepository({ dbGateway } = {}) {
         throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Platform Admin access is required' });
       }
       return callback(tx, String(admins[0].id));
-    });
+    };
+    return runTransactionWithDeadlockRetry({ dbGateway, operation, retrySafe, logger, logContext: 'Market source read' });
   }
 
   return Object.freeze({

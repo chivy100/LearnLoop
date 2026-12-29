@@ -493,6 +493,32 @@ test('minFreeRamBytes low-memory guard fails closed with AI_BUSY (503) before ca
   assert.equal(fetchCalls, 1);
 });
 
+test('a model already in memory needs less free RAM than loading it does', async () => {
+  const MB = 1024 * 1024;
+  const attempt = async (freeMb, loaded) => {
+    const calls = [];
+    const client = createLocalOllamaClient({
+      minFreeRamBytes: DEFAULT_OLLAMA_MIN_FREE_RAM_BYTES,
+      minFreeRamBytesWhenLoaded: 512 * MB,
+      getFreeRamBytes: () => freeMb * MB,
+      fetchImpl: async (url) => {
+        const path = new URL(url).pathname;
+        calls.push(path);
+        if (path === '/api/ps') return jsonResponse({ models: loaded ? [{ name: 'gemma3:1b-it-qat' }] : [] });
+        return jsonResponse({ model: 'gemma3:1b-it-qat', message: { content: '{"ok":true}' } });
+      },
+    });
+    const error = await client.generateJson({ systemPrompt: 's', userPrompt: 'u' }).then(() => null, (err) => err);
+    return { code: error?.code ?? null, calls };
+  };
+
+  assert.deepEqual(await attempt(900, true), { code: null, calls: ['/api/ps', '/api/chat'] });
+  assert.deepEqual(await attempt(900, false), { code: AiAdapterErrorCodes.AI_BUSY, calls: ['/api/ps'] });
+  assert.deepEqual(await attempt(100, true), { code: AiAdapterErrorCodes.AI_BUSY, calls: [] });
+  assert.deepEqual(await attempt(2000, false), { code: null, calls: ['/api/chat'] });
+  assert.throws(() => createLocalOllamaClient({ minFreeRamBytesWhenLoaded: 1 }), RangeError);
+});
+
 test('abort/shutdown/timeout during response body streaming map to AiAdapterError', async () => {
   const streamingResponse = (signal, kind) => new Response(new ReadableStream({
     start(controller) {

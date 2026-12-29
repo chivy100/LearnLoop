@@ -6,7 +6,7 @@ import Button from '../../components/ui/button.jsx';
 import RevealPanel from '../../components/ui/reveal-panel.jsx';
 import { SkeletonCardList } from '../../components/ui/skeleton.jsx';
 import EmptyState from '../../components/ui/empty-state.jsx';
-import { Compass, Trash2 } from 'lucide-react';
+import { Compass, Trash2, ArrowDown, ArrowUp, Pencil } from 'lucide-react';
 import { MilestoneTimeline, ProgressRing } from '../../components/ui/data-viz.jsx';
 import { earliestPlanDate, localToday, PRIORITY_LABELS, ROADMAP_STATUS_LABELS, swappedIds } from './growth-shared.js';
 
@@ -122,7 +122,7 @@ export default function RoadmapSection({
                       {isSelected ? t('Ẩn các mốc') : t('Xem các mốc')}
                     </Button>
                     <Button type="button" variant="secondary" disabled={busy} onClick={() => setEditing({ id: roadmap.id, title: roadmap.title, careerGoalId: roadmap.careerGoalId ?? '' })}>{t('Chỉnh sửa')}</Button>
-                    <Button variant="danger" disabled={busy} onClick={() => askDelete({ key: `roadmap-${roadmap.id}`, title: t('Xóa lộ trình này?'), description: t('Lộ trình cùng toàn bộ các mốc và tiến độ trong đó sẽ bị xóa vĩnh viễn.'), run: () => growthApi.deleteRoadmap(roadmap.id) })}>
+                    <Button variant="danger" className="is-outline" disabled={busy} onClick={() => askDelete({ key: `roadmap-${roadmap.id}`, title: t('Xóa lộ trình này?'), description: t('Lộ trình cùng toàn bộ các mốc và tiến độ trong đó sẽ bị xóa vĩnh viễn.'), run: () => growthApi.deleteRoadmap(roadmap.id) })}>
                       {t('Xóa lộ trình')}
                     </Button>
                   </div>
@@ -144,7 +144,9 @@ export default function RoadmapSection({
                         title: item.title,
                         status: item.status,
                         statusLabel: ROADMAP_STATUS_LABELS[item.status] || item.status,
-                        meta: t('Độ ưu tiên: {value}{value2}', { value: PRIORITY_LABELS[item.priority] || item.priority || t('Trung bình'), value2: item.dueDate ? t(' · Hạn: {dueDate}', { dueDate: formatDay(item.dueDate) }) : '' }),
+                        // The progress picker below already says it.
+                        hideStatus: editingItem?.id !== item.id,
+                        meta: t('Độ ưu tiên: {value}{value2}', { value: PRIORITY_LABELS[item.priority] || item.priority || t('Trung bình'), value2: item.dueDate ? t('. Hạn: {dueDate}', { dueDate: formatDay(item.dueDate) }) : '' }),
                         action: editingItem?.id === item.id ? (
                           <form
                             className="grid w-full items-end gap-3 sm:grid-cols-3"
@@ -190,26 +192,29 @@ export default function RoadmapSection({
                                 ))}
                               </select>
                             </label>
-                            <Button variant="quiet" disabled={busy} onClick={() => setEditingItem({ id: item.id, title: item.title, priority: item.priority || 'medium', dueDate: item.dueDate?.slice(0, 10) ?? '' })}>
-                              {t('Sửa mốc')}
+                            <span className="ll-row-tools">
+                            <Button variant="quiet" disabled={busy} aria-label={t('Sửa mốc')} title={t('Sửa mốc')} onClick={() => setEditingItem({ id: item.id, title: item.title, priority: item.priority || 'medium', dueDate: item.dueDate?.slice(0, 10) ?? '' })}>
+                              <Pencil size={16} aria-hidden="true" />
                             </Button>
-                            <Button variant="quiet" disabled={busy || index === 0} aria-label={t('Di chuyển {title} lên', { title: item.title })} onClick={() => submit({ preventDefault() {} }, () => growthApi.reorderRoadmapItems(roadmap.id, swappedIds(items, index, -1)), null, () => loadItemsForRoadmap(roadmap.id))}>
-                              {t('Lên')}
+                            <Button variant="quiet" disabled={busy || index === 0} aria-label={t('Di chuyển {title} lên', { title: item.title })} title={t('Lên')} onClick={() => submit({ preventDefault() {} }, () => growthApi.reorderRoadmapItems(roadmap.id, swappedIds(items, index, -1)), null, () => loadItemsForRoadmap(roadmap.id))}>
+                              <ArrowUp size={16} aria-hidden="true" />
                             </Button>
-                            <Button variant="quiet" disabled={busy || index === items.length - 1} aria-label={t('Di chuyển {title} xuống', { title: item.title })} onClick={() => submit({ preventDefault() {} }, () => growthApi.reorderRoadmapItems(roadmap.id, swappedIds(items, index, 1)), null, () => loadItemsForRoadmap(roadmap.id))}>
-                              {t('Xuống')}
+                            <Button variant="quiet" disabled={busy || index === items.length - 1} aria-label={t('Di chuyển {title} xuống', { title: item.title })} title={t('Xuống')} onClick={() => submit({ preventDefault() {} }, () => growthApi.reorderRoadmapItems(roadmap.id, swappedIds(items, index, 1)), null, () => loadItemsForRoadmap(roadmap.id))}>
+                              <ArrowDown size={16} aria-hidden="true" />
                             </Button>
-                            <Button variant="quiet" disabled={busy} onClick={() => askDelete({ key: `item-${item.id}`, title: t('Xóa mốc này?'), description: t('Mốc "{title}" và tiến độ của nó sẽ bị xóa vĩnh viễn.', { title: item.title }), run: () => growthApi.deleteRoadmapItem(roadmap.id, item.id) })}>
-                              <Trash2 size={14} aria-hidden="true" />
-                              <span>{t('Xóa mốc')}</span>
+                            <Button variant="quiet" className="is-danger" disabled={busy} aria-label={t('Xóa mốc')} title={t('Xóa mốc')} onClick={() => askDelete({ key: `item-${item.id}`, title: t('Xóa mốc này?'), description: t('Mốc "{title}" và tiến độ của nó sẽ bị xóa vĩnh viễn.', { title: item.title }), run: () => growthApi.deleteRoadmapItem(roadmap.id, item.id) })}>
+                              <Trash2 size={16} aria-hidden="true" />
                             </Button>
+                            </span>
                           </div>
                         ),
                       }))}
                     />
     
+                    <details className="ll-add-row border-t border-hairline pt-3" open={items.length === 0 || undefined}>
+                    <summary>{t('Thêm mốc học tập')}</summary>
                     <form
-                      className="grid items-end gap-3 border-t border-hairline pt-4 sm:grid-cols-3"
+                      className="grid items-end gap-3 pt-3 sm:grid-cols-3"
                       onSubmit={(e) => submit(e, () => growthApi.createRoadmapItem(roadmap.id, {
                         title: form.itemTitle,
                         priority: form.itemPriority || 'medium',
@@ -230,6 +235,7 @@ export default function RoadmapSection({
                         <Button type="submit" disabled={busy}>{t('Thêm mốc học tập')}</Button>
                       </div>
                     </form>
+                    </details>
                   </div>
                 )}
               </li>
@@ -244,7 +250,7 @@ export default function RoadmapSection({
           </Button>
         </div>
       )}
-      <p className="fine-print mt-3">{t('Dùng nút Lên / Xuống để sắp xếp thứ tự các mốc bằng chuột hoặc bàn phím.')}</p>
+      <p className="fine-print mt-3">{t('Dùng hai nút mũi tên để đổi thứ tự các mốc.')}</p>
     </Card>
   );
 }

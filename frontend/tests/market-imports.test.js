@@ -57,7 +57,7 @@ test('import model helpers validate files, alias auto-mapping, taxonomy warnings
   assert.equal(validateImportFileClient(null), 'Vui lòng chọn tệp .csv (UTF-8) để kiểm tra.');
   assert.match(validateImportFileClient({ name: 'jobs.txt', size: 10 }), /\.csv/i);
   assert.match(validateImportFileClient({ name: 'empty.csv', size: 0 }), /đang trống/);
-  assert.match(validateImportFileClient({ name: 'big.csv', size: MARKET_IMPORT_LIMITS.csvBytes + 1 }), /5\.000\.000/);
+  assert.match(validateImportFileClient({ name: 'big.csv', size: MARKET_IMPORT_LIMITS.csvBytes + 1 }), /5 MB/);
   assert.equal(validateImportFileClient({ name: 'ok.csv', size: 128 }), null);
 
   const mapped = buildInitialColumnMapping(['title', 'ingested_at', 'posted_at', 'provenance_url', 'custom_col']);

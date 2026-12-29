@@ -9,6 +9,7 @@ import { t } from '../../i18n/locale.js';
 import { formatWorkspaceName } from '../../components/ui/display-hygiene.js';
 import ActionDialog from '../community/ActionDialog.jsx';
 import GroupSuccessorPicker from '../community/GroupSuccessorPicker.jsx';
+import Toast from '../../components/ui/toast.jsx';
 
 function LeaveDialog({ context, onClose, onLeft }) {
   const organizationId = context.organizationPublicId;
@@ -55,7 +56,7 @@ export default function OrgMembershipSection() {
       <h2 id="org-membership-title" className="mt-0">{t('Tổ chức của tôi')}</h2>
       <p className="muted-copy text-sm mt-1 mb-4">{t('Vai trò được cấp riêng cho từng tổ chức. Quyền ở tổ chức này không có hiệu lực ở tổ chức khác.')}</p>
       {platformRoleNames.length > 0 && <p className="text-sm mb-3">{t('Vai trò trên nền tảng (không thuộc tổ chức nào):')}{' '}<strong>{platformRoleNames.join(', ')}</strong></p>}
-      {notice && <p className="notice" role="status">{notice}</p>}
+      {notice && <Toast>{notice}</Toast>}
       <ul className="grid gap-2">
         {orgContexts.map((context) => (
           <li key={context.organizationPublicId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline p-3">

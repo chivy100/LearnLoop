@@ -9,7 +9,6 @@ import { getCanonicalRoles, getCanonicalSkills } from '../api/taxonomy.js';
 import PageHeader from '../components/ui/page-header.jsx';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
 import ConfirmDeleteDialog from '../components/ConfirmDeleteDialog.jsx';
-import StatusNotice from '../components/ui/status-notice.jsx';
 import { t } from '../i18n/locale.js';
 import ProfileSection from '../features/growth/ProfileSection.jsx';
 import GoalsSection from '../features/growth/GoalsSection.jsx';
@@ -19,6 +18,7 @@ import RoadmapSection from '../features/growth/RoadmapSection.jsx';
 import JournalSection from '../features/growth/JournalSection.jsx';
 import SkillChecksSection from '../features/growth/SkillChecksSection.jsx';
 import { savedWarnings, VERIFICATION_LABELS, makeAttemptKey, GOAL_STATUS_LABELS, SKILL_LEVEL_LABELS } from '../features/growth/growth-shared.js';
+import Toast from '../components/ui/toast.jsx';
 
 const sections = [
   ['profile', t('Hồ sơ')],
@@ -168,7 +168,7 @@ export default function PersonalGrowthPage() {
           catch { setCanonicalSkills([]); setTaxonomyError(true); }
         }
         const currentExpanded = expandedSkillIdRef.current;
-        const nextSkillId = list.some((skill) => skill.id === currentExpanded) ? currentExpanded : (list[0]?.id ?? '');
+        const nextSkillId = list.some((skill) => skill.id === currentExpanded) ? currentExpanded : '';
         setExpandedSkillId(nextSkillId);
         if (nextSkillId) await loadEvidencesForSkill(nextSkillId);
       }
@@ -346,9 +346,9 @@ export default function PersonalGrowthPage() {
       key: item.canonicalSkillId,
       label: item.name,
       value: Number(item.weightPct) || 0,
-      displayValue: `${item.weightPct}% · ${IMPORTANCE_LABELS[item.importance] || item.importance}`,
+      displayValue: `${item.weightPct}%, ${IMPORTANCE_LABELS[item.importance] || item.importance}`,
       tone: isMet ? 'success' : item.status === 'missing' ? 'danger' : item.status === 'partially_met' ? 'warning' : null,
-      sublabel: t('{value} · Độ tin cậy: {value2}{value3}', { value: GAP_STATUS_LABELS[item.status] ?? t('Trạng thái minh chứng: {value}', { value: VERIFICATION_LABELS[item.evidenceState] || item.evidenceState }), value2: CONFIDENCE_LABELS[item.confidence] || item.confidence, value3: '' }),
+      sublabel: t('{value}. Độ tin cậy: {value2}{value3}', { value: GAP_STATUS_LABELS[item.status] ?? t('Trạng thái minh chứng: {value}', { value: VERIFICATION_LABELS[item.evidenceState] || item.evidenceState }), value2: CONFIDENCE_LABELS[item.confidence] || item.confidence, value3: '' }),
     };
   }), [state.gap]);
 
@@ -356,7 +356,7 @@ export default function PersonalGrowthPage() {
     <div className="growth-workspace ll-enter">
       <PageHeader
         eyebrow={t('Phát triển cá nhân')}
-        title={t('Không gian học tập & minh chứng')}
+        title={t('Hồ sơ & kỹ năng')}
         description={t('Quản lý mục tiêu nghề nghiệp, theo dõi kỹ năng, lưu minh chứng thực tế và tiến bộ theo lộ trình cá nhân.')}
         helpTo="/help"
       />
@@ -376,7 +376,7 @@ export default function PersonalGrowthPage() {
 
       <CanonicalErrorAlert error={error} onRetry={() => { void load(); }} />
       <ConfirmDeleteDialog target={deleteTarget} onClose={() => setDeleteTarget(null)} onDeleted={afterDelete} />
-      {notice && <StatusNotice variant="success" onDismiss={() => setNotice('')}>{notice}</StatusNotice>}
+      {notice && <Toast onDismiss={() => setNotice('')}>{notice}</Toast>}
 
       {section === 'profile' && (
         <ProfileSection
@@ -420,6 +420,7 @@ export default function PersonalGrowthPage() {
           taxonomyError={taxonomyError}
           editingEvidenceId={editingEvidenceId}
           evidenceEditForm={evidenceEditForm}
+          error={error}
           evidencesBySkill={evidencesBySkill}
           expandedSkillId={expandedSkillId}
           field={field}

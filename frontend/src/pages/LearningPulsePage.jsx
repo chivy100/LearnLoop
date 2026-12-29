@@ -14,6 +14,7 @@ import StatusNotice from '../components/ui/status-notice.jsx';
 import { learningPulseApi } from '../api/learning-pulses.js';
 import { intlLocale, t } from '../i18n/locale.js';
 import { formatWorkspaceName } from '../components/ui/display-hygiene.js';
+import Toast from '../components/ui/toast.jsx';
 
 const EMPTY_FORM = Object.freeze({ confidenceLevel: '', difficultyLevel: '', progressNote: '', difficultTopic: '', needsHelp: '' });
 const CONFIDENCE_LABELS = ['', t('Chưa tự tin'), t('Hơi thiếu tự tin'), t('Khá tự tin'), t('Tự tin'), t('Rất tự tin')];
@@ -33,7 +34,7 @@ function ScorePicker({ name, legend, labels, value, onChange }) {
             aria-pressed={value === String(score)}
             onClick={() => onChange(name, String(score))}
           >
-            {score === '' ? t('Bỏ qua') : `${score} · ${labels[score]}`}
+            {score === '' ? t('Bỏ qua') : `${score}: ${labels[score]}`}
           </button>
         ))}
       </div>
@@ -55,7 +56,7 @@ function ConfidenceDots({ level }) {
           />
         ))}
       </div>
-      <span className="text-xs font-semibold text-teal-900 tabular-nums">{level}/5 · {CONFIDENCE_LABELS[level]}</span>
+      <span className="text-xs font-semibold text-teal-900 tabular-nums">{level}/5 ({CONFIDENCE_LABELS[level]})</span>
     </div>
   );
 }
@@ -200,7 +201,7 @@ export default function LearningPulsePage() {
 
       <Card className="content-card">
         <CanonicalErrorAlert error={error} onRetry={() => { void load(); }} />
-        {message && <StatusNotice variant="success" onDismiss={() => setMessage('')}>{message}</StatusNotice>}
+        {message && <Toast onDismiss={() => setMessage('')}>{message}</Toast>}
 
         {helpPulse && (
           <StatusNotice variant="info" onDismiss={() => setHelpPulse(null)}>
@@ -281,7 +282,7 @@ export default function LearningPulsePage() {
                     {item.submittedAt && <time className="text-xs text-muted tabular-nums" dateTime={item.submittedAt}>{new Date(item.submittedAt).toLocaleDateString(intlLocale())}</time>}
                     <span className="text-xs text-muted">
                       {item.organizationName
-                        ? [item.cohortName, formatWorkspaceName(item.organizationName)].filter(Boolean).join(' · ')
+                        ? [item.cohortName, formatWorkspaceName(item.organizationName)].filter(Boolean).join(', ')
                         : t('Chỉ mình tôi xem')}
                     </span>
                   </div>
@@ -292,7 +293,7 @@ export default function LearningPulsePage() {
                   )}
                 </div>
                 {item.progressNote && <p className="mt-2 text-sm whitespace-pre-wrap leading-relaxed text-ink">{item.progressNote}</p>}
-                {item.difficultyLevel && <p className="mt-1.5 text-sm text-text-secondary">{t('Độ khó: {value}', { value: `${item.difficultyLevel}/5 · ${DIFFICULTY_LABELS[item.difficultyLevel]}` })}</p>}
+                {item.difficultyLevel && <p className="mt-1.5 text-sm text-text-secondary">{t('Độ khó: {value}', { value: `${item.difficultyLevel}/5 (${DIFFICULTY_LABELS[item.difficultyLevel]})` })}</p>}
                 {item.difficultTopic && <p className="mt-1.5 text-sm text-text-secondary">{t('Chủ đề khó: {difficultTopic}', { difficultTopic: item.difficultTopic })}</p>}
                 {item.needsHelp && <p className="mt-2 text-sm"><HelpLinks pulse={item} targets={targetsFor(item)} /></p>}
               </li>

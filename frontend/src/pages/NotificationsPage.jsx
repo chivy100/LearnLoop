@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell } from 'lucide-react';
+import { Bell, BookOpen, Check, FileCheck, Lightbulb, MessageSquare, Users, UserCog } from 'lucide-react';
 import { listNotifications, markNotificationsRead } from '../api/notifications.js';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { pageRefusal } from '../auth/page-access.js';
@@ -17,6 +17,10 @@ import { describeNotification } from '../features/notifications/notification-tex
 import { intlLocale, t } from '../i18n/locale.js';
 
 const SMALL = 'min-h-10 px-3 py-1.5';
+
+/** One picture per kind of notice, so a list can be scanned. */
+const KINDS = Object.freeze([['GROUP_', Users], ['PROPOSAL_', Lightbulb], ['OUTCOME_', Lightbulb], ['SUPPORT_', MessageSquare], ['EVIDENCE_', FileCheck], ['JOURNAL_', BookOpen], ['ORG_', UserCog], ['ACCOUNT_', UserCog], ['PLATFORM_', UserCog], ['COHORT_', Users]]);
+const kindIcon = (event) => KINDS.find(([prefix]) => String(event).startsWith(prefix))?.[1] ?? Bell;
 
 export default function NotificationsPage() {
   const { platformRoles, orgContexts, setActiveOrganizationPublicId } = useAuth();
@@ -163,9 +167,11 @@ export default function NotificationsPage() {
           <ul className="mt-4 grid list-none p-0">
             {items.map((item) => {
               const description = describeNotification(item);
+              const Icon = kindIcon(item.event);
               return (
                 <li key={item.id} className="notification-row" data-unread={item.read ? undefined : 'true'}>
                   <span className="notification-mark" aria-hidden="true" />
+                  <Icon size={18} className="shrink-0 text-teal-700" aria-hidden="true" />
                   <div className="min-w-0 flex-1">
                     <p className={item.read ? 'break-words' : 'break-words font-semibold text-ink'}>
                       {!item.read && <span className="sr-only">{t('Chưa đọc')}: </span>}
@@ -175,7 +181,7 @@ export default function NotificationsPage() {
                   </div>
                   <div className="notification-actions">
                     {actionFor(item, description)}
-                    {!item.read && <Button variant="quiet" className={SMALL} disabled={busy} onClick={() => void markOne(item)}>{t('Đã đọc')}</Button>}
+                    {!item.read && <button type="button" className="ll-icon-button" aria-label={t('Đã đọc')} title={t('Đã đọc')} disabled={busy} onClick={() => void markOne(item)}><Check size={18} aria-hidden="true" /></button>}
                   </div>
                 </li>
               );

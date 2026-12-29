@@ -147,25 +147,12 @@ test('listThreads returns viewerReaction scoped to authContext.userId in at most
   assert.equal(result.comments[0].viewerReaction, 'helpful');
 });
 
-test('unauthenticated listThreads returns viewerReaction null without querying another user reaction', async () => {
+test('a guest cannot read posts or comments, and nothing is queried', async () => {
   const calls = [];
-  const service = serviceWithCoordinator({ execute: async (sql, params) => {
-    calls.push({ sql, params });
-    if (sql.includes('SELECT id, public_id, name')) return [[GROUP], []];
-    if (sql.includes('FROM community_posts p JOIN users')) return [[
-      { id: 101, authorDisplayName: 'Author A', reactionCounts: { like: 1 }, viewerReaction: null },
-    ], []];
-    if (sql.includes('FROM ranked_comments c JOIN users')) return [[
-      { id: 201, postId: 101, depth: 1, authorDisplayName: 'Reply', reactionCounts: { like: 1 }, viewerReaction: null },
-    ], []];
-    return [[], []];
-  } });
-  const result = await service.listThreads({ authContext: null, groupPublicId: GROUP.public_id });
-  assert.equal(calls.length, 3);
-  assert.match(calls[1].sql, /NULL AS viewerReaction/u);
-  assert.match(calls[2].sql, /NULL AS viewerReaction/u);
-  assert.equal(result.posts[0].viewerReaction, null);
-  assert.equal(result.comments[0].viewerReaction, null);
+  const service = serviceWithCoordinator({ execute: async (sql) => { calls.push(sql); return [[], []]; } });
+  await assert.rejects(service.listThreads({ authContext: null, groupPublicId: GROUP.public_id }), { statusCode: 401 });
+  await assert.rejects(service.listThreadComments({ authContext: null, groupPublicId: GROUP.public_id, postId: 101 }), { statusCode: 401 });
+  assert.equal(calls.length, 0);
 });
 
 test('removeReaction enforces charter acknowledgement, deletes only caller row, and returns 204', async () => {

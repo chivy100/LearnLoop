@@ -112,7 +112,7 @@ export default function YswdBoard({ items, canEdit, busy, cohorts, proposals, ne
         if (rows.length === 0) return null;
         return (
           <Card key={column.title} className="p-5 sm:p-6">
-            <CardHeader><h2 className="text-lg font-semibold text-ink">{column.title} ({rows.length})</h2></CardHeader>
+            <CardHeader><h2 className="text-xl font-semibold text-ink">{column.title} ({rows.length})</h2></CardHeader>
             <CardContent className="mt-4 space-y-3">
               {rows.map((item) => (
                 <article key={item.id} className="rounded-xl border border-hairline bg-surface p-4">
@@ -125,7 +125,7 @@ export default function YswdBoard({ items, canEdit, busy, cohorts, proposals, ne
                     </>
                   )}
                   <p className="mt-2 text-xs text-muted">
-                    {[item.cohortId ? item.cohortName || t('Một khóa') : t('Toàn tổ chức'), item.publishedAt ? new Date(item.publishedAt).toLocaleDateString(intlLocale()) : null, YSWD_STATE_LABELS[item.status]].filter(Boolean).join(' · ')}
+                    {[item.cohortId ? item.cohortName || t('Một khóa') : t('Toàn tổ chức'), item.publishedAt ? new Date(item.publishedAt).toLocaleDateString(intlLocale()) : null, YSWD_STATE_LABELS[item.status]].filter(Boolean).join(', ')}
                   </p>
                   {canEdit(item) && (
                     <div className="mt-2">

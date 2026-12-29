@@ -134,7 +134,7 @@ export const ERROR_MESSAGES_VI = Object.freeze({
   CONSENT_REVOKED: t('Người học đã thu hồi quyền chia sẻ đối với nội dung này.'),
   CSRF_HEADER_MISSING: t('Thiếu thông tin bảo vệ yêu cầu. Vui lòng tải lại trang rồi thử lại.'),
   CSRF_ORIGIN_MISMATCH: t('Nguồn gửi yêu cầu không hợp lệ cho thao tác này.'),
-  CSV_FILE_TOO_LARGE: t('Tệp CSV vượt quá giới hạn 5.000.000 byte.'),
+  CSV_FILE_TOO_LARGE: t('Tệp CSV lớn hơn 5 MB. Hãy tách thành nhiều tệp nhỏ hơn.'),
   CSV_ROW_LIMIT_EXCEEDED: t('Tệp CSV vượt quá giới hạn 5.000 dòng dữ liệu.'),
   CSV_MAPPING_INVALID: t('Vui lòng kiểm tra tiêu đề cột CSV và đảm bảo mỗi cột ánh xạ tới một trường duy nhất.'),
   DATA_SOURCE_NOT_IMPORTABLE: t('Chỉ nguồn dữ liệu thị trường đã xác minh và đang hoạt động mới có thể nhập CSV.'),

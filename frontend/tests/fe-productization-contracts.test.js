@@ -74,10 +74,11 @@ test('LoginPage uses warning semantic for offline/recovery messages and AuthBran
   assert.match(login, /StatusNotice variant="warning"/);
   assert.match(login, /retrySessionRecovery/);
   assert.doesNotMatch(login, /<p className="notice mt-3"/);
-  assert.match(panel, /<Dialog\b/);
+  // The commitments open above their own button and close on Escape or an outside press.
+  assert.match(panel, /aria-expanded=\{privacyOpen\}/);
+  assert.match(panel, /event\.key === 'Escape'/);
   assert.match(panel, /Cam kết quyền riêng tư/);
-  assert.match(panel, /prefers-reduced-motion: reduce/);
-  assert.match(panel, /hover: hover\) and \(pointer: fine/);
+  assert.match(readRel('src/styles.css'), /prefers-reduced-motion: reduce[\s\S]*auth-ring-node/);
 });
 
 test('MarketJobsPage portals full-height job detail drawer with Escape handling', () => {

@@ -23,13 +23,11 @@ const TRACK_LABELS = {
 
 const ROLE_COLUMNS = [
   { key: 'name', label: t('Vai trò chuẩn'), rowHeader: true },
-  { key: 'code', label: t('Mã'), cellClassName: 'font-mono text-xs text-text-secondary' },
   { key: 'domainTrack', label: t('Nhóm ngành IT'), render: (row) => TRACK_LABELS[row.domainTrack] || row.domainTrack },
 ];
 
 const SKILL_COLUMNS = [
   { key: 'name', label: t('Kỹ năng chuẩn'), rowHeader: true },
-  { key: 'code', label: t('Mã'), cellClassName: 'font-mono text-xs text-text-secondary' },
   { key: 'category', label: t('Phân loại'), render: (row) => row.category || t('CNTT tổng quát') },
 ];
 
@@ -120,7 +118,7 @@ export default function PublicTaxonomyPage() {
         <div className="grid gap-8">
           <section aria-labelledby="taxonomy-roles-title">
             <div className="mb-3 flex items-baseline justify-between gap-2">
-              <h2 id="taxonomy-roles-title" className="text-lg font-semibold text-teal-900">{t('Vai trò chuẩn')}</h2>
+              <h2 id="taxonomy-roles-title" className="text-xl font-semibold text-teal-900">{t('Vai trò chuẩn')}</h2>
               <span className="text-xs font-medium text-muted tabular-nums">{t('{length} mục', { length: filtered.roles.length })}</span>
             </div>
             <DataTable caption={t('Vai trò IT chuẩn')} columns={ROLE_COLUMNS} rows={filtered.roles} emptyMessage={t('Không có vai trò nào khớp bộ lọc hiện tại.')} />
@@ -128,7 +126,7 @@ export default function PublicTaxonomyPage() {
 
           <section aria-labelledby="taxonomy-skills-title">
             <div className="mb-3 flex items-baseline justify-between gap-2">
-              <h2 id="taxonomy-skills-title" className="text-lg font-semibold text-teal-900">{t('Kỹ năng chuẩn')}</h2>
+              <h2 id="taxonomy-skills-title" className="text-xl font-semibold text-teal-900">{t('Kỹ năng chuẩn')}</h2>
               <span className="text-xs font-medium text-muted tabular-nums">{t('{length} mục', { length: filtered.skills.length })}</span>
             </div>
             <DataTable caption={t('Kỹ năng IT chuẩn')} columns={SKILL_COLUMNS} rows={filtered.skills} emptyMessage={t('Không có kỹ năng nào khớp bộ lọc hiện tại.')} />
@@ -136,7 +134,7 @@ export default function PublicTaxonomyPage() {
 
           <section aria-labelledby="taxonomy-aliases-title">
             <div className="mb-3 flex items-baseline justify-between gap-2">
-              <h2 id="taxonomy-aliases-title" className="text-lg font-semibold text-teal-900">{t('Tên gọi thay thế đã phê duyệt')}</h2>
+              <h2 id="taxonomy-aliases-title" className="text-xl font-semibold text-teal-900">{t('Tên gọi thay thế đã phê duyệt')}</h2>
               <span className="text-xs font-medium text-muted tabular-nums">{t('{length} mục', { length: filtered.aliases.length })}</span>
             </div>
             <DataTable caption={t('Danh sách bí danh kỹ năng đã phê duyệt')} columns={aliasColumns} rows={filtered.aliases} emptyMessage={t('Chưa có tên gọi thay thế nào khớp bộ lọc hiện tại.')} />

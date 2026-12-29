@@ -4,6 +4,7 @@ import Input from '../../components/ui/input.jsx';
 import CanonicalErrorAlert from '../../components/CanonicalErrorAlert.jsx';
 import { t } from '../../i18n/locale.js';
 import GroupSuccessorPicker from '../community/GroupSuccessorPicker.jsx';
+import Toast from '../../components/ui/toast.jsx';
 
 /** Current Organization Admins of one organization, and their removal by a Platform Admin. */
 export default function OrgAdminRoster({ organization, listAdmins, removeAdmin, listSuccessors, onChanged }) {
@@ -51,11 +52,11 @@ export default function OrgAdminRoster({ organization, listAdmins, removeAdmin, 
       <h3 className="text-base font-semibold sm:col-span-3">{t('Quản trị tổ chức hiện tại')}</h3>
       <div className="sm:col-span-3 grid gap-2">
         <CanonicalErrorAlert error={error} />
-        {notice && <p className="notice" role="status">{notice}</p>}
+        {notice && <Toast>{notice}</Toast>}
         {admins.length === 0 ? <p className="muted-copy" role="status">{t('Tổ chức này chưa có Quản trị tổ chức.')}</p> : admins.map((admin) => (
           <label key={admin.userId} className="inline-flex items-center gap-2">
             <input type="radio" name="platform_org_admin_remove" value={admin.userId} checked={selected === admin.userId} onChange={() => { setSuccessors(null); setSelected(admin.userId); }} disabled={busy} />
-            <span>{admin.displayName} · {admin.email}</span>
+            <span>{admin.displayName} ({admin.email})</span>
           </label>
         ))}
       </div>

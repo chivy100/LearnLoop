@@ -44,7 +44,7 @@ export default function SharedJournalPage() {
   return (
     <div className="w-full ll-enter">
       <Card className="content-card ll-page-reading" aria-labelledby="shared-journal-title">
-        <p className="eyebrow">{t('Nhật ký chia sẻ theo đồng ý · Chỉ đọc')}</p>
+        <p className="eyebrow">{t('Nhật ký được chia sẻ (chỉ đọc)')}</p>
         {loading ? (
           <StatusNotice variant="loading">{t('Đang kiểm tra quyền chia sẻ và tải nhật ký…')}</StatusNotice>
         ) : error ? (

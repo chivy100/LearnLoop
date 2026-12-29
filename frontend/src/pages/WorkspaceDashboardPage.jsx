@@ -1,3 +1,4 @@
+import { t } from '../i18n/locale.js';
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { growthApi } from '../api/growth.js';
@@ -158,7 +159,7 @@ export default function WorkspaceDashboardPage() {
   }, [archetype, orgId, reloadTick, noGapAnalysis]);
 
   const headerTitle = activeContext
-    ? `${greeting} · ${formatWorkspaceName(activeContext.name)}`
+    ? t('{greeting} tại {organization}', { greeting, organization: formatWorkspaceName(activeContext.name) })
     : greeting;
 
   if (connError) {

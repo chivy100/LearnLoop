@@ -82,7 +82,7 @@ import { AiAdapterErrorCodes, sanitizeTelemetryIdentifier } from '../modules/ai-
 import { createAiInvocationRepository } from '../modules/ai-governance-gateway/ai-invocation.repository.js';
 import { createAiUc01Gateway, createDisabledAiUc01Adapter } from '../modules/ai-governance-gateway/ai-uc01-gateway.js';
 import { createAiUc02Gateway, createDisabledAiUc02Adapter, createMockDeterministicAiUc02Adapter } from '../modules/ai-governance-gateway/ai-uc02-gateway.js';
-import { createLocalOllamaClient, DEFAULT_OLLAMA_MIN_FREE_RAM_BYTES } from '../modules/ai-governance-gateway/local-ollama-client.js';
+import { createLocalOllamaClient, DEFAULT_OLLAMA_MIN_FREE_RAM_BYTES, DEFAULT_OLLAMA_MIN_FREE_RAM_WHEN_LOADED_BYTES } from '../modules/ai-governance-gateway/local-ollama-client.js';
 import { createLocalOllamaAiUc01Adapter } from '../modules/ai-governance-gateway/ollama-uc01-adapter.js';
 import { createGroundedDeterministicAiUc01Adapter } from '../modules/ai-governance-gateway/uc01-deterministic-fixtures.js';
 import { createNotificationRouter } from '../modules/notifications/notification.routes.js';
@@ -214,7 +214,7 @@ export function createAppRuntime({ config, logger, mailer = null, now = () => ne
     rateLimiters,
     now,
   });
-  const marketSourceRepository = createMarketSourceRepository({ dbGateway });
+  const marketSourceRepository = createMarketSourceRepository({ dbGateway, logger });
   const marketSourceService = createMarketSourceGovernanceService({ repository: marketSourceRepository, auditWriter });
   const marketSourceRouter = createMarketSourceRouter({ service: marketSourceService, authenticateMiddleware, now });
   const marketImportBatchRepository = createMarketImportBatchRepository({ dbGateway, logger });
@@ -223,7 +223,7 @@ export function createAppRuntime({ config, logger, mailer = null, now = () => ne
   const watchlistsRepository = createWatchlistsRepository({ dbGateway });
   const watchlistsService = createWatchlistsService({ repository: watchlistsRepository });
   const watchlistsRouter = createWatchlistsRouter({ service: watchlistsService, authenticateMiddleware, now });
-  const taxonomyRepository = createTaxonomyRepository({ dbGateway });
+  const taxonomyRepository = createTaxonomyRepository({ dbGateway, logger });
   const localOllamaClient = config.AI_PROVIDER_MODE === 'local_ollama'
     ? createLocalOllamaClient({
       baseUrl: config.AI_LOCAL_BASE_URL,
@@ -233,6 +233,7 @@ export function createAppRuntime({ config, logger, mailer = null, now = () => ne
       maxWaiting: config.AI_QUEUE_MAX_WAITING,
       maxResponseBytes: config.AI_LOCAL_MAX_RESPONSE_BYTES,
       minFreeRamBytes: DEFAULT_OLLAMA_MIN_FREE_RAM_BYTES,
+      minFreeRamBytesWhenLoaded: DEFAULT_OLLAMA_MIN_FREE_RAM_WHEN_LOADED_BYTES,
     })
     : null;
   const groundedUc01Fallback = createGroundedDeterministicAiUc01Adapter();

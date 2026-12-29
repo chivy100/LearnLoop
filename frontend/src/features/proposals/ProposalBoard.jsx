@@ -13,7 +13,7 @@ import { OWNER_PICKER_TEXT, ProposalSteps, STATUS_BADGE_STYLES, nextStepText } f
 
 const SELECT = 'min-h-11 w-full rounded-xl border border-hairline bg-surface px-3.5 py-2.5 text-ink';
 
-export const snapshotName = (snapshot) => [REPORT_CATALOGUE[snapshot.reportCode]?.label ?? t('Báo cáo tổng hợp'), snapshot.cohortName || t('Toàn tổ chức'), periodLabel(snapshot.periodBucket), snapshot.savedAt ? t('lưu ngày {date}', { date: new Date(snapshot.savedAt).toLocaleDateString(intlLocale()) }) : null].filter(Boolean).join(' · ');
+export const snapshotName = (snapshot) => [REPORT_CATALOGUE[snapshot.reportCode]?.label ?? t('Báo cáo tổng hợp'), snapshot.cohortName || t('Toàn tổ chức'), periodLabel(snapshot.periodBucket), snapshot.savedAt ? t('lưu ngày {date}', { date: new Date(snapshot.savedAt).toLocaleDateString(intlLocale()) }) : null].filter(Boolean).join(', ');
 
 /** What each button asks for before it is sent. A missing `status` means the call is not a status change. */
 const ACTIONS = Object.freeze({
@@ -101,8 +101,8 @@ function ProposalCard({ proposal, owners, busy, onAction, onReview, boardPath })
         <div>
           <h3 id={`proposal-${proposal.id}-title`} className="text-base font-bold text-ink">{proposal.title}</h3>
           <p className="mt-1 text-xs text-muted">
-            {(proposal.cohortId ? proposal.cohortName || t('Một khóa') : t('Toàn tổ chức'))} · {t('Người phụ trách: {name}', { name: proposal.ownerName || t('Chưa phân công') })}
-            {proposal.isOwner ? ` · ${t('Bạn phụ trách')}` : ''}
+            {(proposal.cohortId ? proposal.cohortName || t('Một khóa') : t('Toàn tổ chức'))} <span className="ll-gap" />{t('Người phụ trách: {name}', { name: proposal.ownerName || t('Chưa phân công') })}
+            {proposal.isOwner ? `, ${t('Bạn phụ trách')}` : ''}
           </p>
         </div>
         <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-bold ${STATUS_BADGE_STYLES[proposal.status] || STATUS_BADGE_STYLES.draft}`}>
@@ -134,7 +134,7 @@ function ProposalCard({ proposal, owners, busy, onAction, onReview, boardPath })
             <ol className="mt-2 space-y-1 text-sm">
               {history.map((entry, index) => (
                 <li key={index} className="border-l-2 border-hairline pl-3">
-                  <span className="text-xs text-muted">{[entry.at ? new Date(entry.at).toLocaleString(intlLocale()) : null, entry.authorName, entry.previousStatus === entry.status ? t('Ghi tiến độ') : PROPOSAL_STATE_LABELS[entry.status]].filter(Boolean).join(' · ')}</span>
+                  <span className="text-xs text-muted">{[entry.at ? new Date(entry.at).toLocaleString(intlLocale()) : null, entry.authorName, entry.previousStatus === entry.status ? t('Ghi tiến độ') : PROPOSAL_STATE_LABELS[entry.status]].filter(Boolean).join(', ')}</span>
                   {/* Notes the system writes itself say nothing the line above does not. */}
                   {!/^(Transitioned to |Proposal created)/.test(entry.note ?? '') && <span className="block">{entry.note}</span>}
                 </li>
