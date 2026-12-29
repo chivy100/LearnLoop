@@ -30,7 +30,7 @@ export default {
       },
       fontFamily: {
         sans: ['"Be Vietnam Pro"', 'system-ui', '-apple-system', '"Segoe UI"', 'Roboto', 'sans-serif'],
-        editorial: ['"Newsreader"', 'Georgia', '"Times New Roman"', 'Times', 'serif'],
+        editorial: ['"Be Vietnam Pro"', 'system-ui', '-apple-system', '"Segoe UI"', 'Roboto', 'sans-serif'],
       },
       boxShadow: {
         card: 'var(--ll-shadow)',
