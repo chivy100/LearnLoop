@@ -396,6 +396,7 @@ export default function PersonalGrowthPage() {
           searching={Boolean(goalList.q)}
           busy={busy}
           canonicalRoles={canonicalRoles}
+          rolesLoading={!rolesLoadedRef.current && !taxonomyError}
           clearFields={clearFields}
           editingGoalId={editingGoalId}
           field={field}

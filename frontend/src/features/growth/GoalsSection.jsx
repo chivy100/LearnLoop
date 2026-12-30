@@ -4,7 +4,7 @@ import { growthApi } from '../../api/growth.js';
 import { Plus, Target } from 'lucide-react';
 import Button from '../../components/ui/button.jsx';
 import RevealPanel from '../../components/ui/reveal-panel.jsx';
-import { SkeletonCardList } from '../../components/ui/skeleton.jsx';
+import { Skeleton, SkeletonCardList } from '../../components/ui/skeleton.jsx';
 import EmptyState from '../../components/ui/empty-state.jsx';
 import { earliestPlanDate, localToday, GOAL_LEVEL_LABELS, GOAL_STATUS_LABELS, TRACK_LABELS } from './growth-shared.js';
 
@@ -13,6 +13,7 @@ export default function GoalsSection({
   askDelete,
   busy,
   canonicalRoles,
+  rolesLoading,
   clearFields,
   editingGoalId,
   field,
@@ -33,7 +34,9 @@ export default function GoalsSection({
         <span className="status-pill status-validated tabular-nums">{t('{length} mục tiêu', { length: state.goals.length })}</span>
       </div>
     
-      {taxonomyError ? (
+      {rolesLoading ? (
+        <div className="mt-5" role="status" data-loading aria-label={t('Đang tải nội dung')}><Skeleton className="h-80 w-full" /></div>
+      ) : taxonomyError ? (
         <p role="status" className="notice mt-4">{t('Danh sách vai trò chuẩn hiện chưa khả dụng. Các mục tiêu hiện có vẫn được hiển thị bình thường.')}</p>
       ) : canonicalRoles.length === 0 ? (
         <p role="status" data-empty className="notice mt-4">{t('Hiện chưa có vai trò chuẩn nào đang hoạt động.')}</p>

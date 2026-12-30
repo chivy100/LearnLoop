@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import ScrollKeeper from './components/ScrollKeeper.jsx';
 import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { isMockApi } from './api/client.js';
@@ -14,44 +14,45 @@ import RenderErrorBoundary from './components/RenderErrorBoundary.js';
 import { Card } from './components/ui/card.jsx';
 import { buttonStyles } from './components/ui/button.jsx';
 import { t } from './i18n/locale.js';
+import { ahead, preloadPages } from './components/lazy-pages.js';
 
-const WorkspaceDashboardPage = lazy(() => import('./pages/WorkspaceDashboardPage.jsx'));
-const EducationStructurePage = lazy(() => import('./pages/EducationStructurePage.jsx'));
-const LoginPage = lazy(() => import('./pages/LoginPage.jsx'));
-const RegisterPage = lazy(() => import('./pages/RegisterPage.jsx'));
-const VerifyEmailPage = lazy(() => import('./pages/VerifyEmailPage.jsx'));
-const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage.jsx'));
-const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage.jsx'));
-const AccountSettingsPage = lazy(() => import('./pages/AccountSettingsPage.jsx'));
-const AccountSuspendedPage = lazy(() => import('./pages/AccountSuspendedPage.jsx'));
-const OrgMemberAssignmentPage = lazy(() => import('./pages/OrgMemberAssignmentPage.jsx'));
-const PlatformOrganizationsPage = lazy(() => import('./pages/PlatformOrganizationsPage.jsx'));
-const PlatformUsersPage = lazy(() => import('./pages/PlatformUsersPage.jsx'));
-const AuditLogViewerPage = lazy(() => import('./pages/AuditLogViewerPage.jsx'));
-const CommunityPage = lazy(() => import('./pages/CommunityPage.jsx'));
-const ModerationQueuePage = lazy(() => import('./pages/ModerationQueuePage.jsx'));
-const LearningPulsePage = lazy(() => import('./pages/LearningPulsePage.jsx'));
-const FeedbackSubmitPage = lazy(() => import('./pages/FeedbackSubmitPage.jsx'));
-const CaseHandlerQueuePage = lazy(() => import('./pages/CaseHandlerQueuePage.jsx'));
-const FeedbackCasesPage = lazy(() => import('./pages/FeedbackCasesPage.jsx'));
-const ExceptionalAccessPage = lazy(() => import('./pages/ExceptionalAccessPage.jsx'));
-const EducationDashboardPage = lazy(() => import('./pages/EducationDashboardPage.jsx'));
-const ImprovementProposalsPage = lazy(() => import('./pages/ImprovementProposalsPage.jsx'));
-const OutcomesPage = lazy(() => import('./pages/OutcomesPage.jsx'));
-const MarketSourcesAdminPage = lazy(() => import('./pages/MarketSourcesAdminPage.jsx'));
-const MarketImportsAdminPage = lazy(() => import('./pages/MarketImportsAdminPage.jsx'));
-const MarketJobsPage = lazy(() => import('./pages/MarketJobsPage.jsx'));
-const MarketReportsPage = lazy(() => import('./pages/MarketReportsPage.jsx'));
-const PublicTaxonomyPage = lazy(() => import('./pages/PublicTaxonomyPage.jsx'));
-const TaxonomyPage = lazy(() => import('./pages/TaxonomyPage.jsx'));
-const WatchlistsPage = lazy(() => import('./pages/WatchlistsPage.jsx'));
-const NotificationsPage = lazy(() => import('./pages/NotificationsPage.jsx'));
-const HelpReplayPage = lazy(() => import('./pages/HelpReplayPage.jsx'));
-const PersonalGrowthPage = lazy(() => import('./pages/PersonalGrowthPage.jsx'));
-const EvidenceReviewPage = lazy(() => import('./pages/EvidenceReviewPage.jsx'));
-const PublicProfilePage = lazy(() => import('./pages/PublicProfilePage.jsx'));
-const SharedJournalPage = lazy(() => import('./pages/SharedJournalPage.jsx'));
-const SharedJournalsInboxPage = lazy(() => import('./pages/SharedJournalsInboxPage.jsx'));
+const WorkspaceDashboardPage = lazy(ahead(() => import('./pages/WorkspaceDashboardPage.jsx')));
+const EducationStructurePage = lazy(ahead(() => import('./pages/EducationStructurePage.jsx')));
+const LoginPage = lazy(ahead(() => import('./pages/LoginPage.jsx')));
+const RegisterPage = lazy(ahead(() => import('./pages/RegisterPage.jsx')));
+const VerifyEmailPage = lazy(ahead(() => import('./pages/VerifyEmailPage.jsx')));
+const ForgotPasswordPage = lazy(ahead(() => import('./pages/ForgotPasswordPage.jsx')));
+const ResetPasswordPage = lazy(ahead(() => import('./pages/ResetPasswordPage.jsx')));
+const AccountSettingsPage = lazy(ahead(() => import('./pages/AccountSettingsPage.jsx')));
+const AccountSuspendedPage = lazy(ahead(() => import('./pages/AccountSuspendedPage.jsx')));
+const OrgMemberAssignmentPage = lazy(ahead(() => import('./pages/OrgMemberAssignmentPage.jsx')));
+const PlatformOrganizationsPage = lazy(ahead(() => import('./pages/PlatformOrganizationsPage.jsx')));
+const PlatformUsersPage = lazy(ahead(() => import('./pages/PlatformUsersPage.jsx')));
+const AuditLogViewerPage = lazy(ahead(() => import('./pages/AuditLogViewerPage.jsx')));
+const CommunityPage = lazy(ahead(() => import('./pages/CommunityPage.jsx')));
+const ModerationQueuePage = lazy(ahead(() => import('./pages/ModerationQueuePage.jsx')));
+const LearningPulsePage = lazy(ahead(() => import('./pages/LearningPulsePage.jsx')));
+const FeedbackSubmitPage = lazy(ahead(() => import('./pages/FeedbackSubmitPage.jsx')));
+const CaseHandlerQueuePage = lazy(ahead(() => import('./pages/CaseHandlerQueuePage.jsx')));
+const FeedbackCasesPage = lazy(ahead(() => import('./pages/FeedbackCasesPage.jsx')));
+const ExceptionalAccessPage = lazy(ahead(() => import('./pages/ExceptionalAccessPage.jsx')));
+const EducationDashboardPage = lazy(ahead(() => import('./pages/EducationDashboardPage.jsx')));
+const ImprovementProposalsPage = lazy(ahead(() => import('./pages/ImprovementProposalsPage.jsx')));
+const OutcomesPage = lazy(ahead(() => import('./pages/OutcomesPage.jsx')));
+const MarketSourcesAdminPage = lazy(ahead(() => import('./pages/MarketSourcesAdminPage.jsx')));
+const MarketImportsAdminPage = lazy(ahead(() => import('./pages/MarketImportsAdminPage.jsx')));
+const MarketJobsPage = lazy(ahead(() => import('./pages/MarketJobsPage.jsx')));
+const MarketReportsPage = lazy(ahead(() => import('./pages/MarketReportsPage.jsx')));
+const PublicTaxonomyPage = lazy(ahead(() => import('./pages/PublicTaxonomyPage.jsx')));
+const TaxonomyPage = lazy(ahead(() => import('./pages/TaxonomyPage.jsx')));
+const WatchlistsPage = lazy(ahead(() => import('./pages/WatchlistsPage.jsx')));
+const NotificationsPage = lazy(ahead(() => import('./pages/NotificationsPage.jsx')));
+const HelpReplayPage = lazy(ahead(() => import('./pages/HelpReplayPage.jsx')));
+const PersonalGrowthPage = lazy(ahead(() => import('./pages/PersonalGrowthPage.jsx')));
+const EvidenceReviewPage = lazy(ahead(() => import('./pages/EvidenceReviewPage.jsx')));
+const PublicProfilePage = lazy(ahead(() => import('./pages/PublicProfilePage.jsx')));
+const SharedJournalPage = lazy(ahead(() => import('./pages/SharedJournalPage.jsx')));
+const SharedJournalsInboxPage = lazy(ahead(() => import('./pages/SharedJournalsInboxPage.jsx')));
 
 function RootRedirect() {
   const { status } = useAuth();
@@ -76,11 +77,20 @@ function AuthLayout() {
   );
 }
 
-/** Market and community pages are public; a signed-in user keeps the workspace navigation around them. */
-function BrowseShell() {
+/**
+ * One frame for every signed-in page. Public and private pages share it, so moving between them
+ * keeps the menu on screen instead of building the whole workspace again.
+ */
+function SignedInShell() {
   const { status } = useAuth();
   if (status === 'initializing') return <LoadingState />;
-  return status === 'authenticated' ? <AppShell /> : <PublicShell />;
+  return status === 'authenticated' ? <AppShell /> : <Outlet />;
+}
+
+/** Market and community pages are public; a visitor gets the public header around them. */
+function PublicWhenGuest() {
+  const { status } = useAuth();
+  return status === 'authenticated' ? <Outlet /> : <PublicShell />;
 }
 
 function NotFound() {
@@ -100,22 +110,13 @@ function NotFound() {
 
 function RouteTree() {
   const location = useLocation();
+  useEffect(() => preloadPages(), []);
   return (
     <>
       <Suspense fallback={<LoadingState label={t('Đang tải giao diện…')} />}>
         <Routes location={location}>
         <Route path="/" element={<RootRedirect />} />
         <Route path="/account-suspended" element={<AccountSuspendedPage />} />
-        <Route element={<BrowseShell />}>
-          <Route path="/community" element={<CommunityPage />} />
-          <Route path="/community/charter" element={<CommunityPage />} />
-          <Route path="/community/groups" element={<CommunityPage />} />
-          <Route path="/community/groups/:groupId" element={<CommunityPage />} />
-          <Route path="/market" element={<Navigate to="/market/jobs" replace />} />
-          <Route path="/market/jobs" element={<MarketJobsPage />} />
-          <Route path="/market/jobs/:jobId" element={<MarketJobsPage />} />
-          <Route path="/market/reports" element={<MarketReportsPage />} />
-        </Route>
         <Route element={<GuestOnlyRoute />}>
           <Route element={<AuthLayout />}>
             <Route path="/login" element={<LoginPage />} />
@@ -125,8 +126,18 @@ function RouteTree() {
             <Route path="/reset-password" element={<ResetPasswordPage />} />
           </Route>
         </Route>
-        <Route element={<RequireAuth />}>
-          <Route element={<AppShell />}>
+        <Route element={<SignedInShell />}>
+         <Route element={<PublicWhenGuest />}>
+          <Route path="/community" element={<CommunityPage />} />
+          <Route path="/community/charter" element={<CommunityPage />} />
+          <Route path="/community/groups" element={<CommunityPage />} />
+          <Route path="/community/groups/:groupId" element={<CommunityPage />} />
+          <Route path="/market" element={<Navigate to="/market/jobs" replace />} />
+          <Route path="/market/jobs" element={<MarketJobsPage />} />
+          <Route path="/market/jobs/:jobId" element={<MarketJobsPage />} />
+          <Route path="/market/reports" element={<MarketReportsPage />} />
+         </Route>
+         <Route element={<RequireAuth />}>
            {/* The skill list helps someone plan their own learning, so it sits behind sign-in. */}
            <Route path="/market/taxonomy" element={<PublicTaxonomyPage />} />
            <Route element={<PageGate />}>

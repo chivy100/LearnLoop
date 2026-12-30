@@ -47,13 +47,13 @@ export default function SkillsSection({
   return (
     <div className="grid gap-5">
       {activeCount > 0 && (
-        <Card className="content-card">
+        <div className="ll-open"><Card className="content-card">
           <StatusDistributionBar
             title={t('Phân bố mức độ xác minh kỹ năng')}
             segments={skillDistribution}
             total={activeCount}
           />
-        </Card>
+        </Card></div>
       )}
       <Card className="content-card">
         <h2>{t('Kỹ năng & minh chứng')}</h2>

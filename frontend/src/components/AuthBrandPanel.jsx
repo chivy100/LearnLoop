@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { ChevronRight, Database, Layers, Lock, ShieldCheck } from 'lucide-react';
 import BrandLogo from './BrandLogo.jsx';
 import DisplayPrefs from './ui/display-prefs.jsx';
@@ -42,10 +42,6 @@ export default function AuthBrandPanel() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [step, setStep] = useState(null);
   const privacyRef = useRef(null);
-  const navigate = useNavigate();
-  const [leaving, setLeaving] = useState(false);
-  const leaveTimer = useRef(null);
-  useEffect(() => () => clearTimeout(leaveTimer.current), []);
   const planeRef = useRef(null);
   /** A step lights the moment the dot slips under it. Measured, so it holds at every screen size. */
   useEffect(() => {
@@ -66,15 +62,6 @@ export default function AuthBrandPanel() {
     frame = requestAnimationFrame(follow);
     return () => cancelAnimationFrame(frame);
   }, []);
-
-  /** Lets the wordmark catch the light before the page changes. A new-tab click is left alone. */
-  function leaveWithShine(event) {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    event.preventDefault();
-    setLeaving(true);
-    leaveTimer.current = setTimeout(() => navigate('/market/jobs'), 450);
-  }
 
   /** The page moves down with the list while it unfolds, so nothing jumps afterwards. */
   useEffect(() => {
@@ -102,7 +89,7 @@ export default function AuthBrandPanel() {
   return (
     <aside className="auth-brand-panel" aria-label={t('Giới thiệu LearnLoop')}>
       <div className="auth-brand-topbar">
-        <Link className={`auth-brand-mark${leaving ? ' is-leaving' : ''}`} to="/market/jobs" aria-label={t('Khám phá LearnLoop')} onClick={leaveWithShine}>
+        <Link className="auth-brand-mark" to="/market/jobs" aria-label={t('Khám phá LearnLoop')}>
           <BrandLogo variant="inverse" />
         </Link>
         <div className="auth-brand-actions">

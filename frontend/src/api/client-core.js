@@ -95,6 +95,42 @@ export async function refreshInTurn(post, options) {
   }
 }
 
+/**
+ * A second press is the same wish, not a new one. A write that matches one still running (same method, address,
+ * body and cancel signal) shares its answer instead of being sent again. A quick server answers before the second
+ * press lands, so the last successful write is also remembered for a moment; any other write ends that moment,
+ * so "on, off, on" is always sent in full. File uploads are left alone: two bodies cannot be compared.
+ */
+export function sendOnce(client, getSessionGeneration = () => 0, { repeatMs = 500, now = () => Date.now() } = {}) {
+  const running = new Map();
+  let latest = null;
+  for (const method of ['post', 'put', 'patch', 'delete']) {
+    const send = client[method]?.bind(client);
+    if (!send) continue;
+    client[method] = (url, ...rest) => {
+      const config = method === 'delete' ? rest[0] : rest[1];
+      const data = method === 'delete' ? config?.data : rest[0];
+      if (data !== undefined && data !== null && Object.getPrototypeOf(data) !== Object.prototype && !Array.isArray(data)) return send(url, ...rest);
+      const key = JSON.stringify([method, url, data ?? null, config?.params ?? null, getSessionGeneration()]);
+      const same = (entry) => entry && entry.signal === config?.signal && !entry.signal?.aborted;
+      const current = running.get(key);
+      if (same(current)) return current.request;
+      if (same(latest) && latest.key === key && now() < latest.until) return latest.request;
+      const request = send(url, ...rest);
+      const entry = { key, request, signal: config?.signal, until: 0 };
+      running.set(key, entry);
+      latest = entry;
+      const forget = () => { if (running.get(key) === entry) running.delete(key); };
+      Promise.resolve(request).then(
+        () => { forget(); entry.until = now() + repeatMs; },
+        () => { forget(); if (latest === entry) latest = null; },
+      );
+      return request;
+    };
+  }
+  return client;
+}
+
 export function createApiClient({
   axios,
   adapter,
@@ -247,5 +283,6 @@ export function createApiClient({
     },
   );
 
+  sendOnce(client, getSessionGeneration);
   return Object.freeze({ client, refreshAccessToken });
 }

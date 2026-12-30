@@ -46,7 +46,7 @@ export default function CloseAccountSection() {
         <p className="muted-copy mt-1 text-sm">{t('Tài khoản đóng ngay lập tức và không thể hoàn tác.')}</p>
       </div>
       <CanonicalErrorAlert error={previewError} onRetry={reload} />
-      {!preview && !previewError && <p className="text-sm text-muted" role="status">{t('Đang kiểm tra những gì sẽ thay đổi…')}</p>}
+      {!preview && !previewError && <p className="text-sm text-muted" role="status" data-loading>{t('Đang kiểm tra những gì sẽ thay đổi…')}</p>}
       {preview && <ClosureEffects preview={preview} self />}
       <CanonicalErrorAlert error={error} />
       {preview && !blocked && (

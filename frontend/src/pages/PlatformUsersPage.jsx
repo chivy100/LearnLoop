@@ -1,4 +1,5 @@
 import OrderToggle from '../components/ui/order-toggle.jsx';
+import { SkeletonTable } from '../components/ui/skeleton.jsx';
 import { useCallback, useEffect, useState } from 'react';
 import {
   changePlatformUserStatus,
@@ -18,7 +19,6 @@ import PageHeader from '../components/ui/page-header.jsx';
 import ClosureRequestPanel from '../features/platform/ClosureRequestPanel.jsx';
 import PlatformGovernance from '../features/platform/PlatformGovernance.jsx';
 import Toast from '../components/ui/toast.jsx';
-import LoadingState from '../components/ui/loading-state.jsx';
 
 const platformRoleList = (roles) => (roles.length ? roles.map((role) => PLATFORM_ROLE_LABELS_VI[role] || role).join(', ') : t('Không có'));
 const initialQuery = Object.freeze({ search: '', status: '', emailVerified: '', platformRole: '', sort: 'displayName', direction: 'asc', limit: 20, offset: 0 });
@@ -184,7 +184,7 @@ export default function PlatformUsersPage() {
         <div className="flex items-end"><Button type="submit" wide>{t('Áp dụng bộ lọc')}</Button></div>
       </form>
       <CanonicalErrorAlert error={error} onRetry={() => { void reload(); }} />
-      {loading ? <LoadingState>{t('Đang tải danh sách người dùng…')}</LoadingState> : error ? null : items.length === 0 ? <p className="muted-copy" role="status">{t('Không tìm thấy người dùng phù hợp.')}</p> : (
+      {loading ? <div><span className="sr-only">{t('Đang tải danh sách người dùng…')}</span><SkeletonTable rows={20} cols={4} /></div> : error ? null : items.length === 0 ? <p className="muted-copy" role="status">{t('Không tìm thấy người dùng phù hợp.')}</p> : (
         <div className="rounded-xl border border-hairline">
           <table className="ll-stack-table w-full text-left text-sm">
             <caption className="sr-only">{t('Danh sách người dùng được phép hiển thị cho Quản trị viên nền tảng')}</caption>

@@ -46,7 +46,7 @@ function RequestedClosureEffects({ userPublicId }) {
   const load = useCallback((options) => previewAccountClosure(userPublicId, options), [userPublicId]);
   const { preview, error, reload } = useClosurePreview(load);
   if (error) return <CanonicalErrorAlert error={error} onRetry={reload} />;
-  if (!preview) return <p className="text-sm text-muted" role="status">{t('Đang kiểm tra những gì sẽ thay đổi…')}</p>;
+  if (!preview) return <p className="text-sm text-muted" role="status" data-loading>{t('Đang kiểm tra những gì sẽ thay đổi…')}</p>;
   return <ClosureEffects preview={preview} />;
 }
 

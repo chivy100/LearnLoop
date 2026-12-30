@@ -61,7 +61,8 @@ export default function LearnerDashboard({
   }[step];
 
   // Every station says something, so the tiles line up.
-  const missing = loading ? t('Đang tải…') : t('Chưa tải được');
+  const waiting = <><span className="ll-pending" aria-hidden="true" /><span className="sr-only">{t('Đang tải…')}</span></>;
+  const missing = loading ? waiting : t('Chưa tải được');
   const roadmapNote = () => {
     if (!roadmaps) return missing;
     if (roadmaps.length === 0) return t('Chưa có lộ trình');
@@ -76,10 +77,10 @@ export default function LearnerDashboard({
   // The five stations of the loop, each with what this person has there now.
   const stations = [
     { key: 'goals', to: '/growth/goals', icon: Target, title: t('Mục tiêu'), note: !goalsKnown ? missing : activeGoalsCount ? t('{count} đang theo đuổi', { count: activeGoalsCount }) : t('Chưa đặt mục tiêu') },
-    canAnalyseGap && { key: 'gap', to: '/growth/gap-analysis', icon: BarChart3, title: t('Khoảng trống'), note: goalsKnown && !activeGoalsCount ? t('Cần mục tiêu trước') : t('Xem kỹ năng thiếu') },
+    canAnalyseGap && { key: 'gap', to: '/growth/gap-analysis', icon: BarChart3, title: t('Khoảng trống'), note: loading ? waiting : goalsKnown && !activeGoalsCount ? t('Cần mục tiêu trước') : t('Xem kỹ năng thiếu') },
     { key: 'roadmap', to: '/growth/roadmap', icon: Compass, title: t('Lộ trình'), note: roadmapNote() },
     { key: 'skills', to: '/growth/skills', icon: Sprout, title: t('Minh chứng'), note: skillsNote() },
-    { key: 'pulses', to: '/growth/pulses', icon: HeartPulse, title: t('Check-in'), note: t('Ghi lại tuần này') },
+    { key: 'pulses', to: '/growth/pulses', icon: HeartPulse, title: t('Check-in'), note: loading ? waiting : t('Ghi lại tuần này') },
   ].filter(Boolean);
 
   return (
@@ -87,6 +88,7 @@ export default function LearnerDashboard({
       <Hero
         eyebrow={step === 'unknown' ? null : headerTitle}
         greeting
+        pending={loading}
         title={next.title}
         note={step === 'unknown' ? meta.subtitle : null}
         actions={(
@@ -103,14 +105,14 @@ export default function LearnerDashboard({
       <section className="ll-dash-panel" aria-labelledby="learner-loop-title">
         <div className="ll-dash-panel-header">
           <h2 id="learner-loop-title" className="ll-dash-panel-title">{t('Vòng học của bạn')}</h2>
-          {next.at && <span className="text-sm text-muted">{t('Ô tô đậm là bước tiếp theo')}</span>}
         </div>
         <nav className="ll-loop" aria-labelledby="learner-loop-title">
           {stations.map(({ key, to, icon: Icon, title, note }) => (
             <Link key={key} to={to} className={next.at === key ? 'is-current' : undefined}>
               <span className="ll-loop-icon"><Icon size={17} aria-hidden="true" /></span>
               <strong>{title}</strong>
-              <span className="ll-loop-note">{note}</span>
+              <span key={typeof note === 'string' ? note : 'waiting'} className="ll-loop-note ll-arrive">{note}</span>
+              {next.at === key && <span className="ll-loop-next ll-arrive">{t('Tiếp theo')}</span>}
             </Link>
           ))}
         </nav>

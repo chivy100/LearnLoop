@@ -1,4 +1,5 @@
 import { t } from '../i18n/locale.js';
+import { recallPage, rememberPage } from './page-memory.js';
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { growthApi } from '../api/growth.js';
@@ -41,15 +42,21 @@ export default function WorkspaceDashboardPage() {
   const showOutcomes = offersOrgPage('improvements', activeContext);
   const encodedOrgId = orgId ? encodeURIComponent(orgId) : null;
 
-  const [loading, setLoading] = useState(true);
+  // Coming back shows what was here before while it is refreshed; only a first visit waits.
+  const person = user?.email ?? null;
+  const pageKey = `${archetype}:${orgId}`;
+  const [loaded, setLoaded] = useState({ key: null, data: {} });
+  const remembered = loaded.key === pageKey ? loaded.data : recallPage(person, pageKey);
+  const data = remembered ?? {};
+  const loading = !remembered;
+  const [refreshing, setRefreshing] = useState(true);
   const [connError, setConnError] = useState(false);
-  const [data, setData] = useState({});
   const [reloadTick, setReloadTick] = useState(0);
   const [partialError, setPartialError] = useState(null);
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    setRefreshing(true);
     setConnError(false);
     setPartialError(null);
 
@@ -150,13 +157,15 @@ export default function WorkspaceDashboardPage() {
       setConnError(allFailedDueToNetwork);
       // A server failure must not read as "you have no data yet".
       setPartialError(allErrors.find((err) => isBackendConnectionError(err) || err?.response?.status >= 500) ?? null);
-      setData(next);
-      setLoading(false);
+      setLoaded({ key: pageKey, data: next });
+      // A half-loaded page is not worth showing again.
+      if (!allErrors.length) rememberPage(person, pageKey, next);
+      setRefreshing(false);
     }
 
     void load();
     return () => { active = false; };
-  }, [archetype, orgId, reloadTick, noGapAnalysis]);
+  }, [archetype, orgId, reloadTick, noGapAnalysis, person, pageKey]);
 
   const headerTitle = activeContext
     ? t('{greeting} tại {organization}', { greeting, organization: formatWorkspaceName(activeContext.name) })
@@ -166,7 +175,7 @@ export default function WorkspaceDashboardPage() {
     return (
       <div className="ll-enter">
         <PageHeader eyebrow={meta.eyebrow} title={headerTitle} description={meta.subtitle} helpTo="/help" />
-        <ConnectionErrorState onRetry={() => setReloadTick((n) => n + 1)} busy={loading} />
+        <ConnectionErrorState onRetry={() => setReloadTick((n) => n + 1)} busy={refreshing} />
       </div>
     );
   }

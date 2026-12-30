@@ -15,7 +15,7 @@ import StatusNotice from '../components/ui/status-notice.jsx';
 import Tabs from '../components/ui/tabs.jsx';
 import { useListQuery } from '../components/ui/use-list-query.js';
 import { KpiStrip } from '../components/ui/data-viz.jsx';
-import { SkeletonTable } from '../components/ui/skeleton.jsx';
+import { SkeletonKpiStrip, SkeletonTable } from '../components/ui/skeleton.jsx';
 import { t } from '../i18n/locale.js';
 import {
   CONFIDENCE_TIER_LABELS, IT_DOMAIN_LABELS, SUGGESTED_ACTION_LABELS, SUGGESTION_EXPLANATIONS,
@@ -273,6 +273,7 @@ export default function TaxonomyPage() {
       {actionMessage && activeTab !== 'propose' && !changeRequest && <p className="alert alert-error" role="alert">{actionMessage}</p>}
       {notice && <Toast onDismiss={() => setNotice('')}>{notice}</Toast>}
 
+      {!catalog && !error && <SkeletonKpiStrip count={4} />}
       {catalog && (
         <KpiStrip
           items={[

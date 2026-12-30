@@ -7,9 +7,14 @@ import { t } from '../../i18n/locale.js';
 
 /** A list this short is read at a glance, so it gets no toolbar. */
 const SHORT_LIST = 5;
+/** Lists that were long earlier in this visit show their toolbar at once. */
+const seenLong = new Set();
 
 /** Search box, sort picker and pager for a list that the Backend searches, sorts and pages. */
-export default function ListControls({ list, label, sorts, pagination, hideSearch = false, filters = [] }) {
+export default function ListControls(props) {
+  const { list, label, sorts, pagination, hideSearch = false, filters = [] } = props;
+  // A caller that pages its list passes `pagination`; until it is known, the length of the list is not.
+  const unknown = 'pagination' in props && pagination == null;
   const [term, setTerm] = useState(list.q);
   useEffect(() => { setTerm(list.q); }, [list.q]);
   // The pager belongs under the list, wherever the toolbar sits above it.
@@ -33,8 +38,11 @@ export default function ListControls({ list, label, sorts, pagination, hideSearc
   const whole = useRef(null);
   if (!narrowed && Number.isInteger(total)) whole.current = Math.max(whole.current ?? 0, total);
   if (Number.isInteger(total) && (whole.current ?? Infinity) <= SHORT_LIST) return null;
+  // Most lists are short, so the toolbar waits for the answer instead of showing and then vanishing.
+  if (unknown && !narrowed && !seenLong.has(label)) return null;
+  if ((whole.current ?? 0) > SHORT_LIST) seenLong.add(label);
   return (
-    <div className="ll-list-bar my-4 grid gap-3" ref={bar}>
+    <div className="ll-list-bar ll-open my-4 grid gap-3" ref={bar}>
       <form
         className="flex flex-wrap items-end gap-2"
         role="search"

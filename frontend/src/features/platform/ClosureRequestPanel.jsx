@@ -54,7 +54,7 @@ export default function ClosureRequestPanel({ user, version = 0, onChanged }) {
         <p className="mt-1 text-sm text-muted">{t('Đóng tài khoản không lấy lại được, nên cần hai người: bạn đề nghị, một Quản trị viên nền tảng khác xác nhận trong 7 ngày.')}</p>
       </div>
       <CanonicalErrorAlert error={previewError} onRetry={reload} />
-      {!preview && !previewError && <p className="text-sm text-muted" role="status">{t('Đang kiểm tra những gì sẽ thay đổi…')}</p>}
+      {!preview && !previewError && <p className="text-sm text-muted" role="status" data-loading>{t('Đang kiểm tra những gì sẽ thay đổi…')}</p>}
       <CanonicalErrorAlert error={error} />
       {notice && <Toast>{notice}</Toast>}
       {waiting && (

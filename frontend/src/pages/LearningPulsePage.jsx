@@ -9,7 +9,7 @@ import Button from '../components/ui/button.jsx';
 import { Card } from '../components/ui/card.jsx';
 import PageHeader from '../components/ui/page-header.jsx';
 import EmptyState from '../components/ui/empty-state.jsx';
-import { SkeletonCardList } from '../components/ui/skeleton.jsx';
+import { Skeleton, SkeletonCardList } from '../components/ui/skeleton.jsx';
 import StatusNotice from '../components/ui/status-notice.jsx';
 import { learningPulseApi } from '../api/learning-pulses.js';
 import { intlLocale, t } from '../i18n/locale.js';
@@ -84,6 +84,7 @@ export default function LearningPulsePage() {
   const navigate = useNavigate();
   const { orgContexts } = useAuth();
   const [cohorts, setCohorts] = useState([]);
+  const [cohortsKnown, setCohortsKnown] = useState(false);
   const [cohortId, setCohortId] = useState('');
   const [items, setItems] = useState([]);
   const list = useListQuery('submittedAt', 'desc');
@@ -101,10 +102,11 @@ export default function LearningPulsePage() {
     learningPulseApi.cohorts({ signal: controller.signal })
       .then((found) => {
         setCohorts(found);
+        setCohortsKnown(true);
         const here = found.filter((cohort) => cohort.organizationPublicId === orgId);
         if (here.length === 1) setCohortId(here[0].cohortId);
       })
-      .catch((requestError) => { if (!controller.signal.aborted) setError(requestError); });
+      .catch((requestError) => { if (!controller.signal.aborted) { setError(requestError); setCohortsKnown(true); } });
     return () => controller.abort();
   }, [orgId]);
 
@@ -211,6 +213,9 @@ export default function LearningPulsePage() {
         )}
 
         <form className="grid gap-4" onSubmit={submit} aria-busy={submitting}>
+          {!cohortsKnown && orgContexts.some((context) => context.roles.some((role) => String(role).toLowerCase() === 'learner')) && (
+            <div role="status" data-loading aria-label={t('Đang tải nội dung')}><Skeleton className="h-40 w-full" /></div>
+          )}
           {cohorts.length > 0 && (
             <fieldset>
               <legend className="text-sm font-semibold text-ink mb-2">{t('Check-in này dành cho ai?')}</legend>

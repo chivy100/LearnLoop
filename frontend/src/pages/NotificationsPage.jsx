@@ -164,7 +164,7 @@ export default function NotificationsPage() {
             description={t('Khi có việc liên quan tới bạn, ví dụ được thêm vào tổ chức hay có kết quả duyệt, thông báo sẽ xuất hiện tại đây.')}
           />
         )) : (
-          <ul className="mt-4 grid list-none p-0">
+          <ul className="mt-4 grid list-none p-0 ll-stagger">
             {items.map((item) => {
               const description = describeNotification(item);
               const Icon = kindIcon(item.event);

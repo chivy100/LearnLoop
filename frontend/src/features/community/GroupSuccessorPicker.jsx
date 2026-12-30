@@ -37,7 +37,7 @@ export default function GroupSuccessorPicker({ load, disabled = false, descripti
   }, [groups, chosen, onChange]);
 
   if (error) return <div className="sm:col-span-full"><CanonicalErrorAlert error={error} onRetry={() => setAttempt((value) => value + 1)} /></div>;
-  if (!groups) return <p className="text-sm text-muted sm:col-span-full" role="status">{t('Đang kiểm tra các nhóm học tập mà người này làm chủ…')}</p>;
+  if (!groups) return <p className="text-sm text-muted sm:col-span-full" role="status" data-loading>{t('Đang kiểm tra các nhóm học tập mà người này làm chủ…')}</p>;
   if (groups.length === 0) return null;
 
   const search = () => setTerm(draft.trim());

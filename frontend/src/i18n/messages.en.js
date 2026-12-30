@@ -767,7 +767,6 @@ export const EN = Object.freeze({
   '{verified} đã xác thực': '{verified} verified',
   'Chưa đặt mục tiêu': 'No goal set',
   'Cần mục tiêu trước': 'Needs a goal first',
-  'Ô tô đậm là bước tiếp theo': 'The highlighted tile is your next step',
   'Gửi phản hồi': 'Send feedback',
   'Khôi phục tài khoản': 'Account recovery',
   'Đặt lại mật khẩu': 'Reset password',

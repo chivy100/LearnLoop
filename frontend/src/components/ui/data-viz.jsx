@@ -170,6 +170,7 @@ export function ProgressRing({
             strokeDasharray={c}
             strokeDashoffset={offset}
             className="ll-progress-ring-arc"
+            style={{ '--ll-ring-length': c }}
           />
         </svg>
         <span className="absolute text-base font-bold text-teal-900 tabular-nums">{pct}%</span>

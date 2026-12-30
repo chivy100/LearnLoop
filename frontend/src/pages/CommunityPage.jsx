@@ -143,7 +143,8 @@ export default function CommunityPage() {
   useEffect(() => {
     setKnownTopics((current) => Array.from(new Set([...current, ...groups.map((item) => item.topic).filter(Boolean)])));
   }, [groups]);
-  const topics = knownTopics;
+  // Read in the same pass as the groups, so the chips do not arrive a frame later and push the list down.
+  const topics = Array.from(new Set([...knownTopics, ...groups.map((item) => item.topic).filter(Boolean)]));
 
   // The Backend filters by topic and search, so the last answer stays on screen until the next one arrives.
   const filteredGroups = groups;

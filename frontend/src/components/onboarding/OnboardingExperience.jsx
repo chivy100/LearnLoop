@@ -152,10 +152,16 @@ export default function OnboardingExperience() {
     [visibleData],
   );
 
+  // The router hands out a new function on every page, so it is read from here and never restarts a step.
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+  const shownStepRef = useRef(null);
+
   // Navigate to the active step's route (if defined) and highlight its anchor once rendered.
   useEffect(() => {
     const step = tour?.[tourIndex];
     if (!step) {
+      shownStepRef.current = null;
       setAnchorFound(true);
       return undefined;
     }
@@ -164,9 +170,11 @@ export default function OnboardingExperience() {
     let priorDescription = null;
 
     const targetRoute = resolveOnboardingRoute(step.routePath, scopeObject.organizationPublicId, scopeObject.groupPublicId);
-    if (targetRoute && location.pathname !== targetRoute) {
-      navigate(targetRoute);
+    // Only a new step moves the person. Afterwards they may open any page while the tour card stays.
+    if (targetRoute && shownStepRef.current !== step && window.location.pathname !== targetRoute) {
+      navigateRef.current(targetRoute);
     }
+    shownStepRef.current = step;
 
     if (step.anchor) {
       // A folded menu section opens so that the step can point at its entry.
@@ -200,7 +208,7 @@ export default function OnboardingExperience() {
         else activeTarget.removeAttribute('aria-describedby');
       }
     };
-  }, [tour, tourIndex, scopeObject, navigate, layoutTick]);
+  }, [tour, tourIndex, scopeObject, layoutTick]);
 
   // Resizing can swap the menu for a drawer, so the target is looked up again.
   useEffect(() => {

@@ -9,7 +9,7 @@ import DataTable from '../components/ui/data-table.jsx';
 import Input from '../components/ui/input.jsx';
 import PageHeader from '../components/ui/page-header.jsx';
 import { KpiStrip } from '../components/ui/data-viz.jsx';
-import { SkeletonTable } from '../components/ui/skeleton.jsx';
+import { SkeletonKpiStrip, SkeletonTable } from '../components/ui/skeleton.jsx';
 import { filterPublicTaxonomy } from './public-profile-model.js';
 import { t } from '../i18n/locale.js';
 
@@ -78,6 +78,7 @@ export default function PublicTaxonomyPage() {
         }
       />
 
+      {loading && <SkeletonKpiStrip count={3} />}
       {!loading && catalog && (
         <KpiStrip
           items={[

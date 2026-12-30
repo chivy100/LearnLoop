@@ -25,6 +25,7 @@ export default function StatusNotice({
   return (
     <div
       role={cfg.role}
+      data-loading={variant === 'loading' || undefined}
       aria-live={cfg.live}
       className={cn('status-notice', cfg.className, className)}
     >

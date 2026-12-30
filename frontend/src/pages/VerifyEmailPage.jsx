@@ -78,7 +78,7 @@ export default function VerifyEmailPage() {
     <Card className="auth-card" aria-labelledby="verify-title">
       <p className="eyebrow">{t('Xác minh email')}</p>
       <h1 id="verify-title" className="font-editorial">{t('Xác minh tài khoản')}</h1>
-      {status === 'verifying' && <p className="notice mt-3" role="status">{t('Đang kiểm tra liên kết xác minh…')}</p>}
+      {status === 'verifying' && <p className="notice mt-3" role="status" data-loading>{t('Đang kiểm tra liên kết xác minh…')}</p>}
       {status === 'verified' && <p className="notice mt-3" role="status">{t('Email đã được xác minh. Bạn có thể đăng nhập ngay bây giờ.')}</p>}
       {status === 'ready' && <p className="muted-copy text-sm">{t('Mở liên kết dùng một lần đã gửi tới email của bạn, hoặc yêu cầu gửi lại bên dưới.')}</p>}
       <CanonicalErrorAlert error={resendState.error || error} />

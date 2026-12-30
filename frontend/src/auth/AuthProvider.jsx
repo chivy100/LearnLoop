@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { forgetPages } from '../pages/page-memory.js';
 import { authApi } from '../api/auth.js';
 import { getMyContexts } from '../api/contexts.js';
 import { invalidateOrganizationRequests } from '../api/context-scope.js';
@@ -205,6 +206,9 @@ export function AuthProvider({ children }) {
   }, [handleSessionExpired]);
 
   const register = useCallback((input) => authApi.register(input), []);
+
+  // Nothing a person saw outlives their session in this tab.
+  useEffect(() => { if (session.status !== 'authenticated') forgetPages(); }, [session.status]);
 
   const logout = useCallback(async ({ allDevices = false } = {}) => {
     advanceAccessTokenSessionGeneration();
