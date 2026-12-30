@@ -1,6 +1,6 @@
 import { reportTitle } from '../market/market-format.js';
 import { pageCount } from './page-count.js';
-import { summarizeSkillVerification } from '../../pages/dashboard-model.js';
+import { learnerNextStep, summarizeSkillVerification } from '../../pages/dashboard-model.js';
 import { formatDay, formatRange, t } from '../../i18n/locale.js';
 import { ArrowRight, BarChart3, Compass, HeartPulse, Sprout, Target } from 'lucide-react';
 import { cleanSyntheticTitle } from '../../components/ui/display-hygiene.js';
@@ -39,32 +39,62 @@ export default function LearnerDashboard({
   const reports = Array.isArray(data.reports) ? data.reports : [];
   const latestReport = reports[0] || null;
 
-  const nextItem = roadmapItems.find((item) => item.status === 'in_progress') ?? roadmapItems.find((item) => item.status === 'not_started') ?? null;
   const percent = roadmapItems.length ? Math.round((completedItems / roadmapItems.length) * 100) : 0;
+  const goalsKnown = Boolean(data.goals);
+  const roadmaps = data.roadmapsPage?.items;
+  const { step, item } = loading ? { step: 'loading' } : learnerNextStep({
+    activeGoals: goalsKnown ? activeGoalsCount : null,
+    roadmaps,
+    items: data.roadmapItems?.items,
+    hasMoreItems: Boolean(data.roadmapItems?.pagination?.hasNext),
+  });
+  const next = {
+    loading: { title: t('Đang tải bước tiếp theo…'), action: t('Mở lộ trình'), to: '/growth/roadmap' },
+    unknown: { title: headerTitle, action: t('Mở lộ trình'), to: '/growth/roadmap' },
+    goal: { title: t('Bước đầu tiên: đặt mục tiêu nghề nghiệp'), action: t('Đặt mục tiêu'), to: '/growth/goals', at: 'goals' },
+    roadmap: { title: t('Bước tiếp theo: lập lộ trình học'), action: t('Tạo lộ trình'), to: '/growth/roadmap', at: 'roadmap' },
+    milestone: { title: t('Bước tiếp theo: thêm mốc đầu tiên'), action: t('Thêm mốc'), to: '/growth/roadmap', at: 'roadmap' },
+    learning: { title: item && t('Bước tiếp theo: {title}', { title: cleanSyntheticTitle(item.title) }), action: t('Mở mốc đang học'), to: '/growth/roadmap', at: 'roadmap' },
+    done: canAnalyseGap
+      ? { title: t('Bạn đã hoàn thành lộ trình'), action: t('Xem khoảng trống'), to: '/growth/gap-analysis', at: 'gap' }
+      : { title: t('Bạn đã hoàn thành lộ trình'), action: t('Mở lộ trình'), to: '/growth/roadmap', at: 'roadmap' },
+  }[step];
+
+  // Every station says something, so the tiles line up.
+  const missing = loading ? t('Đang tải…') : t('Chưa tải được');
+  const roadmapNote = () => {
+    if (!roadmaps) return missing;
+    if (roadmaps.length === 0) return t('Chưa có lộ trình');
+    if (!data.roadmapItems) return missing;
+    return roadmapItems.length ? t('{completedCount}/{length} mốc · {percent}%', { completedCount: completedItems, length: roadmapItems.length, percent }) : t('Chưa có mốc nào');
+  };
+  const skillsNote = () => {
+    if (!data.skillsPage) return missing;
+    if ((data.skillsTotal ?? skills.length) === 0) return t('Chưa có kỹ năng');
+    return t('{verified} đã xác thực', { verified: verification.verified });
+  };
   // The five stations of the loop, each with what this person has there now.
   const stations = [
-    { to: '/growth/goals', icon: Target, title: t('Mục tiêu'), note: data.goals ? t('{count} đang theo đuổi', { count: activeGoalsCount }) : null },
-    canAnalyseGap && { to: '/growth/gap-analysis', icon: BarChart3, title: t('Khoảng trống'), note: t('Xem kỹ năng thiếu') },
-    { to: '/growth/roadmap', icon: Compass, title: t('Lộ trình'), note: data.roadmapItems ? t('{completedCount}/{length} mốc đã hoàn thành', { completedCount: completedItems, length: roadmapItems.length }) : null, current: true },
-    { to: '/growth/skills', icon: Sprout, title: t('Minh chứng'), note: data.skillsPage ? t('{verified} đã xác thực minh chứng', { verified: verification.verified }) : null },
-    { to: '/growth/pulses', icon: HeartPulse, title: t('Check-in'), note: t('Ghi lại tuần này') },
+    { key: 'goals', to: '/growth/goals', icon: Target, title: t('Mục tiêu'), note: !goalsKnown ? missing : activeGoalsCount ? t('{count} đang theo đuổi', { count: activeGoalsCount }) : t('Chưa đặt mục tiêu') },
+    canAnalyseGap && { key: 'gap', to: '/growth/gap-analysis', icon: BarChart3, title: t('Khoảng trống'), note: goalsKnown && !activeGoalsCount ? t('Cần mục tiêu trước') : t('Xem kỹ năng thiếu') },
+    { key: 'roadmap', to: '/growth/roadmap', icon: Compass, title: t('Lộ trình'), note: roadmapNote() },
+    { key: 'skills', to: '/growth/skills', icon: Sprout, title: t('Minh chứng'), note: skillsNote() },
+    { key: 'pulses', to: '/growth/pulses', icon: HeartPulse, title: t('Check-in'), note: t('Ghi lại tuần này') },
   ].filter(Boolean);
 
   return (
     <div className="grid gap-6 ll-enter">
       <Hero
-        eyebrow={meta.eyebrow}
-        title={nextItem ? t('{greeting}, bước tiếp theo là {title}', { greeting: headerTitle, title: cleanSyntheticTitle(nextItem.title) }) : headerTitle}
-        note={nextItem ? null : meta.subtitle}
+        eyebrow={step === 'unknown' ? null : headerTitle}
+        greeting
+        title={next.title}
+        note={step === 'unknown' ? meta.subtitle : null}
         actions={(
           <>
-            <Link className="ll-hero-primary" to="/growth/roadmap">{nextItem ? t('Mở mốc đang học') : t('Mở lộ trình')}<ArrowRight size={16} aria-hidden="true" /></Link>
+            <Link className="ll-hero-primary" to={next.to}>{next.action}<ArrowRight size={16} aria-hidden="true" /></Link>
             <Link className="ll-hero-secondary" to="/growth/pulses"><HeartPulse size={16} aria-hidden="true" />{t('Check-in tuần này')}</Link>
           </>
         )}
-        percent={roadmapItems.length ? percent : null}
-        percentLabel={t('lộ trình')}
-        percentText={t('{completedCount}/{length} mốc đã hoàn thành', { completedCount: completedItems, length: roadmapItems.length })}
       />
       {partialError && <CanonicalErrorAlert error={partialError} onRetry={() => setReloadTick((n) => n + 1)} />}
 
@@ -73,14 +103,14 @@ export default function LearnerDashboard({
       <section className="ll-dash-panel" aria-labelledby="learner-loop-title">
         <div className="ll-dash-panel-header">
           <h2 id="learner-loop-title" className="ll-dash-panel-title">{t('Vòng học của bạn')}</h2>
-          <span className="text-sm text-muted">{t('Ô tô đậm là nơi bạn đang học')}</span>
+          {next.at && <span className="text-sm text-muted">{t('Ô tô đậm là bước tiếp theo')}</span>}
         </div>
         <nav className="ll-loop" aria-labelledby="learner-loop-title">
-          {stations.map(({ to, icon: Icon, title, note, current }) => (
-            <Link key={to} to={to} className={current ? 'is-current' : undefined}>
+          {stations.map(({ key, to, icon: Icon, title, note }) => (
+            <Link key={key} to={to} className={next.at === key ? 'is-current' : undefined}>
               <span className="ll-loop-icon"><Icon size={17} aria-hidden="true" /></span>
               <strong>{title}</strong>
-              {note && <span className="ll-loop-note">{note}</span>}
+              <span className="ll-loop-note">{note}</span>
             </Link>
           ))}
         </nav>

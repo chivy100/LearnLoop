@@ -193,9 +193,10 @@ export default function WatchlistsPage() {
 
   async function removeItem(id, itemId) {
     if (busy) return;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setNotice('');
     try {
       await marketApi.removeWatchlistItem(id, itemId);
+      setNotice(t('Đã gỡ mục khỏi danh sách theo dõi.'));
       await load();
     } catch (next) { setError(next); } finally { setBusy(false); }
   }

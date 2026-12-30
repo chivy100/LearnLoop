@@ -1,11 +1,13 @@
 import ListControls from '../components/ui/list-controls.jsx';
 import { useListQuery } from '../components/ui/use-list-query.js';
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { MessageSquare } from 'lucide-react';
 import { feedbackApi } from '../api/feedback.js';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
-import Button from '../components/ui/button.jsx';
+import Button, { buttonStyles } from '../components/ui/button.jsx';
+import { useAuth } from '../auth/AuthProvider.jsx';
+import { mayOpenOrgPage } from '../auth/page-access.js';
 import { Card } from '../components/ui/card.jsx';
 import PageHeader from '../components/ui/page-header.jsx';
 import EmptyState from '../components/ui/empty-state.jsx';
@@ -17,6 +19,10 @@ import Toast from '../components/ui/toast.jsx';
 
 export default function FeedbackCasesPage() {
   const { refresh } = useNotifications();
+  const { orgContexts = [], activeOrganizationPublicId } = useAuth();
+  // Feedback is sent inside an organization: the chosen one if it allows it, otherwise the first that does.
+  const writable = orgContexts.filter((context) => mayOpenOrgPage('feedback', context.roles ?? []));
+  const writeIn = writable.find((context) => context.organizationPublicId === activeOrganizationPublicId) ?? writable[0];
   const [items, setItems] = useState([]);
   const [searchParams] = useSearchParams();
   const list = useListQuery('submittedAt', 'desc', searchParams.get('case') ?? '');
@@ -122,7 +128,12 @@ export default function FeedbackCasesPage() {
         <EmptyState
           icon={MessageSquare}
           title={list.q ? t('Không tìm thấy kết quả phù hợp') : t('Bạn chưa gửi phản hồi nào')}
-          description={list.q ? t('Hãy thử từ khóa khác.') : t('Khi bạn gửi phản hồi trong tổ chức học tập, trạng thái xử lý và câu trả lời sẽ xuất hiện tại đây.')}
+          description={list.q ? t('Hãy thử từ khóa khác.') : writeIn
+            ? t('Khi bạn gửi phản hồi trong tổ chức học tập, trạng thái xử lý và câu trả lời sẽ xuất hiện tại đây.')
+            : t('Phản hồi được gửi trong tổ chức học tập. Khi bạn tham gia một tổ chức với vai trò người học, bạn có thể gửi tại đó.')}
+          action={!list.q && writeIn && (
+            <Link className={buttonStyles()} to={`/orgs/${encodeURIComponent(writeIn.organizationPublicId)}/support/feedback`}>{t('Gửi phản hồi')}</Link>
+          )}
         />
       ) : (
         <ul className="mt-5 grid gap-5 list-none p-0">

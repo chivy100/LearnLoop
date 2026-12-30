@@ -110,3 +110,22 @@ export const employerOnly = (orgContexts) => {
 /** The organizations that are open right now and where this person is an employer. */
 export const employerContexts = (orgContexts) => (orgContexts ?? []).filter((context) => String(context.organizationStatus || '').toLowerCase() === 'approved'
   && (context.roles ?? []).some((role) => String(role).toLowerCase() === 'employer'));
+
+/**
+ * The one thing a learner should do next. 'unknown' when a list did not arrive: the home page then
+ * only greets, rather than telling someone to start over.
+ */
+export function learnerNextStep({ activeGoals, roadmaps, items, hasMoreItems = false }) {
+  if (!roadmaps) return { step: 'unknown' };
+  if (roadmaps.length === 0) {
+    if (activeGoals == null) return { step: 'unknown' };
+    return { step: activeGoals > 0 ? 'roadmap' : 'goal' };
+  }
+  if (!items) return { step: 'unknown' };
+  if (items.length === 0) return { step: 'milestone' };
+  const item = ['in_progress', 'not_started', 'blocked']
+    .map((status) => items.find((entry) => entry.status === status))
+    .find(Boolean);
+  if (item) return { step: 'learning', item };
+  return { step: hasMoreItems ? 'unknown' : 'done' };
+}

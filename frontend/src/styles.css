@@ -2463,6 +2463,7 @@ button.sidebar-group-title svg { transition: transform var(--motion-fast) var(--
 /* Learner home: the next step first, then the loop */
 .ll-hero { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap; padding: 1.5rem 1.75rem; border-radius: 1rem; color: #fff; background: radial-gradient(60% 90% at 88% 100%, rgb(233 184 114 / 34%), transparent 70%), linear-gradient(120deg, #0f5257, #0b3e42 55%, #127f7a); }
 .ll-hero-eyebrow { margin: 0; font-size: var(--ll-text-sm); color: #b9e4e1; }
+.ll-hero-eyebrow.is-greeting { font-size: var(--ll-text-lg); font-weight: 600; color: #d9f3f1; }
 .ll-hero .ll-hero-title { margin: 0.25rem 0 0; font-size: var(--ll-text-display); font-weight: 700; line-height: 1.25; color: #fff; }
 .ll-hero-note { margin: 0.35rem 0 0; color: #e4f4f3; }
 .ll-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem; margin-top: 1rem; }
@@ -2472,22 +2473,15 @@ button.sidebar-group-title svg { transition: transform var(--motion-fast) var(--
 .ll-hero-help { width: 2.75rem; padding: 0; color: #fff; }
 .ll-hero-primary:hover { color: #0b3e42; background: #fff; }
 .ll-hero-secondary:hover, .ll-hero-help:hover { color: #fff; background: rgb(255 255 255 / 14%); }
-.ll-hero-ring { position: relative; display: grid; place-items: center; width: 8.25rem; height: 8.25rem; flex: none; }
-.ll-hero-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
-.ll-hero-ring circle { fill: none; stroke-width: 9; }
-.ll-hero-ring-track { stroke: rgb(255 255 255 / 18%); }
-.ll-hero-ring-value { stroke: #e9b872; stroke-linecap: round; stroke-dasharray: 100; animation: ll-draw 1.3s cubic-bezier(.3,.7,.2,1) .2s both; }
-.ll-hero-ring > span { display: grid; place-items: center; font-size: var(--ll-text-xs); }
-.ll-hero-ring strong { font-size: 1.75rem; line-height: 1.2; }
 .ll-loop { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.75rem; }
-.ll-loop a { display: grid; gap: 0.2rem; justify-items: start; padding: 0.875rem 1rem; border-radius: 1rem; border: 1px solid rgb(var(--ll-border-hairline)); background: rgb(var(--ll-surface)); color: rgb(var(--ll-ink)); text-decoration: none; transition: transform var(--motion-fast) var(--motion-ease-standard), border-color var(--motion-fast) var(--motion-ease-standard); }
+.ll-loop a { display: grid; align-content: start; gap: 0.2rem; justify-items: start; padding: 0.875rem 1rem; border-radius: 1rem; border: 1px solid rgb(var(--ll-border-hairline)); background: rgb(var(--ll-surface)); color: rgb(var(--ll-ink)); text-decoration: none; transition: transform var(--motion-fast) var(--motion-ease-standard), border-color var(--motion-fast) var(--motion-ease-standard); }
 .ll-loop a:hover { transform: translateY(-2px); border-color: rgb(var(--ll-teal-700)); color: rgb(var(--ll-ink)); }
 .ll-loop-note { font-size: var(--ll-text-xs); color: rgb(var(--ll-muted)); }
-.ll-loop a.is-current { border: 2px solid rgb(var(--ll-teal-700)); background: rgb(var(--ll-teal-100)); }
+.ll-loop a.is-current { border: 2px solid rgb(var(--ll-teal-700)); background: rgb(var(--ll-teal-100)); padding: calc(0.875rem - 1px) calc(1rem - 1px); }
 .ll-loop-icon { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 999px; background: rgb(var(--ll-teal-100)); color: rgb(var(--ll-teal-900)); }
 @media (prefers-reduced-motion: reduce) { .ll-loop a:hover { transform: none; } }
 /* On phones the ring would squeeze the greeting; the loop below carries the same count */
-@media (max-width: 639px) { .ll-hero { padding: 1.25rem; } .ll-hero-ring { display: none; } }
+@media (max-width: 639px) { .ll-hero { padding: 1.25rem; } }
 button.sidebar-group-title { min-height: 2rem; }
 
 /* Motion, the same in light and dark. New content eases in from faint, never from nothing and never one
@@ -2540,7 +2534,7 @@ button.sidebar-group-title { min-height: 2rem; }
 .sidebar-link[aria-current="page"] { box-shadow: inset 3px 0 0 rgb(var(--ll-teal-700)); }
 
 @media (prefers-reduced-motion: reduce) {
-  .ll-enter > *, .app-content > div > section, .ll-stagger > *, .ll-group-grid > *, .app-content tbody tr, .auth-slogan-first, .auth-slogan-second, .auth-ring-node, .auth-ring-draw, .auth-brand-mark, .auth-card, .ll-hero::before, .ll-hero-ring-value, .ll-loop a.is-current .ll-loop-icon, .ll-skill-track span, .ll-skill-track span::after, .ll-bar-fill::after { animation: none; }
+  .ll-enter > *, .app-content > div > section, .ll-stagger > *, .ll-group-grid > *, .app-content tbody tr, .auth-slogan-first, .auth-slogan-second, .auth-ring-node, .auth-ring-draw, .auth-brand-mark, .auth-card, .ll-hero::before, .ll-loop a.is-current .ll-loop-icon, .ll-skill-track span, .ll-skill-track span::after, .ll-bar-fill::after { animation: none; }
   .ll-hero-primary::after, .ll-hero-secondary::after { display: none; }
 }
 .auth-brand-title .auth-slogan-first { color: inherit; }
@@ -2592,14 +2586,13 @@ button.sidebar-group-title { min-height: 2rem; }
 
 /* The pointer gets an answer everywhere: small cards lift, large panels only light their edge
    so a form never moves while it is being used. */
-.ll-kpi-card, .notification-row, .ll-hero-ring, .auth-ring-node, article.ll-group-card, li.rounded-xl {
+.ll-kpi-card, .notification-row, .auth-ring-node, article.ll-group-card, li.rounded-xl {
   transition: transform var(--motion-fast) var(--motion-ease-standard), border-color .18s, box-shadow .18s, background-color .15s;
 }
 .content-card, .ll-dash-panel, .ll-chart-card, .state-card, .auth-card { transition: border-color .18s, box-shadow .18s; }
 @media (hover: hover) {
   .ll-kpi-card:hover, li.rounded-xl:hover { transform: translateY(-2px); border-color: rgb(var(--ll-teal-700) / .7); box-shadow: 0 10px 24px -14px rgb(13 92 94 / 55%); }
   .content-card:hover, .ll-dash-panel:hover, .ll-chart-card:hover, .state-card:hover, .auth-card:hover { border-color: rgb(var(--ll-teal-700) / .45); box-shadow: 0 12px 32px -20px rgb(13 92 94 / 60%); }
-  .ll-hero-ring:hover { transform: scale(1.06); }
   .sidebar-link:hover { background: rgb(var(--ll-teal-100) / .6); }
   .sidebar-link svg, .button svg, .ll-loop-icon, .public-nav a { transition: transform var(--motion-fast) var(--motion-ease-standard), background-color .15s, color .15s; }
   .sidebar-link:hover svg, .ll-loop a:hover .ll-loop-icon { transform: scale(1.18); }
@@ -2611,7 +2604,7 @@ button.sidebar-group-title { min-height: 2rem; }
   .app-content input:not([type="checkbox"]):not([type="radio"]):hover:not(:disabled), .app-content select:hover:not(:disabled), .app-content textarea:hover:not(:disabled), .auth-card input:hover { border-color: rgb(var(--ll-teal-700)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ll-kpi-card:hover, li.rounded-xl:hover, .ll-hero-ring:hover, .public-nav a:hover, .sidebar-link:hover svg, .ll-loop a:hover .ll-loop-icon { transform: none; }
+  .ll-kpi-card:hover, li.rounded-xl:hover, .public-nav a:hover, .sidebar-link:hover svg, .ll-loop a:hover .ll-loop-icon { transform: none; }
 }
 
 /* Every text control is at least 32px tall, so it is easy to hit */
@@ -2802,7 +2795,7 @@ a.is-leaving .ll-brand-logo .ll-brand-wordmark-wrap .ll-brand-wordmark { animati
 
 /* Headings and large figures use the display face of the approved mockup; text stays in Be Vietnam Pro. */
 :root { --ll-font-display: "Bricolage Grotesque", "Be Vietnam Pro", system-ui, sans-serif; }
-main h1:not(.auth-brand-title), main h2, .font-editorial, .ll-page-title, .ll-hero .ll-hero-title, .auth-brand-title, .dialog-title, .ll-drawer-panel h2, .ll-hero-ring strong { font-family: var(--ll-font-display); letter-spacing: -0.005em; }
+main h1:not(.auth-brand-title), main h2, .font-editorial, .ll-page-title, .ll-hero .ll-hero-title, .auth-brand-title, .dialog-title, .ll-drawer-panel h2 { font-family: var(--ll-font-display); letter-spacing: -0.005em; }
 
 /* Roadmap rows: one small tool group instead of four worded buttons. */
 .ll-row-tools { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid rgb(var(--ll-border-hairline)); border-radius: 0.75rem; }
@@ -2886,3 +2879,13 @@ label:has(> input[type="checkbox"]:not(:disabled), > input[type="radio"]:not(:di
 a[href]:not(.button, .ll-hero-primary, .ll-hero-secondary):active { filter: brightness(.9); opacity: .75; transition-duration: .06s !important; }
 .ll-queue-list button:active:not(:disabled), .ll-action-row:active:not(:disabled), button.sidebar-group-title:active, .auth-ring-node:active { scale: none; filter: brightness(.92); }
 @media (prefers-reduced-motion: reduce) { :where(button, summary, [role="button"], a):active { scale: none !important; } }
+/* The mark that leads home is a full-size touch target on small screens. */
+@media (max-width: 1023px) {
+  .mobile-only-brand { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; }
+}
+/* Large screens. A one or two sentence description stays on one line while there is room; the content column
+   widens from 1920px; from 2560px the root size grows, and with it every rem-based text, button and box. */
+.ll-page-desc { max-width: 68rem; }
+@media (min-width: 1920px) { .ll-container, .app-content { max-width: 90rem; } }
+@media (min-width: 2560px) { html { font-size: 117.5%; } }
+@media (min-width: 3400px) { html { font-size: 125%; } }
