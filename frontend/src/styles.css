@@ -2555,6 +2555,12 @@ button.sidebar-group-title { min-height: 2rem; }
 .ll-member-table th, .ll-member-table td { padding: 0.75rem; text-align: left; border-bottom: 1px solid rgb(var(--ll-border-hairline)); vertical-align: middle; }
 .ll-member-table th { font-size: var(--ll-text-xs); color: rgb(var(--ll-muted)); }
 .ll-member-table td:last-child { text-align: right; }
+/* Stacked rows on phones: one line under each person, not under each field */
+@media (max-width: 767px) {
+  .ll-member-table tr { border-bottom: 1px solid rgb(var(--ll-border-hairline)); padding-block: 0.5rem; }
+  .ll-member-table td { border-bottom: 0; padding: 0.2rem 0; font-size: var(--ll-text-sm); }
+  .ll-member-table td:last-child { text-align: left; }
+}
 
 /* Support queue */
 .ll-queue { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
@@ -2750,7 +2756,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover { background-color: 
 /* The header and the body share one column, centred in the coloured half. */
 .auth-brand-topbar, .auth-brand-body { width: 100%; max-width: 42rem; margin-inline: auto; }
 /* The loop takes the height the screen leaves over, and its labels grow with it. */
-.auth-brand-body .auth-motif-plane { width: min(28rem, 100%, max(17rem, calc(100dvh - 17.5rem))); container-type: inline-size; }
+.auth-brand-body .auth-motif-plane { width: min(28rem, 100%, max(17rem, calc(100dvh - 19rem))); container-type: inline-size; }
 /* Five frames of one size, wide enough for the longest step. */
 .auth-brand-body .auth-ring-node { width: 9em; height: 2.6em; padding: 0; font-size: clamp(0.8rem, 4.2cqi, 1.0625rem); }
 /* Between the two rows of labels, so none of them covers the words. */
