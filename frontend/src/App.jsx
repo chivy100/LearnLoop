@@ -1,4 +1,5 @@
 import { Suspense, lazy } from 'react';
+import ScrollKeeper from './components/ScrollKeeper.jsx';
 import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { isMockApi } from './api/client.js';
 import { useAuth } from './auth/AuthProvider.jsx';
@@ -169,6 +170,7 @@ function RouteTree() {
       </Routes>
       </Suspense>
       <OnboardingExperience />
+      <ScrollKeeper />
     </>
   );
 }

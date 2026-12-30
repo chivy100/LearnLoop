@@ -219,7 +219,7 @@ export default function PlatformUsersPage() {
           </table>
         </div>
       )}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted" aria-live="polite">{t('{total} người dùng', { total: pagination.total })}</p>{(pagination.offset > 0 || pagination.total > pagination.limit) && <div className="flex gap-2"><Button variant="secondary" disabled={loading || pagination.offset === 0} onClick={() => move(Math.max(0, pagination.offset - pagination.limit))}>{t('Trang trước')}</Button><Button variant="secondary" disabled={loading || pagination.offset + pagination.limit >= pagination.total} onClick={() => move(pagination.offset + pagination.limit)}>{t('Trang sau')}</Button></div>}</div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted" aria-live="polite">{t('{total} người dùng', { total: pagination.total })}</p>{(pagination.offset > 0 || pagination.total > pagination.limit) && <div data-pager className="flex gap-2"><Button variant="secondary" disabled={loading || pagination.offset === 0} onClick={() => move(Math.max(0, pagination.offset - pagination.limit))}>{t('Trang trước')}</Button><Button variant="secondary" disabled={loading || pagination.offset + pagination.limit >= pagination.total} onClick={() => move(pagination.offset + pagination.limit)}>{t('Trang sau')}</Button></div>}</div>
 
       {selectedUser && (
         <RevealPanel key={selectedUser.userPublicId}>

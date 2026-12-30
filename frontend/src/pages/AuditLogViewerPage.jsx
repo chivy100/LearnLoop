@@ -507,7 +507,7 @@ export default function AuditLogViewerPage({ scope }) {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted tabular-nums" aria-live="polite">{t('{total} sự kiện', { total: pagination.total })}</p>
-        {(pagination.offset > 0 || pagination.total > 20) && <div className="flex items-center gap-2">
+        {(pagination.offset > 0 || pagination.total > 20) && <div data-pager className="flex items-center gap-2">
           <div className="ll-choices" role="group" aria-label={t('Số sự kiện mỗi trang')}>
             {[20, 100].map((size) => (
               <button key={size} type="button" aria-pressed={query.limit === size} onClick={() => setSearchParams(writeAuditQueryParams({ ...query, limit: size, offset: 0 }))}>{size === 20 ? t('20 / trang') : t('100 / trang')}</button>

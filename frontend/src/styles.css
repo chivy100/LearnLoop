@@ -585,7 +585,6 @@
   }
   /* Each variant names its own background and text on hover: a shared rule for one of the two makes the other unreadable. */
   .button:not(.button-primary, .button-secondary, .button-quiet, .button-danger):hover:not(:disabled) { background: rgb(var(--ll-teal-100)); color: rgb(var(--ll-teal-900)); }
-  .button:active:not(:disabled) { transform: scale(0.985); }
   /* Wide screens keep a button label on one line; narrow ones may still wrap a long one. */
   @media (min-width: 640px) { .button { white-space: nowrap; } }
   .button:disabled { @apply cursor-not-allowed opacity-55; }
@@ -2038,9 +2037,6 @@
     font-weight: 600;
     animation: ll-pop 200ms var(--motion-ease-enter);
   }
-  .button:active:not(:disabled) {
-    transform: scale(0.985);
-  }
   .ll-reaction-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 
   /* Filter pill tabs */
@@ -2537,10 +2533,9 @@ button.sidebar-group-title { min-height: 2rem; }
 .ll-pill.is-assessed { background: rgb(var(--ll-teal-100)); color: rgb(var(--ll-teal-900)); }
 .ll-big-number { font-size: 3rem; line-height: 1.1; color: rgb(var(--ll-teal-900)); font-variant-numeric: tabular-nums; }
 
-/* Cards that lead somewhere lift; buttons give way under the finger; the menu marks where you are */
+/* Cards that lead somewhere lift; the menu marks where you are */
 .ll-kpi-link { transition: transform var(--motion-fast) var(--motion-ease-standard), border-color .18s, box-shadow .18s; }
 .ll-kpi-link:hover { transform: translateY(-2px); border-color: rgb(var(--ll-teal-700)); box-shadow: 0 10px 24px -14px rgb(13 92 94 / 55%); }
-.button:active:not(:disabled) { transform: translateY(1px); }
 .sidebar-link { transition: background-color .15s, color .15s; }
 .sidebar-link[aria-current="page"] { box-shadow: inset 3px 0 0 rgb(var(--ll-teal-700)); }
 
@@ -2878,3 +2873,16 @@ html { scrollbar-gutter: stable; }
 /* A quick load shows no placeholder at all, so nothing blinks; a slow one fades it in. */
 [data-loading] { animation: ll-placeholder-in .2s ease .25s both; }
 @keyframes ll-placeholder-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* Pressing: whatever can be clicked answers at once. Small controls give way and darken; large blocks
+   (menu entries, cards, list rows) only darken, since a big block that shrinks looks like a shake. */
+/* One list for every control, so none snaps back on release whatever its own style declares. */
+@media (prefers-reduced-motion: no-preference) {
+  :where(button, a[href], summary, [role="button"]) { transition: scale .15s ease, filter .15s ease, opacity .15s, background-color .15s, color .15s, border-color .15s, box-shadow .18s, transform .15s !important; }
+}
+:where(button, summary, [role="button"], a.button, a.ll-hero-primary, a.ll-hero-secondary):active:not(:disabled, [aria-disabled="true"]) { scale: .96; filter: brightness(.9); transition-duration: .06s !important; }
+input[type="file"]::file-selector-button:active { filter: brightness(.9); }
+label:has(> input[type="checkbox"]:not(:disabled), > input[type="radio"]:not(:disabled)):active { filter: brightness(.9); opacity: .75; }
+a[href]:not(.button, .ll-hero-primary, .ll-hero-secondary):active { filter: brightness(.9); opacity: .75; transition-duration: .06s !important; }
+.ll-queue-list button:active:not(:disabled), .ll-action-row:active:not(:disabled), button.sidebar-group-title:active, .auth-ring-node:active { scale: none; filter: brightness(.92); }
+@media (prefers-reduced-motion: reduce) { :where(button, summary, [role="button"], a):active { scale: none !important; } }
