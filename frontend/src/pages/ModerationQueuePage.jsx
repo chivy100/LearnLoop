@@ -8,6 +8,7 @@ import PageHeader from '../components/ui/page-header.jsx';
 import EmptyState from '../components/ui/empty-state.jsx';
 import { SkeletonCardList } from '../components/ui/skeleton.jsx';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
+import AccessDenied from '../components/AccessDenied.jsx';
 import Button from '../components/ui/button.jsx';
 import StatusNotice from '../components/ui/status-notice.jsx';
 import Tabs from '../components/ui/tabs.jsx';
@@ -134,6 +135,10 @@ export default function ModerationQueuePage() {
     } finally {
       setBusyReportId(null);
     }
+  }
+
+  if (error?.response?.status === 403 && error.response.data?.error?.code === 'FORBIDDEN') {
+    return <AccessDenied refusal={{ reason: platform ? 'role' : 'group_staff', roles: ['platform_moderator'] }} />;
   }
 
   return (

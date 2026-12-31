@@ -33,6 +33,8 @@ export default function WatchlistsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [error, setError] = useState(null);
+
+  const [createError, setCreateError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -139,14 +141,14 @@ export default function WatchlistsPage() {
   async function create(event) {
     event.preventDefault();
     if (busy) return;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setCreateError(null);
     try {
       await marketApi.createWatchlist({ name: name.trim() });
       setName('');
       setCreateOpen(false);
       setNotice(t('Đã tạo danh sách theo dõi.'));
       await load();
-    } catch (next) { setError(next); } finally { setBusy(false); }
+    } catch (next) { setCreateError(next); } finally { setBusy(false); }
   }
 
   async function confirmDelete() {
@@ -339,14 +341,15 @@ export default function WatchlistsPage() {
         </div>
       )}
 
-      <Dialog open={createOpen} title={t('Tạo danh sách theo dõi')} onClose={() => setCreateOpen(false)}>
+      <Dialog open={createOpen} title={t('Tạo danh sách theo dõi')} onClose={() => { setCreateOpen(false); setCreateError(null); }}>
         <form className="grid gap-4" onSubmit={create}>
+          <CanonicalErrorAlert error={createError} />
           <label className="field" htmlFor="watchlist-new-name">
             <span>{t('Tên danh sách')}</span>
             <Input id="watchlist-new-name" name="watchlistNewName" required maxLength={120} placeholder={t('Ví dụ: Mục tiêu Backend 2027')} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <div className="button-row justify-end">
-            <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)}>{t('Hủy')}</Button>
+            <Button type="button" variant="secondary" onClick={() => { setCreateOpen(false); setCreateError(null); }}>{t('Hủy')}</Button>
             <Button type="submit" disabled={busy}>{t('Tạo danh sách')}</Button>
           </div>
         </form>

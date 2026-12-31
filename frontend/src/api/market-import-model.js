@@ -22,6 +22,7 @@ export const MARKET_IMPORT_STEPS = Object.freeze([
 
 export const MARKET_IMPORT_FIELDS = Object.freeze([
   Object.freeze({ value: 'title', label: t('Tiêu đề'), hint: t('Tên vị trí, bắt buộc, tối đa 255 ký tự') }),
+  Object.freeze({ value: 'company', label: t('Doanh nghiệp'), hint: t('Không bắt buộc, tối đa 200 ký tự') }),
   Object.freeze({ value: 'external_ref', label: t('URL nguồn'), hint: t('Bắt buộc, địa chỉ HTTP/HTTPS ổn định, tối đa 500 ký tự') }),
   Object.freeze({ value: 'collected_at', label: t('Thời điểm thu thập (UTC)'), hint: t('Ngày ghi nhận, định dạng ISO-8601') }),
   Object.freeze({ value: 'source_published_at', label: t('Thời điểm nguồn đăng'), hint: t('Không bắt buộc; để trống nếu chưa rõ độ mới') }),
@@ -37,6 +38,7 @@ export const MARKET_IMPORT_SKIP = '__skip__';
 
 const FIELD_VALUES = new Set(MARKET_IMPORT_FIELDS.map((field) => field.value));
 const HEADER_ALIAS_TO_CANONICAL = new Map([
+  ['company_name', 'company'],
   ['ingested_at', 'collected_at'],
   ['posted_at', 'source_published_at'],
   ['provenance_url', 'external_ref'],

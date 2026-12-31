@@ -1,10 +1,7 @@
 import { t } from '../../i18n/locale.js';
 
-const PLACEHOLDER_NAME_PATTERNS = [
-  /^(sample|demo)\b/iu,
-  /\bSYNTHETIC_DEMO\b/iu,
-  /^demo\s+(learner|org|platform|instructor|mentor|employer|group)/iu,
-];
+// Only the internal marker of fixtures: a person may really be called Demo or Sample.
+const PLACEHOLDER_NAME_PATTERNS = [/\bSYNTHETIC_DEMO\b/iu];
 
 const PLACEHOLDER_WORKSPACE_MAP = new Map([
   ['sample learning group', t('Không gian học tập minh họa')],
@@ -76,11 +73,12 @@ export function formatWorkspaceName(name) {
 export function cleanSyntheticTitle(title) {
   const trimmed = typeof title === 'string' ? title.trim() : '';
   if (!trimmed) return '';
-  const hadLeadingPrefix = /^(DEMO\s+|SYNTHETIC_DEMO\b|\(\s*SYNTHETIC_DEMO\s*\)|\(\s*sample\s*\))/iu.test(trimmed);
+  const hadLeadingPrefix = /^(DEMO\s|SYNTHETIC_DEMO\b|\(\s*SYNTHETIC_DEMO\s*\)|\(\s*sample\s*\))/u.test(trimmed);
   const cleaned = trimmed
     .replace(/\s*\(\s*SYNTHETIC_DEMO\s*\)/giu, '')
     .replace(/\s*\(\s*sample\s*\)/giu, '')
-    .replace(/^DEMO\s+/iu, '')
+    // Upper case only: it is the fixture tag, while "Demo" can be part of a real name.
+    .replace(/^DEMO\s+/u, '')
     .replace(/\bSYNTHETIC_DEMO\b/giu, '')
     .replace(/^\s*[:\-–—·]\s*/u, '')
     .replace(/\s{2,}/g, ' ')

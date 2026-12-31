@@ -237,6 +237,7 @@ test('creates draft org with audit and blocks non-Platform Admin', async () => {
       const q = sql.replace(/\s+/gu, ' ').trim();
       if (q.startsWith('SELECT id, public_id, status, CAST(token_version AS CHAR) AS token_version FROM users WHERE id = ? LIMIT 1')) return [[state.users[0]]];
       if (q.startsWith('SELECT role_code FROM platform_role_grants WHERE user_id = ? AND status =')) return [[...state.roles.map((role_code) => ({ role_code }))]];
+      if (q.startsWith('SELECT id FROM organizations WHERE name = ?')) return [params[0] === 'Taken Name' ? [{ id: 7 }] : []];
       if (q.startsWith('INSERT INTO organizations')) return [{ insertId: 55 }, []];
       throw new Error(`Unhandled SQL: ${q}`);
     },
@@ -252,6 +253,13 @@ test('creates draft org with audit and blocks non-Platform Admin', async () => {
   assert.equal(created.data.status, 'draft');
   assert.equal(created.data.name, 'Academy Beta');
   assert.equal(state.audit.length, 1);
+
+  // A name already in use is refused until the administrator says to use it anyway.
+  const sameName = { authContext: { userId: 1, tokenVersion: '3' }, name: 'Taken Name', requestId: null, stepUpPassword: 'correct horse' };
+  await assert.rejects(orgService.createDraft(sameName), (error) => error.statusCode === 409 && error.code === 'ORG_NAME_IN_USE');
+  assert.equal(state.audit.length, 1);
+  assert.equal((await orgService.createDraft({ ...sameName, allowDuplicateName: true })).statusCode, 201);
+  state.audit.length = 1;
 
   state.roles = ['learner'];
   await assert.rejects(

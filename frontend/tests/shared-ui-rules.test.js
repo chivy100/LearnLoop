@@ -43,6 +43,8 @@ test('refused fields are explained in the language of the app', () => {
   assert.equal(nativeValidationMessage(field('email', { typeMismatch: true })), 'Vui lòng nhập địa chỉ email hợp lệ.');
   assert.equal(nativeValidationMessage(field('number', { rangeOverflow: true }, { max: '100' })), 'Giá trị tối đa là 100.');
   assert.equal(nativeValidationMessage(field('date', { badInput: true })), 'Vui lòng nhập ngày hợp lệ.');
+  assert.match(nativeValidationMessage(field('date', { rangeUnderflow: true }, { min: '2027-09-01' })), /^Chọn ngày từ 1\/9\/2027 trở đi\.$/);
+  assert.match(nativeValidationMessage(field('date', { rangeOverflow: true }, { max: '2027-09-01' })), /^Chọn ngày từ 1\/9\/2027 trở về trước\.$/);
   assert.equal(nativeValidationMessage({ validity: { valid: true } }), '');
 });
 

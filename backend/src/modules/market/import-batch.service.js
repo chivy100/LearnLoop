@@ -67,7 +67,7 @@ function projectionErrorsForMappedRow(mapped, rowNumber = null) {
       message: 'Level must match a supported V1 career level',
     });
   }
-  for (const [field, maxLength] of [['location', 120], ['description', 2000]]) {
+  for (const [field, maxLength] of [['company', 200], ['location', 120], ['description', 2000]]) {
     const value = mapped[field];
     if (value !== undefined && value !== null && typeof value !== 'string') {
       errors.push({ ...prefix, code: 'INVALID_TYPE', field, issue: 'INVALID_TYPE', message: 'Field must be text' });
@@ -259,6 +259,7 @@ export function createMarketImportBatchService({ repository, auditWriter, now = 
         const posting = existingByUrl.get(String(row.validation.canonicalUrl ?? '').toLowerCase());
         if (!posting) return row;
         const knownContentDiffers = posting.title !== String(row.mapped.title ?? '').trim()
+          || (row.mapped.company !== undefined && (posting.companyName ?? null) !== (String(row.mapped.company).trim() || null))
           || (posting.locationLabel ?? null) !== (String(row.mapped.location ?? '').trim() || null)
           || (posting.descriptionSummary ?? null) !== (String(row.mapped.description ?? '').trim() || null);
         const comparisonComplete = !['role', 'level', 'skills_raw'].some((field) => String(row.mapped[field] ?? '').trim());
@@ -438,6 +439,7 @@ export function createMarketImportBatchService({ repository, auditWriter, now = 
           dataSourceId: batch.dataSourceId,
           importBatchId: batch.id,
           title: row.mapped.title.trim(),
+          companyName: String(row.mapped.company ?? '').trim() || null,
           canonicalRoleId: row.taxonomy?.role?.id ?? null,
           careerLevel: row.mapped.level || 'unspecified',
           geographyScope: source.geographyDefault,

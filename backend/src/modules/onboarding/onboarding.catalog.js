@@ -192,6 +192,22 @@ const RAW_CATALOG = Object.freeze([
     routePath: '/growth/profile',
   },
   {
+    key: 'tour.learner_safe_feedback',
+    kind: 'tour',
+    section: 'modules',
+    sectionLabel: 'Các phân hệ theo vai trò',
+    title: 'Gửi phản hồi an toàn',
+    description:
+      'Gửi góp ý hoặc khó khăn trong học tập cho tổ chức. Người nhận và người xử lý không thấy danh tính của bạn.',
+    actionGuide: Object.freeze([
+      'Đọc thông báo quyền riêng tư trước khi gửi: đây không phải ẩn danh tuyệt đối.',
+    ]),
+    roles: ['learner'],
+    capability: 'learning_support',
+    anchor: 'support.feedback',
+    routePath: '/orgs/:orgId/support/feedback',
+  },
+  {
     key: 'tour.learner_pulse_support',
     kind: 'tour',
     section: 'modules',
@@ -275,6 +291,22 @@ const RAW_CATALOG = Object.freeze([
     routePath: '/orgs/:orgId/reviews/evidence',
   },
   {
+    key: 'tour.shared_journals',
+    kind: 'tour',
+    section: 'modules',
+    sectionLabel: 'Các phân hệ theo vai trò',
+    title: 'Nhật ký người học chia sẻ với bạn',
+    description:
+      'Đọc các nhật ký mà người học đang chủ động cấp quyền cho bạn trong tổ chức này.',
+    actionGuide: Object.freeze([
+      'Nhật ký chỉ để đọc; người học thu hồi quyền thì mục đó không còn xem được.',
+    ]),
+    roles: ['instructor', 'mentor'],
+    capability: 'support_cases',
+    anchor: 'support.shared_journals',
+    routePath: '/orgs/:orgId/shared-journals',
+  },
+  {
     key: 'tour.instructor_education',
     kind: 'tour',
     section: 'modules',
@@ -340,6 +372,22 @@ const RAW_CATALOG = Object.freeze([
     capability: 'organization_members',
     anchor: 'organization.direct_assignment',
     routePath: '/orgs/:orgId/admin/members',
+  },
+  {
+    key: 'tour.org_education_structure',
+    kind: 'tour',
+    section: 'modules',
+    sectionLabel: 'Các phân hệ theo vai trò',
+    title: 'Cơ cấu đào tạo của tổ chức',
+    description:
+      'Tạo đơn vị, chương trình và khóa đào tạo, rồi thêm người học, giảng viên và cố vấn vào từng khóa.',
+    actionGuide: Object.freeze([
+      'Tạo đơn vị trước, sau đó đến chương trình và khóa đào tạo.',
+    ]),
+    roles: ['org_admin'],
+    capability: 'education_analytics',
+    anchor: 'education.structure',
+    routePath: '/orgs/:orgId/admin/education-structure',
   },
   {
     key: 'tour.org_audit_logs',

@@ -4,6 +4,7 @@ import Dialog from '../../components/ui/dialog.jsx';
 import { t } from '../../i18n/locale.js';
 import Button from '../../components/ui/button.jsx';
 import { communityApi } from '../../api/community.js';
+import { useUnsavedWarning } from '../../components/use-unsaved-warning.js';
 import Input from '../../components/ui/input.jsx';
 import { useAuth } from '../../auth/AuthProvider.jsx';
 import { cleanSyntheticTitle, formatWorkspaceName } from '../../components/ui/display-hygiene.js';
@@ -40,6 +41,8 @@ export default function CommunityDialogs({
   // An employer is an outside partner and cannot open an internal group, so that organization is not offered.
   const organizations = orgContexts.filter((context) => String(context.organizationStatus || '').toLowerCase() === 'approved' && hasInternalOrgRole(context.roles));
   const [sameName, setSameName] = useState(false);
+  // The composer keeps its text while closed, so the warning stays until the post is sent.
+  useUnsavedWarning(Boolean(form.body?.trim()));
   // The picked organization, else the current workspace, else the first one.
   const selectedOrganizationId = [form.organizationId, activeOrganizationPublicId, organizations[0]?.organizationPublicId]
     .find((id) => organizations.some((context) => context.organizationPublicId === id)) ?? '';

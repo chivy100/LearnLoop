@@ -37,7 +37,7 @@ export default function TourOverlay({
       aria-live="polite"
     >
       <Card
-        className="flex max-h-[46dvh] flex-col p-4 border border-teal-700/40 bg-surface shadow-xl sm:p-5 lg:max-h-[calc(100dvh-3rem)]"
+        className="ll-tour-card flex max-h-[46dvh] flex-col p-4 border border-teal-700/40 bg-surface shadow-xl sm:p-5 lg:max-h-[calc(100dvh-3rem)]"
         role="region"
         aria-label={t('Hướng dẫn LearnLoop, bước {value} trên {total}', { value: index + 1, total })}
       >
@@ -71,7 +71,7 @@ export default function TourOverlay({
         {/* The text scrolls on short screens; the step buttons below stay in view. */}
         <div className="min-h-0 overflow-y-auto" tabIndex={0} role="group" aria-label={t('Nội dung bước hướng dẫn')}>
         {sections.length > 1 && (
-          <nav className="mt-2.5 flex flex-wrap gap-1.5" aria-label={t('Các phần trong lượt hướng dẫn')}>
+          <nav className="ll-tour-sections mt-2.5 flex flex-wrap gap-1.5" aria-label={t('Các phần trong lượt hướng dẫn')}>
             {sections.map((section) => {
               const isActive = (step.section || 'modules') === section.key;
               return (

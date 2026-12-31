@@ -16,6 +16,7 @@ function explain({ reason, roles, organization }) {
       ? t('{name} đang tạm khóa nên chưa mở được các trang bên trong. Dữ liệu vẫn được giữ; bạn sẽ nhận thông báo khi tổ chức mở lại.', { name })
       : t('{name} chưa được duyệt nên chưa mở được các trang bên trong.', { name });
   }
+  if (reason === 'group_staff') return t('Trang này dành cho chủ nhóm và điều phối viên của nhóm.');
   const names = roles.map((role) => ORG_ROLE_LABELS_VI[role] ?? PLATFORM_ROLE_LABELS_VI[role]);
   return t('Trang này dành cho: {roles}. Vai trò hiện tại của bạn không mở được.', { roles: new Intl.ListFormat(intlLocale(), { type: 'disjunction' }).format(names) });
 }

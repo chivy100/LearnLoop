@@ -15,6 +15,7 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 - **CSRF Guard:** Mọi mutation dùng cookie (`login`, `refresh`, `logout`, `logout-all`) kiểm tra chặt `Origin`/`Referer` theo `CORS_ALLOWED_ORIGINS` **và** header tĩnh chống simple-form **`X-CSRF-Protection: 1`** (`403 CSRF_HEADER_MISSING`).
 - **Thứ tự Middleware trên route:** `requestId` → security headers (`helmet`) → rate limit *(trước khi đọc body)* → `authenticate` *(JWT và trạng thái sống trong DB)* → `requireRole` *(chỉ route theo vai trò nền tảng)* → parse JSON → `validate` hoặc schema `zod` → handler → service *(quyền theo tổ chức/nhóm và quyền sở hữu, trong cùng transaction qua `authz-tx.js`)* → `errorHandler` / `notFound` tập trung.
 - **Kiểm dữ liệu vào:** `http/middleware/validate.js` (cộng đồng, giáo dục, pulse, case hỗ trợ, onboarding) kiểm hình dạng, kiểu và trường được nhận, trả `422 VALIDATION_ERROR` kèm `details`; độ dài, trạng thái và quy tắc nghiệp vụ do service kiểm. Các nhóm route khác dùng schema `zod` trong module. Vì `validate` chạy trước service, một request vừa sai dữ liệu vừa thiếu quyền tổ chức sẽ nhận `422` trước.
+- **Không lưu đệm:** mọi phản hồi dưới `/api` kèm `Cache-Control: no-store`, vì có thể chứa dữ liệu cá nhân hoặc token đăng nhập.
 - **Step-Up Password:** Các hành động nhạy cảm (đóng tài khoản, thay đổi trạng thái org/user, exceptional access) yêu cầu xác nhận mật khẩu Argon2id ngay trong transaction.
 - **Password Policy V1:** tối thiểu `15` Unicode code points, không trim/truncate, kiểm tra NFC + blocklist mật khẩu yếu; hash Argon2id (`19 MiB`, `t=2`, `p=1`).
 - **Vai trò chuẩn (Canonical Roles):**
@@ -107,7 +108,7 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 | Method | Path | Role | Mô tả |
 |---|---|---|---|
 | `GET` | `/api/v1/admin/orgs` | `platform_admin` | Danh sách organization (phân trang, tìm kiếm, lọc status) |
-| `POST` | `/api/v1/admin/orgs` | `platform_admin` | Tạo draft organization |
+| `POST` | `/api/v1/admin/orgs` | `platform_admin` + Step-Up | Tạo draft organization. Trùng tên một tổ chức đã có trả `409 ORG_NAME_IN_USE`; gửi lại với `allowDuplicateName: true` để vẫn dùng tên đó |
 | `PATCH` | `/api/v1/admin/orgs/:orgId/status` | `platform_admin` + Step-Up | Duyệt, tạm khóa hoặc mở lại tổ chức (`approved`, `suspended`); mọi thành viên đang hoạt động nhận thông báo có tên tổ chức |
 | `POST` | `/api/v1/admin/orgs/:orgId/org-admins` | `platform_admin` | Gán Org Admin (không tự gán mình); người đang giữ vai trò khác trả `409 ROLE_REPLACEMENT_REQUIRED`, gửi lại với `replaceRoles: true` và `reason` |
 | `GET` | `/api/v1/admin/orgs/:orgId/org-admins` | `platform_admin` | Org Admin hiện tại của tổ chức |
@@ -147,7 +148,7 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 | `POST` | `/api/v1/market/reports/:reportId/interpret` | Public | Diễn giải báo cáo thị trường (**deterministic tiếng Việt** V1, `market-summary-v1`, không gọi Ollama; trả kèm `meta.ai`) |
 | `GET` | `/api/v1/market/taxonomy` | Public | Canonical roles, skills, aliases |
 | `GET` | `/api/v1/market/taxonomy/admin` | `platform_admin` | Danh mục đầy đủ để quản trị (`includeDeprecated`) |
-| `GET`/`POST`/`PATCH`/`DELETE` | `/api/v1/me/market/watchlists` (`/:watchlistId`, `/items`) | Bearer | CRUD watchlists cá nhân |
+| `GET`/`POST`/`PATCH`/`DELETE` | `/api/v1/me/market/watchlists` (`/:watchlistId`, `/items`) | Bearer | CRUD watchlists cá nhân. Đặt tên trùng một danh sách của mình trả `409 DUPLICATE_WATCHLIST_NAME`; thêm lại một mục đã có trả `409 WATCHLIST_ITEM_EXISTS` |
 | `GET`/`POST`/`PATCH` | `/api/v1/admin/market/data-sources` (`/:sourceId`) | `platform_admin` | Quản trị nguồn dữ liệu & chuyển trạng thái |
 | `POST` | `/api/v1/admin/market/import-batches` | `platform_admin` | Tạo batch import (`Idempotency-Key` bắt buộc) |
 | `POST` | `/api/v1/admin/market/import-batches/:batchId/preview` | `platform_admin` | Upload/preview CSV (`<= 5 MB`, `<= 5,000` rows, payload fingerprint v1) |
@@ -165,7 +166,7 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 
 > **Kích hoạt nguồn dữ liệu:** Kích hoạt một nguồn dữ liệu cần **người thứ hai**: Quản trị nền tảng đã tạo hoặc sửa phiếu thẩm định gần nhất không được tự kích hoạt (`403 SOURCE_SECOND_ADMIN_REQUIRED`); Quản trị nền tảng khác bấm kích hoạt. Áp dụng cả khi bật lại nguồn đang ẩn. Đăng ký, chấm, sửa, tạm ẩn, lưu trữ và từ chối vẫn chỉ cần một người. `GET /admin/market/data-sources/:sourceId` trả `needsAnotherAdminToActivate` cho người đang gọi.
 
-> Nhập CSV (V1): `title` và `external_ref` (URL tin gốc) là hai trường bắt buộc; cột không cần nhập chọn `__skip__`. Cấp bậc không hợp lệ hoặc trường vượt độ dài được gắn `invalid` ngay ở bước xem trước (`INVALID_CAREER_LEVEL`, `FIELD_TOO_LONG`). Cột `role` và `skills_raw` được đối chiếu với danh mục đã duyệt; nhiều kỹ năng cách nhau bằng dấu phẩy, chấm phẩy, gạch đứng hoặc xuống dòng. Tên không có trong danh mục không bị bỏ âm thầm: bước xem trước trả cảnh báo `ROLE_NOT_RECOGNIZED` hoặc `SKILLS_NOT_RECOGNIZED` kèm tên đó, tin vẫn nhập được nhưng không gắn tên ấy. Nếu danh mục đổi giữa hai bước, bước xác nhận trả `409 IMPORT_TAXONOMY_CHANGED` và không ghi gì.
+> Nhập CSV (V1): `title` và `external_ref` (URL tin gốc) là hai trường bắt buộc; cột không cần nhập chọn `__skip__`. Tên doanh nghiệp (`company`, cột `company_name` cũng được nhận) không bắt buộc, tối đa 200 ký tự. Cấp bậc không hợp lệ hoặc trường vượt độ dài được gắn `invalid` ngay ở bước xem trước (`INVALID_CAREER_LEVEL`, `FIELD_TOO_LONG`). Cột `role` và `skills_raw` được đối chiếu với danh mục đã duyệt; nhiều kỹ năng cách nhau bằng dấu phẩy, chấm phẩy, gạch đứng hoặc xuống dòng. Tên không có trong danh mục không bị bỏ âm thầm: bước xem trước trả cảnh báo `ROLE_NOT_RECOGNIZED` hoặc `SKILLS_NOT_RECOGNIZED` kèm tên đó, tin vẫn nhập được nhưng không gắn tên ấy. Nếu danh mục đổi giữa hai bước, bước xác nhận trả `409 IMPORT_TAXONOMY_CHANGED` và không ghi gì.
 >
 > Tệp CSV sai cú pháp trả `422` với `details[0]` gồm số dòng (`rowNumber`) và loại lỗi (`CSV_COLUMN_COUNT`, `CSV_QUOTE_NOT_CLOSED`, `CSV_QUOTE_MISPLACED`, `CSV_SYNTAX`); giao diện tự hủy lô vừa tạo. Ô bắt đầu như công thức bảng tính được lưu nguyên văn và kèm cảnh báo `FORMULA_CELL` ở bước xem trước.
 >
@@ -183,7 +184,7 @@ Tài liệu tóm tắt toàn bộ REST API đang chạy của backend LearnLoop.
 - **Career Goals & Gap Analysis:** `GET`/`POST /api/v1/growth/career-goals`, `PATCH`/`DELETE /api/v1/growth/career-goals/:goalId`, `GET /api/v1/growth/gap-analysis`, `POST /api/v1/growth/gap-analysis/ai-explain`
   - `gap-analysis` trả `items` (đối chiếu yêu cầu chuẩn của vai trò) và `market { real, demo }`, mỗi phần là `{ sampleSize, skills[] { canonicalSkillId, name, postings, sharePct, inProfile, required } }`: tối đa 10 kỹ năng được nhắc nhiều nhất trong tin đang hiển thị của vai trò, từ tin thật và từ tin minh họa, không cộng gộp hai loại.
 - **Roadmaps:** `GET`/`POST /api/v1/growth/roadmaps`, `PATCH`/`DELETE .../roadmaps/:roadmapId`, `GET`/`POST .../items`, `PUT .../items/order`, `PATCH`/`DELETE .../items/:itemId`
-- **Private Journals & Consent:** `GET`/`POST /api/v1/growth/journals`, `PATCH`/`DELETE .../journals/:journalId`, `GET`/`POST .../consents`, `POST /api/v1/growth/consents/:consentId/revoke`, `GET /api/v1/orgs/:orgId/shared-journals`, `GET /api/v1/orgs/:orgId/shared-journals/:journalId`
+- **Private Journals & Consent:** `GET`/`POST /api/v1/growth/journals`, `PATCH`/`DELETE .../journals/:journalId`, `GET`/`POST .../consents`, `POST /api/v1/growth/consents/:consentId/revoke`, `GET /api/v1/orgs/:orgId/shared-journals`, `GET /api/v1/orgs/:orgId/shared-journals/:journalId`. Mỗi mục nhật ký của chủ sở hữu có `isShared` (đang có người được xem hay không)
 
 ### 3.6. Learning Support, Pulses & Exceptional Access
 | Method | Path | Role | Mô tả |
@@ -260,6 +261,8 @@ Mounted under `/api/v1/orgs`:
 | `PATCH` | `/api/v1/onboarding/progress` | Bearer | Cập nhật `complete_step`, `skip_step`, `dismiss_major_tour`, `replay` |
 | `POST` | `/api/v1/onboarding/contextual-dismissals` | Bearer | Lưu tắt contextual hint theo user + context scope |
 
+Bước hướng dẫn mở một trang của tổ chức (đường dẫn có `:orgId`) chỉ được trả về khi đang ở không gian tổ chức.
+
 ### 3.10. Thông báo trong ứng dụng
 
 Mỗi mục có `id`, `event`, `params`, `organization` (`publicId`, `name`, hoặc `null`), `createdAt`, `read`. Giao diện dịch `event` sang câu chữ; máy chủ không gửi câu có sẵn. V1 không gửi email cho các sự kiện này.
@@ -283,6 +286,8 @@ Mỗi mục có `id`, `event`, `params`, `organization` (`publicId`, `name`, ho�
 | `PLATFORM_ROLE_DECISION_WAITING`, `PLATFORM_ROLE_REQUEST_DECIDED`, `PLATFORM_ROLE_GRANTED`, `PLATFORM_ROLE_REVOKED` | Quản trị viên nền tảng; người được cấp hoặc bị thu hồi quyền |
 
 Thông báo không chứa tên người thao tác, lý do do nhân sự nhập, hay bất cứ điều gì về người gửi phản hồi. Người gửi phản hồi thấy tin mới qua `feedbackUpdates`, được tính lúc đọc bằng định danh giả, không lưu liên kết giữa người gửi và hồ sơ.
+
+Riêng `CONTENT_MODERATED` có thêm `excerpt`: tối đa 80 ký tự đầu (tiêu đề bài, hoặc nội dung bình luận) của chính người nhận, để họ biết nội dung nào bị xử lý.
 
 ### Nhật ký kiểm toán
 

@@ -66,7 +66,7 @@ export function parseOrgMembershipRolesUpdateBody(payload) {
 }
 
 // --- Platform Admin schemas ---
-export const createOrgBodySchema = z.object({ name: z.string().trim().min(1).max(200), stepUpPassword }).strict();
+export const createOrgBodySchema = z.object({ name: z.string().trim().min(1).max(200), stepUpPassword, allowDuplicateName: z.boolean().optional() }).strict();
 export const orgStatusBodySchema = z.object({ status: z.enum(['approved', 'suspended']), reason, stepUpPassword }).strict();
 export const orgAdminBodySchema = z.object({ userId: uuid, stepUpPassword, replaceRoles: z.boolean().optional(), reason: reason.optional() }).strict();
 export const orgAdminRevokeBodySchema = z.object({ userId: uuid, reason, stepUpPassword, communityOwnerSuccessors }).strict();

@@ -84,7 +84,11 @@ export const ERROR_MESSAGES_VI = Object.freeze({
   TOKEN_INVALID_OR_EXPIRED: t('Liên kết hoặc phiên xác thực không hợp lệ hoặc đã hết hạn.'),
   SESSION_REVOKED: t('Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.'),
   TOKEN_REUSE_DETECTED: t('Phát hiện sử dụng lại phiên cũ. Vui lòng đăng nhập lại để bảo vệ tài khoản.'),
-  VALIDATION_ERROR: t('Vui lòng kiểm tra lại các trường thông tin được đánh dấu.'),
+  VALIDATION_ERROR: t('Thông tin chưa hợp lệ. Vui lòng kiểm tra lại.'),
+  UNSAFE_URL_SCHEME: t('Liên kết phải bắt đầu bằng http:// hoặc https://.'),
+  NOT_YOUR_CLASS: t('Hãy chọn một khóa bạn đang học.'),
+  CLASS_REQUIRED: t('Hãy chọn khóa mà nội dung này nói về.'),
+  ORG_NAME_IN_USE: t('Đã có tổ chức trùng tên. Nếu vẫn muốn tạo, hãy nhập lại mật khẩu rồi bấm "Vẫn tạo bản nháp trùng tên".'),
   WEAK_OR_BLOCKED_PASSWORD: t('Vui lòng chọn mật khẩu đáp ứng yêu cầu bảo mật.'),
   ACCOUNT_PENDING_VERIFICATION: t('Vui lòng xác minh email trước khi đăng nhập.'),
   ACCOUNT_SUSPENDED: t('Tài khoản này hiện đang bị tạm khóa và không thể truy cập LearnLoop.'),
@@ -102,6 +106,7 @@ export const ERROR_MESSAGES_VI = Object.freeze({
   RECUSAL_REQUIRED: t('Bạn có liên quan đến việc này nên một người khác phải quyết định.'),
   SOURCE_SECOND_ADMIN_REQUIRED: t('Một Quản trị nền tảng khác phải kích hoạt nguồn do bạn tạo hoặc sửa gần nhất.'),
   WATCHLIST_ITEM_EXISTS: t('Mục này đã có trong danh sách theo dõi.'),
+  DUPLICATE_WATCHLIST_NAME: t('Bạn đã có một danh sách theo dõi trùng tên này. Hãy đặt tên khác.'),
   APPROVAL_REQUIRED: t('Cấp quyền nền tảng cần hai phê duyệt. Hãy gửi đề nghị ở mục "Quyền nền tảng".'),
   QUORUM_UNAVAILABLE: t('Không đủ người duyệt độc lập để quyết định việc này.'),
   OPERATOR_APPROVAL_REQUIRED: t('Đề nghị này phải do người vận hành máy chủ duyệt.'),
@@ -227,6 +232,24 @@ const CONFLICT_MESSAGES_VI = Object.freeze({
   'The roadmap changed; reload items before reordering': t('Lộ trình đã thay đổi. Hãy tải lại rồi sắp xếp.'),
 });
 
+// Names of the request fields a person typed into, so a refusal can say which one to look at.
+const FIELD_LABELS_VI = Object.freeze({
+  name: t('Tên'), displayName: t('Họ và tên'), title: t('Tiêu đề'), body: t('Nội dung'), reason: t('Lý do'), email: t('Email'),
+  code: t('Mã'), description: t('Mô tả'), notes: t('Ghi chú'), progressNote: t('Ghi chú'), topic: t('Chủ đề'), bio: t('Giới thiệu'),
+  headline: t('Dòng giới thiệu ngắn'), evidenceUrl: t('Liên kết minh chứng'), evidenceReferenceUrl: t('Liên kết minh chứng'), referenceUrl: t('Liên kết tham chiếu'),
+  startDate: t('Ngày bắt đầu'), endDate: t('Ngày kết thúc'), dateFrom: t('Từ ngày'), dateTo: t('Đến ngày'), from: t('Từ ngày'), to: t('Đến ngày'),
+  completedOn: t('Ngày hoàn thành'), proposedTerm: t('Tên đề xuất'), outcome: t('Kết quả'),
+});
+
+/** The sentence for a refused entry: it names the fields when the server says which ones they are. */
+function invalidEntry(details) {
+  const labels = [...new Set((Array.isArray(details) ? details : [])
+    .map((item) => String(item?.field ?? '').split('.').at(-1))
+    .filter((field) => Object.hasOwn(FIELD_LABELS_VI, field))
+    .map((field) => FIELD_LABELS_VI[field]))];
+  return labels.length ? t('Thông tin chưa hợp lệ. Hãy kiểm tra: {fields}.', { fields: labels.join(', ') }) : null;
+}
+
 const DEFAULT_FALLBACK_VI = t('Đã xảy ra lỗi. Vui lòng thử lại.');
 
 /** Some refusals are about something the person can go and fix, so the server names it. */
@@ -259,7 +282,8 @@ export function localizeCanonicalError(error, explicitMessage) {
     const reason = error.response.data.error.message;
     return Object.hasOwn(CONFLICT_MESSAGES_VI, reason) ? CONFLICT_MESSAGES_VI[reason] : t('Thao tác xung đột với dữ liệu hiện có. Vui lòng tải lại trang và kiểm tra.');
   }
-  const named = namedReason(code, error?.response?.data?.error?.details);
+  const named = namedReason(code, error?.response?.data?.error?.details)
+    ?? (code === 'VALIDATION_ERROR' ? invalidEntry(error.response.data.error.details) : null);
   if (named) return named;
   if (code && Object.hasOwn(ERROR_MESSAGES_VI, code)) {
     return ERROR_MESSAGES_VI[code];

@@ -9,8 +9,8 @@ export async function listPlatformResources(client, path, query, { signal } = {}
   return { items: response.data.data, pagination: response.data.pagination };
 }
 
-export const postPlatformOrganization = (client, { name, stepUpPassword }) =>
-  client.post('/admin/orgs', { name, stepUpPassword }).then(dataOf);
+export const postPlatformOrganization = (client, { name, stepUpPassword, allowDuplicateName }) =>
+  client.post('/admin/orgs', { name, stepUpPassword, ...(allowDuplicateName ? { allowDuplicateName: true } : {}) }).then(dataOf);
 
 export const patchPlatformOrganizationStatus = (client, organizationPublicId, { status, reason, stepUpPassword }) =>
   client.patch(`/admin/orgs/${encodeURIComponent(organizationPublicId)}/status`, { status, reason, stepUpPassword }).then(dataOf);

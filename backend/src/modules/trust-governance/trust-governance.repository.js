@@ -313,6 +313,11 @@ export function createTrustGovernanceRepository() {
       return rows[0] ?? null;
     },
 
+    async findOrganizationByName(tx, name) {
+      const [rows] = await tx.execute('SELECT id FROM organizations WHERE name = ? LIMIT 1', [name]);
+      return rows[0] ?? null;
+    },
+
     async insertDraftOrganization(tx, { publicId, slug, name, createdByUserId }) {
       const [result] = await tx.execute(
         `INSERT INTO organizations (public_id, slug, name, status, created_by_user_id)

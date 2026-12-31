@@ -1086,7 +1086,9 @@ export function createGrowthRepository() {
       const cursorClause = decoded ? ' AND (created_at < ? OR (created_at = ? AND id < ?))' : '';
       if (decoded) params.push(decoded[0], decoded[0], decoded[1]);
       params.push(limit + 1);
-      const select = `SELECT id, title, body, is_private, created_at, updated_at
+      // `is_shared` says whether anyone may read the entry now, so the list never calls a shared one private.
+      const select = `SELECT id, title, body, is_private, created_at, updated_at,
+                  EXISTS (SELECT 1 FROM consent_records c WHERE c.learning_journal_id = learning_journals.id AND c.status = 'active') AS is_shared
              FROM learning_journals
             WHERE owner_user_id = ?${cursorClause}`;
       if (list) return runListQuery(tx, select, params.slice(0, -1), list);

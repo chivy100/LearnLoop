@@ -43,6 +43,7 @@ export default function PlatformOrganizationsPage() {
 
   const [newOrgName, setNewOrgName] = useState('');
   const [createPassword, setCreatePassword] = useState('');
+  const [sameName, setSameName] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
   const [actionNotice, setActionNotice] = useState('');
@@ -98,12 +99,14 @@ export default function PlatformOrganizationsPage() {
     setActionError(null);
     setActionNotice('');
     try {
-      const created = await createPlatformOrganization({ name: newOrgName.trim(), stepUpPassword: createPassword });
+      const created = await createPlatformOrganization({ name: newOrgName.trim(), stepUpPassword: createPassword, allowDuplicateName: sameName === newOrgName.trim() });
+      setSameName('');
       setNewOrgName('');
       setActionNotice(t('Đã tạo tổ chức nháp "{name}".', { name: created.name }));
       await reload();
       setSelectedOrgId(created.organizationId);
     } catch (requestError) {
+      if (requestError?.response?.data?.error?.code === 'ORG_NAME_IN_USE') setSameName(newOrgName.trim());
       setActionError(requestError);
     } finally {
       setCreatePassword('');
@@ -182,7 +185,7 @@ export default function PlatformOrganizationsPage() {
         <form className="mt-3 grid gap-3 sm:grid-cols-3" onSubmit={handleCreateOrg} aria-busy={actionBusy}>
           <label className="field"><span>{t('Tên tổ chức')}</span><Input name="platform_organizations_f1" autoComplete="off" value={newOrgName} maxLength={200} onChange={(event) => setNewOrgName(event.target.value)} required disabled={actionBusy} /></label>
           <label className="field"><span>{t('Mật khẩu xác nhận')}</span><Input name="platform_organizations_f2" type="password" autoComplete="current-password" value={createPassword} onChange={(event) => setCreatePassword(event.target.value)} required disabled={actionBusy} /></label>
-          <div className="flex items-end"><Button type="submit" wide disabled={actionBusy || !newOrgName.trim() || !createPassword}>{actionBusy ? t('Đang lưu…') : t('Tạo bản nháp')}</Button></div>
+          <div className="flex items-end"><Button type="submit" wide disabled={actionBusy || !newOrgName.trim() || !createPassword}>{actionBusy ? t('Đang lưu…') : sameName && sameName === newOrgName.trim() ? t('Vẫn tạo bản nháp trùng tên') : t('Tạo bản nháp')}</Button></div>
         </form>
       </section>
 

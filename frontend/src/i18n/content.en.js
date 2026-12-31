@@ -156,4 +156,13 @@ export const CONTENT_EN = Object.freeze({
   'Không gian tổ chức sẽ thay đổi bộ công cụ hiển thị. Không gian cá nhân luôn được tách biệt rõ ràng.': 'The organization workspace changes the tools shown. Your Personal workspace is always kept clearly separate.',
   'Yêu cầu hướng dẫn không hợp lệ.': 'The guide request is not valid.',
   'Trạng thái hướng dẫn đã thay đổi. Vui lòng tải lại trang và thử lại.': 'The guide state has changed. Reload the page and try again.',
+  'Gửi phản hồi an toàn': 'Send safe feedback',
+  'Gửi góp ý hoặc khó khăn trong học tập cho tổ chức. Người nhận và người xử lý không thấy danh tính của bạn.': 'Send a suggestion or a learning difficulty to your organization. The recipient and the handler do not see who you are.',
+  'Đọc thông báo quyền riêng tư trước khi gửi: đây không phải ẩn danh tuyệt đối.': 'Read the privacy notice before sending: this is not absolute anonymity.',
+  'Nhật ký người học chia sẻ với bạn': 'Journals learners shared with you',
+  'Đọc các nhật ký mà người học đang chủ động cấp quyền cho bạn trong tổ chức này.': 'Read the journals learners are currently sharing with you in this organization.',
+  'Nhật ký chỉ để đọc; người học thu hồi quyền thì mục đó không còn xem được.': 'Journals are read-only; once a learner withdraws access, the entry can no longer be read.',
+  'Cơ cấu đào tạo của tổ chức': 'The organization\'s training structure',
+  'Tạo đơn vị, chương trình và khóa đào tạo, rồi thêm người học, giảng viên và cố vấn vào từng khóa.': 'Create units, programmes and cohorts, then add learners, instructors and mentors to each cohort.',
+  'Tạo đơn vị trước, sau đó đến chương trình và khóa đào tạo.': 'Create a unit first, then a programme and a cohort.',
 });

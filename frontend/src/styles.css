@@ -2911,3 +2911,25 @@ a[href]:not(.button, .ll-hero-primary, .ll-hero-secondary):active { filter: brig
 .ll-open { animation: ll-open .32s ease-out; }
 @keyframes ll-open { from { max-height: 0; margin-block: 0; opacity: 0; overflow: hidden; } to { max-height: 16rem; overflow: hidden; } }
 @media (prefers-reduced-motion: reduce) { .ll-open { animation: none; } }
+
+/* Sign-in header on phones: its backdrop must not clip the display options that open below it */
+@media (max-width: 639px) {
+  .auth-brand-panel { overflow: visible; z-index: 30; }
+  .auth-brand-panel::before { inset: 0; animation: none; }
+}
+
+/* A heading that only receives focus so reading continues there needs no ring; it looked like a text box */
+:is(h1, h2, h3)[tabindex="-1"]:focus, :is(h1, h2, h3)[tabindex="-1"]:focus-visible { outline: none; }
+
+/* Case stages wrap on phones so the names never run into each other */
+@media (max-width: 639px) {
+  .ll-stages { flex-wrap: wrap; }
+  .ll-stages li { flex: 1 1 30%; overflow-wrap: anywhere; }
+}
+
+/* Short screens: the tour keeps the section names on one scrolling row so the explanation stays readable */
+@media (max-height: 700px) {
+  .ll-tour-card { max-height: 62dvh; }
+  .ll-tour-sections { flex-wrap: nowrap; overflow-x: auto; }
+  .ll-tour-sections > button { flex: none; }
+}

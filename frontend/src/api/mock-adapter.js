@@ -2947,15 +2947,18 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
         { key: 'tour.learner_watchlists', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Danh sách theo dõi cá nhân', description: 'Lưu lại vị trí, vai trò và kỹ năng bạn quan tâm để theo dõi tập trung.', roles: ['learner'], capability: 'market_insights', anchor: 'market.watchlists', routePath: '/market/watchlists' },
         { key: 'tour.learner_market_reports', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Báo cáo thị trường và từ điển kỹ năng', description: 'Xem biểu đồ kỹ năng nổi bật theo vai trò và tra cứu Từ điển kỹ năng chuẩn.', roles: ['learner'], capability: 'market_insights', anchor: 'market.aggregate_insights', routePath: '/market/reports' },
         { key: 'tour.learning_growth', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Hồ sơ kỹ năng, mục tiêu, lộ trình và minh chứng', description: 'Thiết lập mục tiêu nghề nghiệp, phân tích Khoảng cách kỹ năng, Lộ trình học và Tự đánh giá kỹ năng.', roles: ['learner'], capability: 'learning_growth', anchor: 'growth.career_goals', routePath: '/growth/profile' },
+        { key: 'tour.learner_safe_feedback', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Gửi phản hồi an toàn', description: 'Gửi góp ý hoặc khó khăn trong học tập cho tổ chức. Người nhận và người xử lý không thấy danh tính của bạn.', roles: ['learner'], capability: 'learning_support', anchor: 'support.feedback', routePath: '/orgs/:orgId/support/feedback' },
         { key: 'tour.learner_pulse_support', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Check-in học tập và theo dõi phản hồi', description: 'Ghi nhận mức độ tự tin định kỳ và theo dõi tiến trình hỗ trợ.', roles: ['learner'], capability: 'learning_support', anchor: 'growth.pulses', routePath: '/growth/pulses' },
         { key: 'tour.learner_feedback_cases', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Hồ sơ phản hồi của tôi', description: 'Theo dõi trạng thái và phản hồi từ người phụ trách.', roles: ['learner'], capability: 'learning_support', anchor: 'support.my_cases', routePath: '/me/feedback-cases' },
         { key: 'tour.learner_community', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Cộng đồng học tập và nhóm trao đổi', description: 'Khám phá nhóm học tập, đăng bài, bình luận 2 cấp và thả cảm xúc bật/tắt.', roles: ['learner'], capability: 'community', anchor: 'app.community', routePath: '/community' },
         { key: 'tour.support_queue', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Hàng đợi hỗ trợ người học', description: 'Tiếp nhận, lọc theo trạng thái và phản hồi hồ sơ học tập trong tổ chức.', roles: ['instructor', 'mentor'], capability: 'support_cases', anchor: 'support.case_queue', routePath: '/orgs/:orgId/support/cases' },
         { key: 'tour.evidence_review', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Duyệt minh chứng kỹ năng', description: 'Kiểm tra minh chứng người học chia sẻ với tổ chức, phê duyệt hoặc yêu cầu bổ sung.', roles: ['instructor', 'mentor'], capability: 'evidence_review', anchor: 'organization.evidence_review', routePath: '/orgs/:orgId/reviews/evidence' },
+        { key: 'tour.shared_journals', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Nhật ký người học chia sẻ với bạn', description: 'Đọc các nhật ký mà người học đang chủ động cấp quyền cho bạn trong tổ chức này.', roles: ['instructor', 'mentor'], capability: 'support_cases', anchor: 'support.shared_journals', routePath: '/orgs/:orgId/shared-journals' },
         { key: 'tour.instructor_education', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Phân tích giáo dục theo nhóm', description: 'Xem báo cáo tổng hợp bảo vệ quyền riêng tư khi chưa đủ 10 người đóng góp.', roles: ['instructor'], capability: 'education_analytics', anchor: 'education.analytics', routePath: '/orgs/:orgId/education/analytics' },
         { key: 'tour.instructor_proposals', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Đề xuất cải tiến và Bạn nói – Chúng tôi thực hiện', description: 'Chuyển các tín hiệu lặp lại thành đề xuất cải tiến chương trình.', roles: ['instructor'], capability: 'education_analytics', anchor: 'education.proposals', routePath: '/orgs/:orgId/education/proposals' },
         { key: 'tour.mentor_yswd', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Bạn nói – Chúng tôi thực hiện (chỉ đọc)', description: 'Theo dõi cải tiến đã công bố. Vai trò Cố vấn không truy cập phân tích giáo dục chi tiết.', roles: ['mentor'], capability: 'education_yswd', anchor: 'education.yswd', routePath: '/orgs/:orgId/education/proposals' },
         { key: 'tour.organization_members', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Quản lý thành viên tổ chức', description: 'Phân công trực tiếp vai trò cho tài khoản đã xác minh email trong tổ chức.', roles: ['org_admin'], capability: 'organization_members', anchor: 'organization.direct_assignment', routePath: '/orgs/:orgId/admin/members' },
+        { key: 'tour.org_education_structure', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Cơ cấu đào tạo của tổ chức', description: 'Tạo đơn vị, chương trình và khóa đào tạo, rồi thêm người học, giảng viên và cố vấn vào từng khóa.', roles: ['org_admin'], capability: 'education_analytics', anchor: 'education.structure', routePath: '/orgs/:orgId/admin/education-structure' },
         { key: 'tour.org_audit_logs', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Nhật ký kiểm toán tổ chức', description: 'Tra cứu lịch sử phân quyền và thao tác quản trị quan trọng.', roles: ['org_admin'], capability: 'organization_audit', anchor: 'organization.audit_logs', routePath: '/orgs/:orgId/admin/audit-logs' },
         { key: 'tour.org_admin_cases', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Hàng đợi hỗ trợ trong tổ chức', description: 'Giám sát và phối hợp xử lý các hồ sơ hỗ trợ học tập.', roles: ['org_admin'], capability: 'support_cases', anchor: 'support.case_queue', routePath: '/orgs/:orgId/support/cases' },
         { key: 'tour.org_admin_analytics', kind: 'tour', section: 'modules', sectionLabel: 'Các phân hệ theo vai trò', title: 'Phân tích giáo dục tổ chức', description: 'Theo dõi chỉ số tổng hợp đáp ứng ngưỡng riêng tư tối thiểu 10 người đóng góp.', roles: ['org_admin'], capability: 'education_analytics', anchor: 'education.analytics', routePath: '/orgs/:orgId/education/analytics' },
@@ -2981,7 +2984,7 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
         { key: 'tour.workflow_group_mod', kind: 'tour', section: 'workflows', sectionLabel: 'Quy trình sử dụng chính', title: 'Chu trình Tiếp nhận → Xử lý đúng phạm vi', description: 'Chỉ xử lý nội dung thuộc nhóm được giao và chuyển cấp nếu vượt phạm vi.', roles: ['group_moderator'], capability: 'group_moderation', anchor: 'community.group_moderation', routePath: '/community/groups/:groupId/moderation' },
       ];
       const tourDefs = fullTourDefs
-        .filter((entry) => entry.roles.some((r) => roleSet.has(r)))
+        .filter((entry) => entry.roles.some((r) => roleSet.has(r)) && (contextType === 'organization' || !entry.routePath?.includes(':orgId')))
         .map(({ roles: _r, ...rest }) => rest);
       const steps = tourDefs.map((step) => ({ ...step, progressStatus: progress?.steps?.[step.key] || null }));
       const completedTourSteps = steps.filter((s) => s.progressStatus === 'completed').length;
@@ -3095,15 +3098,18 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
         ['tour.learner_watchlists', ['learner']],
         ['tour.learner_market_reports', ['learner']],
         ['tour.learning_growth', ['learner']],
+        ['tour.learner_safe_feedback', ['learner']],
         ['tour.learner_pulse_support', ['learner']],
         ['tour.learner_feedback_cases', ['learner']],
         ['tour.learner_community', ['learner']],
         ['tour.support_queue', ['instructor', 'mentor']],
         ['tour.evidence_review', ['instructor', 'mentor']],
+        ['tour.shared_journals', ['instructor', 'mentor']],
         ['tour.instructor_education', ['instructor']],
         ['tour.instructor_proposals', ['instructor']],
         ['tour.mentor_yswd', ['mentor']],
         ['tour.organization_members', ['org_admin']],
+        ['tour.org_education_structure', ['org_admin']],
         ['tour.org_audit_logs', ['org_admin']],
         ['tour.org_admin_cases', ['org_admin']],
         ['tour.org_admin_analytics', ['org_admin']],
@@ -3128,7 +3134,8 @@ export function createMockAdapter(axios, { latencyMs = 80, scenarioForRequest = 
         ['tour.workflow_platform_mod', ['platform_moderator']],
         ['tour.workflow_group_mod', ['group_moderator']],
       ];
-      const allKeys = roleKeys.filter(([, roles]) => roles.some((r) => roleSet.has(r))).map(([key]) => key);
+      // The feedback step opens an organization page, so it is part of the tour only inside an organization.
+      const allKeys = roleKeys.filter(([key, roles]) => roles.some((r) => roleSet.has(r)) && (contextType === 'organization' || key !== 'tour.learner_safe_feedback')).map(([key]) => key);
       let onboardingStatus = progress.latestCompletedVersion ? 'COMPLETED' : 'IN_PROGRESS';
       if (body.action === 'start_tour' || body.action === 'pause_tour') {
         if (onboardingStatus !== 'COMPLETED') {

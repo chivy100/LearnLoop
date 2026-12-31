@@ -134,13 +134,14 @@ export function createMarketImportBatchRepository({ dbGateway, logger = null } =
       if (!Array.isArray(rows) || rows.length === 0) return;
       for (let offset = 0; offset < rows.length; offset += 100) {
         const chunk = rows.slice(offset, offset + 100);
-        const values = chunk.map(() => '(?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, UTC_TIMESTAMP(3)), ?, ?, ?, ?, ?)').join(', ');
+        const values = chunk.map(() => '(?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, UTC_TIMESTAMP(3)), ?, ?, ?, ?, ?)').join(', ');
         const params = [];
         for (const row of chunk) {
           params.push(
             row.dataSourceId,
             row.importBatchId,
             row.title,
+            row.companyName ?? null,
             row.canonicalRoleId ?? null,
             row.careerLevel,
             row.geographyScope,
@@ -157,7 +158,7 @@ export function createMarketImportBatchRepository({ dbGateway, logger = null } =
         }
         const [result] = await tx.execute(
           `INSERT INTO job_postings
-            (data_source_id, import_batch_id, external_record_id, title, canonical_role_id,
+            (data_source_id, import_batch_id, external_record_id, title, company_name, canonical_role_id,
              career_level, geography_scope, location_label, description_summary, source_url,
              collected_at, source_published_at, freshness_status, dedup_fingerprint, source_url_fingerprint, fingerprint_version)
            VALUES ${values}`,
@@ -317,7 +318,7 @@ export function createMarketImportBatchRepository({ dbGateway, logger = null } =
         const chunk = uniqueUrls.slice(offset, offset + 200);
         const placeholders = chunk.map(() => '?').join(', ');
         const [rows] = await tx.execute(
-          `SELECT source_url, title, location_label, description_summary
+          `SELECT source_url, title, company_name, location_label, description_summary
            FROM job_postings
            WHERE data_source_id = ? AND source_url IN (${placeholders})${lockClause}`,
           [normalizeMarketSourceId(sourceId), ...chunk],
@@ -325,6 +326,7 @@ export function createMarketImportBatchRepository({ dbGateway, logger = null } =
         results.push(...rows.map((row) => Object.freeze({
           sourceUrl: row.source_url,
           title: row.title,
+          companyName: row.company_name,
           locationLabel: row.location_label,
           descriptionSummary: row.description_summary,
         })));

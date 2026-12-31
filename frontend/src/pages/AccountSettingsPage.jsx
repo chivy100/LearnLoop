@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
+import ActionDialog from '../features/community/ActionDialog.jsx';
 import Button from '../components/ui/button.jsx';
 import { Card } from '../components/ui/card.jsx';
 import ChangePasswordSection from '../features/account/ChangePasswordSection.jsx';
@@ -25,6 +26,7 @@ export default function AccountSettingsPage() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [confirmingAll, setConfirmingAll] = useState(false);
 
   async function endSession(allDevices) {
     setBusy(true);
@@ -68,8 +70,18 @@ export default function AccountSettingsPage() {
         <CanonicalErrorAlert error={error} />
         <div className="button-row">
           <Button variant="secondary" onClick={() => endSession(false)} disabled={busy}>{t('Đăng xuất')}</Button>
-          <Button variant="danger" onClick={() => endSession(true)} disabled={busy}>{t('Đăng xuất trên mọi thiết bị')}</Button>
+          <Button variant="danger" onClick={() => setConfirmingAll(true)} disabled={busy}>{t('Đăng xuất trên mọi thiết bị')}</Button>
         </div>
+        {confirmingAll && (
+          <ActionDialog
+            danger
+            title={t('Đăng xuất trên mọi thiết bị?')}
+            description={t('Mọi phiên đăng nhập của bạn, kể cả phiên này, sẽ kết thúc. Bạn cần đăng nhập lại trên từng thiết bị.')}
+            confirmLabel={t('Đăng xuất tất cả')}
+            onConfirm={() => endSession(true)}
+            onClose={() => setConfirmingAll(false)}
+          />
+        )}
       </section>
 
       <CloseAccountSection />

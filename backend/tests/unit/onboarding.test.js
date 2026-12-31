@@ -210,6 +210,9 @@ test('full Cohort A lifecycle: PENDING -> start step 0 -> partial -> pause -> au
   const tourSteps = initial.filteredSteps.filter((s) => s.kind === 'tour');
   assert.equal(tourSteps[0].key, 'tour.intro');
   assert.equal(tourSteps[0].section, 'welcome');
+  // Outside an organization there is no organization page to open, so no step points at one.
+  assert.ok(createOnboardingCatalogPort().listForRoles(['learner']).some((s) => s.key === 'tour.learner_safe_feedback'));
+  assert.deepEqual(tourSteps.filter((s) => s.routePath.includes(':orgId')), []);
 
   // 2. start_tour => stays PENDING (never jumps to COMPLETED, skips 0 steps)
   const started = await service.updateProgress({

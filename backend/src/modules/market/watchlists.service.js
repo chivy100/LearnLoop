@@ -9,8 +9,9 @@ function actorId(context) {
 }
 function missing() { return new AppError({ statusCode: 404, code: 'RESOURCE_NOT_FOUND', message: 'Watchlist was not found' }); }
 function conflict() { return new AppError({ statusCode: 409, code: 'WATCHLIST_ITEM_EXISTS', message: 'This item is already in the watchlist' }); }
-function mapWriteError(error) {
-  if (error?.code === 'ER_DUP_ENTRY') throw conflict();
+function nameTaken() { return new AppError({ statusCode: 409, code: 'DUPLICATE_WATCHLIST_NAME', message: 'You already have a watchlist with this name' }); }
+function mapWriteError(error, duplicate = conflict) {
+  if (error?.code === 'ER_DUP_ENTRY') throw duplicate();
   if (error?.code === 'ER_NO_REFERENCED_ROW_2') throw new AppError({ statusCode: 422, code: 'INVALID_REFERENCE', message: 'The selected market item is unavailable' });
   throw error;
 }
@@ -30,7 +31,7 @@ export function createWatchlistsService({ repository } = {}) {
     },
     async create({ authContext, payload } = {}) {
       const ownerId = actorId(authContext); const { name } = parse(watchlistCreateSchema, payload);
-      try { return await repository.withTransaction((tx) => repository.create(tx, ownerId, name)); } catch (error) { return mapWriteError(error); }
+      try { return await repository.withTransaction((tx) => repository.create(tx, ownerId, name)); } catch (error) { return mapWriteError(error, nameTaken); }
     },
     async get({ authContext, watchlistId } = {}) {
       const ownerId = actorId(authContext); const id = parse(watchlistIdSchema, watchlistId);
@@ -38,7 +39,7 @@ export function createWatchlistsService({ repository } = {}) {
     },
     async update({ authContext, watchlistId, payload } = {}) {
       const ownerId = actorId(authContext); const id = parse(watchlistIdSchema, watchlistId); const { name } = parse(watchlistUpdateSchema, payload);
-      try { return await repository.withTransaction(async (tx) => { if (!await repository.findOwned(tx, ownerId, id, { forUpdate: true })) throw missing(); await repository.rename(tx, id, name); return repository.findOwned(tx, ownerId, id); }); } catch (error) { return mapWriteError(error); }
+      try { return await repository.withTransaction(async (tx) => { if (!await repository.findOwned(tx, ownerId, id, { forUpdate: true })) throw missing(); await repository.rename(tx, id, name); return repository.findOwned(tx, ownerId, id); }); } catch (error) { return mapWriteError(error, nameTaken); }
     },
     async delete({ authContext, watchlistId } = {}) {
       const ownerId = actorId(authContext); const id = parse(watchlistIdSchema, watchlistId);

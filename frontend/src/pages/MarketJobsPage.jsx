@@ -1,7 +1,7 @@
 import { formatSalary } from '../features/market/market-format.js';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Briefcase, Clock, LayoutGrid, SlidersHorizontal, MapPin, Search, Table2, X } from 'lucide-react';
 import { marketApi } from '../api/market.js';
 import CanonicalErrorAlert from '../components/CanonicalErrorAlert.jsx';
@@ -70,7 +70,13 @@ export default function MarketJobsPage() {
 
   const drawerRef = useRef(null);
   const drawerBackdropRef = useRef(null);
-  useModalFocus(Boolean(selectedJob), drawerRef, () => setSelectedJob(null), { initialFocusRef: drawerCloseRef });
+  const navigate = useNavigate();
+  // Closing a posting opened by address also leaves that address, so a reload does not open it again.
+  const closeJob = () => {
+    setSelectedJob(null);
+    if (jobId) navigate({ pathname: '/market/jobs', search: searchParams.toString() }, { replace: true });
+  };
+  useModalFocus(Boolean(selectedJob), drawerRef, closeJob, { initialFocusRef: drawerCloseRef });
   useExitAnimation(Boolean(selectedJob), drawerBackdropRef, drawerRef);
 
   const [loading, setLoading] = useState(true);
@@ -380,7 +386,7 @@ export default function MarketJobsPage() {
       {selectedJob && (() => {
         const drawer = (
           <>
-            <div ref={drawerBackdropRef} className="ll-drawer-backdrop" onClick={() => setSelectedJob(null)} aria-hidden="true" />
+            <div ref={drawerBackdropRef} className="ll-drawer-backdrop" onClick={closeJob} aria-hidden="true" />
             <div ref={drawerRef} tabIndex={-1} className="ll-drawer-panel" role="dialog" aria-modal="true" aria-label={t('Chi tiết tin tuyển dụng')}>
               <div className="flex items-start justify-between gap-3 border-b border-hairline pb-4">
                 <div>
@@ -393,7 +399,7 @@ export default function MarketJobsPage() {
                   type="button"
                   className="dialog-close"
                   aria-label={t('Đóng chi tiết')}
-                  onClick={() => setSelectedJob(null)}
+                  onClick={closeJob}
                 >
                   <X size={18} aria-hidden="true" />
                 </button>
@@ -428,7 +434,7 @@ export default function MarketJobsPage() {
               </div>
               <div className="pt-4 border-t border-hairline flex flex-wrap gap-2 mt-auto">
                 <Link className="button button-primary" to="/market/watchlists">{t('Quản lý danh sách theo dõi')}</Link>
-                <Button type="button" variant="secondary" onClick={() => setSelectedJob(null)}>{t('Đóng')}</Button>
+                <Button type="button" variant="secondary" onClick={closeJob}>{t('Đóng')}</Button>
               </div>
             </div>
           </>

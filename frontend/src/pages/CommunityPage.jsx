@@ -224,7 +224,7 @@ export default function CommunityPage() {
               <ShieldCheck size={15} aria-hidden="true" />
               <span>{t('Quy ước')}</span>
             </Button>
-            {groupId && group && status === 'authenticated' && !archived && (
+            {groupId && group && status === 'authenticated' && !archived && Boolean(group.viewerRoleCode) && (
               <Button
                 type="button"
                 variant="primary"

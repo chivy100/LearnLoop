@@ -576,6 +576,13 @@ export function createCommunityRepository() {
       return rows[0]?.author_user_id ?? null;
     },
 
+    /** The author and the first words of their own post (its title) or comment, so they know which one it was. */
+    async findContentAuthor(tx, targetType, targetId) {
+      const [table, words] = targetType === 'post' ? ['community_posts', 'title'] : ['post_comments', 'body'];
+      const [rows] = await tx.execute(`SELECT author_user_id, LEFT(${words}, 80) AS excerpt FROM ${table} WHERE id = ?`, [targetId]);
+      return { userId: rows[0]?.author_user_id ?? null, excerpt: rows[0]?.excerpt ?? null };
+    },
+
     /** People to tell about something in a group. Someone who left the group is not told. */
     async listGroupUserIds(tx, groupId, { roles = null, userIds = null, statuses = ['active'] } = {}) {
       const list = (items) => items.map(() => '?').join(', ');

@@ -79,7 +79,7 @@ const ERROR_COPY = Object.freeze({
   STEP_UP_REQUIRED: t('Xác nhận mật khẩu không thành công. Vui lòng nhập lại mật khẩu hiện tại.'),
   FORBIDDEN: t('Chỉ Quản trị viên nền tảng đang hoạt động mới được thực hiện thao tác hỗ trợ ngoại lệ.'),
   RESOURCE_NOT_FOUND: t('Không tìm thấy trường hợp hỗ trợ.'),
-  VALIDATION_ERROR: t('Vui lòng kiểm tra các trường được đánh dấu rồi thử lại.'),
+  VALIDATION_ERROR: t('Thông tin chưa hợp lệ. Vui lòng kiểm tra lại rồi thử lại.'),
 });
 
 export function describeExceptionalAccessError(error) {

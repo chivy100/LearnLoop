@@ -19,6 +19,7 @@ import PageHeader from '../components/ui/page-header.jsx';
 import ClosureRequestPanel from '../features/platform/ClosureRequestPanel.jsx';
 import PlatformGovernance from '../features/platform/PlatformGovernance.jsx';
 import Toast from '../components/ui/toast.jsx';
+import ActionDialog from '../features/community/ActionDialog.jsx';
 
 const platformRoleList = (roles) => (roles.length ? roles.map((role) => PLATFORM_ROLE_LABELS_VI[role] || role).join(', ') : t('Không có'));
 const initialQuery = Object.freeze({ search: '', status: '', emailVerified: '', platformRole: '', sort: 'displayName', direction: 'asc', limit: 20, offset: 0 });
@@ -53,6 +54,7 @@ export default function PlatformUsersPage() {
 
   const [modReason, setModReason] = useState('');
   const [modPassword, setModPassword] = useState('');
+  const [confirmingRevoke, setConfirmingRevoke] = useState(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
   const [actionNotice, setActionNotice] = useState('');
@@ -130,9 +132,14 @@ export default function PlatformUsersPage() {
     }
   }
 
-  async function handleModeratorSubmit(event) {
+  function handleModeratorSubmit(event) {
     event.preventDefault();
     if (actionBusy || !selectedUser || moderatorDisabledReason || !modReason.trim() || !modPassword) return;
+    setConfirmingRevoke(selectedUser);
+  }
+
+  async function revokeModerator() {
+    if (actionBusy || !selectedUser) return;
     setActionBusy(true);
     setActionError(null);
     setActionNotice('');
@@ -281,6 +288,16 @@ export default function PlatformUsersPage() {
         </RevealPanel>
       )}
     </Card>
+    {confirmingRevoke && confirmingRevoke.userPublicId === selectedUser?.userPublicId && (
+      <ActionDialog
+        danger
+        title={t('Thu hồi quyền kiểm duyệt?')}
+        description={t('{name} sẽ không còn kiểm duyệt nội dung trên toàn nền tảng.', { name: confirmingRevoke.displayName || confirmingRevoke.email })}
+        confirmLabel={t('Thu hồi quyền')}
+        onConfirm={async () => { await revokeModerator(); setConfirmingRevoke(null); }}
+        onClose={() => setConfirmingRevoke(null)}
+      />
+    )}
     <PlatformGovernance selectedUser={selectedUser} isSelf={isSelf} version={requestsVersion} onChanged={() => { requestsChanged(); return reload(); }} />
     </div>
   );

@@ -107,6 +107,7 @@ function Roster({ orgId, cohort, kind, members, membersPagination, memberQuery, 
   const [personId, setPersonId] = useState('');
   const [roleScope, setRoleScope] = useState('instructor');
   const [removing, setRemoving] = useState(null);
+  const [rosterNotice, setRosterNotice] = useState('');
   const { busy, error, run } = useSingleFlight();
 
   useEffect(() => {
@@ -124,19 +125,22 @@ function Roster({ orgId, cohort, kind, members, membersPagination, memberQuery, 
 
   async function add(event) {
     event.preventDefault();
+    setRosterNotice('');
     const done = await run(() => educationApi.addToRoster(orgId, cohort.id, kind, { orgMembershipId: personId, ...(isInstructors ? { roleScope } : {}) }));
-    if (done) { setPersonId(''); setVersion((value) => value + 1); }
+    if (done) { setPersonId(''); setRosterNotice(t('Đã thêm vào khóa.')); setVersion((value) => value + 1); }
   }
 
   async function remove() {
+    setRosterNotice('');
     const done = await run(() => educationApi.revokeFromRoster(orgId, cohort.id, kind, removing.id));
-    if (done) { setRemoving(null); setVersion((value) => value + 1); }
+    if (done) { setRemoving(null); setRosterNotice(t('Đã gỡ khỏi khóa.')); setVersion((value) => value + 1); }
   }
 
   return (
     <section className="grid gap-2" aria-label={isInstructors ? t('Giảng viên và cố vấn') : t('Người học')}>
       <h4 className="font-semibold">{isInstructors ? t('Giảng viên và cố vấn') : t('Người học')}</h4>
       <CanonicalErrorAlert error={loadError ?? (removing ? null : error)} />
+      {rosterNotice && <Toast>{rosterNotice}</Toast>}
       {items.length === 0 ? <p className="text-sm text-muted">{t('Chưa có ai.')}</p> : (
         <ul className="grid gap-1">
           {items.map((item) => (
@@ -289,7 +293,7 @@ function StructureSection({ orgId, kind, members, membersPagination, memberQuery
               ) : (
                 <label key={key} className="field">
                   <span>{FIELDS[key].label()}</span>
-                  <Input type={FIELDS[key].type ?? 'text'} required={FIELDS[key].required} maxLength={FIELDS[key].maxLength} value={editing.values[key] ?? ''} onChange={(event) => setValue(key, event.target.value)} />
+                  <Input type={FIELDS[key].type ?? 'text'} required={FIELDS[key].required} maxLength={FIELDS[key].maxLength} min={key === 'endDate' ? editing.values.startDate || undefined : undefined} value={editing.values[key] ?? ''} onChange={(event) => setValue(key, event.target.value)} />
                   {FIELDS[key].hint && <small>{FIELDS[key].hint()}</small>}
                 </label>
               )))}

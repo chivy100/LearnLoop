@@ -19,8 +19,13 @@ import RecipientPicker, { useRecipients } from '../components/RecipientPicker.js
 import Toast from '../components/ui/toast.jsx';
 
 // The steps a case normally goes through; a rejected or withdrawn one has left this path.
-const STAGES = ['received', 'assigned', 'in_progress', 'responded', 'verified', 'closed'];
-const stageOf = (status) => STAGES.indexOf(status === 'classified' ? 'received' : status);
+// It ends one of two ways, confirmed or closed, never one after the other.
+const STAGES = ['received', 'assigned', 'in_progress', 'responded', 'end'];
+const stageOf = (status) => STAGES.indexOf(status === 'classified' ? 'received' : ['verified', 'closed'].includes(status) ? 'end' : status);
+const stageLabel = (code, status) => {
+  if (code !== 'end') return CASE_STATUS_LABELS[code];
+  return ['verified', 'closed'].includes(status) ? CASE_STATUS_LABELS[status] : t('Kết thúc: xác nhận hoặc đóng');
+};
 
 export default function CaseHandlerQueuePage() {
   const { orgId, caseRef: linkedCaseRef = '' } = useParams();
@@ -194,7 +199,7 @@ export default function CaseHandlerQueuePage() {
           {[selected].map((item) => (
               <article key={item.caseRef} className="ll-queue-detail">
                 {!item.withdrawn && item.status !== 'rejected' && <ol className="ll-stages" aria-label={t('Tiến trình hồ sơ')}>
-                  {STAGES.map((code, index) => <li key={code} className={index <= stageOf(item.status) ? 'is-done' : undefined}><span aria-hidden="true" style={{ animationDelay: `${index * 120}ms` }} />{CASE_STATUS_LABELS[code]}</li>)}
+                  {STAGES.map((code, index) => <li key={code} className={index <= stageOf(item.status) ? 'is-done' : undefined}><span aria-hidden="true" style={{ animationDelay: `${index * 120}ms` }} />{stageLabel(code, item.status)}</li>)}
                 </ol>}
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="mt-0">{item.topic}</h2>

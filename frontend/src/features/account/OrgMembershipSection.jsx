@@ -26,7 +26,13 @@ function LeaveDialog({ context, onClose, onLeft }) {
       description={t('Bạn sẽ mất mọi vai trò trong {name} và rời các nhóm học tập nội bộ ở đó; các chia sẻ và phân công liên quan bị thu hồi. Tài khoản và dữ liệu cá nhân vẫn giữ nguyên.', { name: formatWorkspaceName(context.name) })}
       onClose={onClose}
       onConfirm={async () => {
-        await leaveOrganization(apiClient, organizationId, { reason: reason.trim(), successors });
+        try {
+          await leaveOrganization(apiClient, organizationId, { reason: reason.trim(), successors });
+        } catch (error) {
+          // The shared text is written for whoever removes an administrator, not for the one leaving.
+          if (error?.response?.data?.error?.code !== 'LAST_ORG_ADMIN_PROTECTED') throw error;
+          throw t('Bạn là Quản trị tổ chức duy nhất nên chưa rời được. Hãy nhờ Quản trị viên nền tảng phân công thêm một người trước.');
+        }
         await onLeft(context);
       }}
     >

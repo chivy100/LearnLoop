@@ -44,6 +44,7 @@ export default function ExceptionalAccessPage() {
 
   const [requests, setRequests] = useState({ items: [], executorPublicId: null });
   const [requestsError, setRequestsError] = useState(null);
+  const [declineNotice, setDeclineNotice] = useState('');
   const [declineId, setDeclineId] = useState(null);
   const [declineReason, setDeclineReason] = useState('');
   const [declineBusy, setDeclineBusy] = useState(false);
@@ -77,8 +78,11 @@ export default function ExceptionalAccessPage() {
     }
     setDeclineBusy(true);
     setRequestsError(null);
+    setIdentityFailure(null);
+    setDeclineNotice('');
     try {
       await exceptionalAccessApi.declineRequest(declineId, declineReason.trim());
+      setDeclineNotice(t('Đã từ chối đề nghị.'));
       setDeclineId(null);
       setDeclineReason('');
       await loadRequests();
@@ -130,6 +134,7 @@ export default function ExceptionalAccessPage() {
           <li>{t('Nhập mã đó vào biểu mẫu bên dưới, trong vòng 15 phút.')}</li>
         </ol>
         {requestsError && <div className="mt-3"><CanonicalErrorAlert error={requestsError} onRetry={() => { void loadRequests(); }} /></div>}
+        {declineNotice && <p className="notice mt-3" role="status">{declineNotice}</p>}
         {requests.items.length === 0 ? (
           <p className="muted-copy mt-4" role="status">{t('Chưa có đề nghị nào.')}</p>
         ) : (

@@ -196,7 +196,7 @@ export default function MarketImportsAdminPage() {
 
   async function discardBatch(unread) {
     try {
-      await marketImportBatchesApi.cancelBatch({ batchId: unread.id, idempotencyKey: generateImportIdempotencyKey() });
+      await marketImportBatchesApi.cancelBatch({ batchId: unread.id, idempotencyKey: unread.idempotencyKey });
     } catch {
       // The batch holds no rows; if it cannot be cancelled now it can still be left unconfirmed.
     }

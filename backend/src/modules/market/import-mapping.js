@@ -2,6 +2,7 @@ import { AppError } from '../../shared/errors/app-error.js';
 
 export const MARKET_IMPORT_CANONICAL_FIELDS = Object.freeze([
   'title',
+  'company',
   'role',
   'level',
   'location',
@@ -15,6 +16,7 @@ export const MARKET_IMPORT_CANONICAL_FIELDS = Object.freeze([
 const CANONICAL_FIELDS = new Set(MARKET_IMPORT_CANONICAL_FIELDS);
 export const MARKET_IMPORT_SKIP_TARGET = '__skip__';
 const FIELD_ALIASES = new Map([
+  ['company_name', 'company'],
   ['ingested_at', 'collected_at'],
   ['posted_at', 'source_published_at'],
   ['provenance_url', 'external_ref'],

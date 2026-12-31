@@ -22,7 +22,13 @@ function rolesChanged({ added = [], removed = [], roles = [] }, organization) {
   return t('Bạn có thêm vai trò {roles} tại {organization}.', { organization, roles: roleNames(added) });
 }
 
+/** Only the author receives this, so their own words may be quoted back to say which one it was. */
 function contentModerated(params, group) {
+  const sentence = moderationSentence(params, group);
+  return params.excerpt ? t('{sentence} Nội dung: “{excerpt}”.', { sentence, excerpt: params.excerpt }) : sentence;
+}
+
+function moderationSentence(params, group) {
   const post = isPost(params);
   if (params.action === 'restore') return post ? t('Bài viết của bạn trong nhóm {group} đã được hiện lại.', { group }) : t('Bình luận của bạn trong nhóm {group} đã được hiện lại.', { group });
   const reason = REPORT_REASON_LABELS[params.reasonCategory] ?? REPORT_REASON_LABELS.other;

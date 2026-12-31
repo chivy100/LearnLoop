@@ -255,19 +255,20 @@ function createImportHarness({
                 }
                 return [{ affectedRows: affected }, []];
               }
-              if (normalized.startsWith('SELECT source_url, title, location_label, description_summary FROM job_postings')) {
+              if (normalized.startsWith('SELECT source_url, title, company_name, location_label, description_summary FROM job_postings')) {
                 const sourceId = String(params[0]);
                 const urlSet = new Set(params.slice(1));
                 const matches = db.postings.filter((p) => p.data_source_id === sourceId && urlSet.has(p.source_url));
                 return [matches.map((p) => ({
                   source_url: p.source_url,
                   title: p.title,
+                  company_name: p.company_name,
                   location_label: p.location_label,
                   description_summary: p.description_summary,
                 })), []];
               }
               if (normalized.startsWith('INSERT INTO job_postings')) {
-                const colCount = 15;
+                const colCount = 16;
                 const rowCount = params.length / colCount;
                 for (let i = 0; i < rowCount; i += 1) {
                   const base = i * colCount;
@@ -276,16 +277,17 @@ function createImportHarness({
                     data_source_id: String(params[base]),
                     import_batch_id: String(params[base + 1]),
                     title: params[base + 2],
-                    career_level: params[base + 4],
-                    geography_scope: params[base + 5],
-                    location_label: params[base + 6],
-                    description_summary: params[base + 7],
-                    source_url: params[base + 8],
-                    collected_at: params[base + 9] ?? '2026-12-21 00:00:00.000',
-                    source_published_at: params[base + 10],
-                    freshness_status: params[base + 11],
-                    dedup_fingerprint: params[base + 12],
-                    fingerprint_version: params[base + 13],
+                    company_name: params[base + 3],
+                    career_level: params[base + 5],
+                    geography_scope: params[base + 6],
+                    location_label: params[base + 7],
+                    description_summary: params[base + 8],
+                    source_url: params[base + 9],
+                    collected_at: params[base + 10] ?? '2026-12-21 00:00:00.000',
+                    source_published_at: params[base + 11],
+                    freshness_status: params[base + 12],
+                    dedup_fingerprint: params[base + 13],
+                    fingerprint_version: params[base + 14],
                   });
                 }
                 return [{ affectedRows: rowCount }, []];

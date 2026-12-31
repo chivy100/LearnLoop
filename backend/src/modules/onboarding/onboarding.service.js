@@ -178,6 +178,12 @@ function authorize(context, authContext, isMutation) {
   });
 }
 
+/** A tour step about an organization page has nowhere to go outside an organization, so it is not offered there. */
+function offeredSteps(catalog, context) {
+  return catalog.listForRoles(context.roles)
+    .filter((step) => step.kind !== 'tour' || context.orgScope || !step.routePath?.includes(':orgId'));
+}
+
 export function shouldShowMajorUpdatePrompt() {
   return false;
 }
@@ -331,7 +337,7 @@ export function createOnboardingService({
           groupId: context.contextType === 'group' ? context.contextId : null,
           effectiveRole: context.effectiveRole,
         });
-        const steps = catalog.listForRoles(context.roles);
+        const steps = offeredSteps(catalog, context);
         const progress = await repository.findProgress(tx, authContext.userId, programKey);
         const stepRows = progress ? await repository.listStepProgress(tx, progress.id) : [];
         const stepMap = new Map(stepRows.map((row) => [`${row.programVersion}:${row.stepKey}`, row.status]));
@@ -439,7 +445,7 @@ export function createOnboardingService({
           groupId: context.contextType === 'group' ? context.contextId : null,
           effectiveRole: context.effectiveRole,
         });
-        const availableSteps = catalog.listForRoles(context.roles);
+        const availableSteps = offeredSteps(catalog, context);
         const step = input.stepKey
           ? availableSteps.find(
               (candidate) => candidate.key === input.stepKey && ['tour', 'checklist', 'welcome'].includes(candidate.kind),

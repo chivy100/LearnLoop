@@ -466,7 +466,7 @@ export default function AuditLogViewerPage({ scope }) {
         </label>
         <label className="field" htmlFor="audit-to-date">
           <span>{t('Đến ngày')}</span>
-          <Input id="audit-to-date" name="dateTo" type="date" value={draft.dateTo} onChange={(event) => setDraft({ ...draft, dateTo: event.target.value })} />
+          <Input id="audit-to-date" name="dateTo" type="date" min={draft.dateFrom || undefined} value={draft.dateTo} onChange={(event) => setDraft({ ...draft, dateTo: event.target.value })} />
         </label>
         <label className="field" htmlFor="audit-action-type">
           <span>{t('Hành động')}</span>

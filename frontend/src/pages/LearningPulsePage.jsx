@@ -174,6 +174,7 @@ export default function LearningPulsePage() {
         setHelpPulse(created);
       }
       setItems((current) => [created, ...current]);
+      setPagination((current) => (current?.total === undefined ? current : { ...current, total: current.total + 1 }));
       setForm({ ...EMPTY_FORM });
       setMessage(t('Đã lưu lượt check-in học tập.'));
     } catch (requestError) {

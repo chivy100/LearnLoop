@@ -10,6 +10,7 @@ import Input from '../components/ui/input.jsx';
 import RecipientPicker, { useRecipients } from '../components/RecipientPicker.jsx';
 import PageHeader from '../components/ui/page-header.jsx';
 import { t } from '../i18n/locale.js';
+import { useUnsavedWarning } from '../components/use-unsaved-warning.js';
 import { caseStatusLabel, shortCaseRef } from '../features/support/case-status.js';
 
 // The stored value stays Vietnamese in every language, so reports count one concern once.
@@ -38,6 +39,7 @@ export default function FeedbackSubmitPage() {
   const [cohorts, setCohorts] = useState([]);
   const [cohortId, setCohortId] = useState(draft?.cohortId ?? '');
   const recipients = useRecipients(orgId, { cohortId });
+  useUnsavedWarning(!result && Boolean(form.body.trim()));
 
   // One class needs no choice but is still named; with several the learner says which one.
   useEffect(() => {

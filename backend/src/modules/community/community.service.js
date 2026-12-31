@@ -891,7 +891,8 @@ export function createCommunityService({ dbGateway, coordinator, auditWriter, re
           } else {
             // The author learns what happened and for which reason; never who reported it.
             if (input.action !== 'dismiss') {
-              await tell(tx, group, authContext.userId, { event: 'CONTENT_MODERATED', to: await repository.findContentAuthorUserId(tx, targetType, targetId), params: { groupId: group.public_id, target: targetType, action: input.action, reasonCategory: report.reason_code ?? null } });
+              const author = await repository.findContentAuthor(tx, targetType, targetId);
+              await tell(tx, group, authContext.userId, { event: 'CONTENT_MODERATED', to: author.userId, params: { groupId: group.public_id, target: targetType, action: input.action, reasonCategory: report.reason_code ?? null, excerpt: author.excerpt } });
             }
             await tell(tx, group, authContext.userId, { event: 'REPORT_HANDLED', to: report.reporter_user_id, params: { result: REPORT_RESULTS[input.action] } });
           }

@@ -33,6 +33,9 @@ function readSidebarCollapsed() {
   }
 }
 
+// The tabs shown inside "Hồ sơ & kỹ năng".
+const PROFILE_TABS = /^\/growth\/(profile|goals|skills|gap-analysis|roadmap|skill-checks)(\/|$)/u;
+
 export default function AppShell() {
   return <NotificationsProvider><Shell /></NotificationsProvider>;
 }
@@ -50,6 +53,7 @@ function Shell() {
   const drawerTriggerRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
+  const profileArea = PROFILE_TABS.test(location.pathname) ? 'page' : undefined;
 
   const activeContext = orgContexts.find((context) => context.organizationPublicId === activeOrganizationPublicId) || null;
   const activeRoles = (activeContext?.roles || []).map((role) => String(role).toLowerCase());
@@ -177,7 +181,7 @@ function Shell() {
             {encodedActiveOrgId && showOrgSection && (
               <NavGroup id="org" title={t('Tổ chức hiện tại')}>
                 {mayOpen('feedback') && (
-                  <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/feedback`} title={t('Gửi phản hồi an toàn')}>
+                  <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/support/feedback`} title={t('Gửi phản hồi an toàn')} data-tour-anchor="support.feedback">
                     <MessageSquareText size={16} aria-hidden="true" />
                     <span>{t('Gửi phản hồi an toàn')}</span>
                   </NavLink>
@@ -196,7 +200,7 @@ function Shell() {
                   </NavLink>
                 )}
                 {mayOpen('journals') && (
-                    <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/shared-journals`} title={t('Nhật ký được chia sẻ')}>
+                    <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/shared-journals`} title={t('Nhật ký được chia sẻ')} data-tour-anchor="support.shared_journals">
                       <NotebookPen size={16} aria-hidden="true" />
                       <span>{t('Nhật ký được chia sẻ')}</span>
                     </NavLink>
@@ -225,7 +229,7 @@ function Shell() {
                       <UserCog size={16} aria-hidden="true" />
                       <span>{t('Thành viên tổ chức')}</span>
                     </NavLink>
-                    <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/admin/education-structure`} title={t('Cơ cấu đào tạo')}>
+                    <NavLink className="sidebar-link" to={`/orgs/${encodedActiveOrgId}/admin/education-structure`} title={t('Cơ cấu đào tạo')} data-tour-anchor="education.structure">
                       <School size={16} aria-hidden="true" />
                       <span>{t('Cơ cấu đào tạo')}</span>
                     </NavLink>
@@ -282,10 +286,10 @@ function Shell() {
             )}
 
             <NavGroup id="growth" title={t('Phát triển cá nhân')} defaultOpen={!hasWork}>
-              <NavLink className="sidebar-link" to="/growth/profile" title={t('Hồ sơ & kỹ năng')} data-tour-anchor="growth.career_goals">
+              <Link className="sidebar-link" to="/growth/profile" aria-current={profileArea} title={t('Hồ sơ & kỹ năng')} data-tour-anchor="growth.career_goals">
                 <Sprout size={16} aria-hidden="true" />
                 <span>{t('Hồ sơ & kỹ năng')}</span>
-              </NavLink>
+              </Link>
               <NavLink className="sidebar-link" to="/growth/pulses" title={t('Check-in học tập')} data-tour-anchor="growth.pulses">
                 <HeartPulse size={16} aria-hidden="true" />
                 <span>{t('Check-in học tập')}</span>
@@ -351,8 +355,8 @@ function Shell() {
                 <X size={18} aria-hidden="true" />
               </button>
             </div>
-            <div className="px-2 pb-3 mb-2 border-b border-hairline flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-muted">{t('Giao diện')}</span>
+            <div className="px-2 pb-3 mb-2 border-b border-hairline flex flex-wrap items-center justify-between gap-2">
+              <span className="w-full text-xs font-medium text-muted">{t('Giao diện')}</span>
               <LanguageSwitcher />
               <ThemeSwitcher />
             </div>
@@ -400,7 +404,7 @@ function Shell() {
                 )}
 
                 <NavGroup id="growth" title={t('Phát triển cá nhân')} defaultOpen={!hasWork}>
-                  <NavLink className="sidebar-link" to="/growth/profile"><Sprout size={16} aria-hidden="true" /><span>{t('Hồ sơ & kỹ năng')}</span></NavLink>
+                  <Link className="sidebar-link" to="/growth/profile" aria-current={profileArea}><Sprout size={16} aria-hidden="true" /><span>{t('Hồ sơ & kỹ năng')}</span></Link>
                   <NavLink className="sidebar-link" to="/growth/pulses"><HeartPulse size={16} aria-hidden="true" /><span>{t('Check-in học tập')}</span></NavLink>
                   {showMyFeedback && <NavLink className="sidebar-link" to="/me/feedback-cases"><Inbox size={16} aria-hidden="true" /><span>{t('Phản hồi của tôi')}</span>{feedbackCount}</NavLink>}
                 </NavGroup>
@@ -501,10 +505,10 @@ function Shell() {
           <House size={18} aria-hidden="true" />
           <span>{t('Tổng quan')}</span>
         </NavLink>
-        <NavLink className="mobile-bottom-link" to="/growth/profile" data-mobile-tour-anchor="growth.career_goals">
+        <Link className="mobile-bottom-link" to="/growth/profile" aria-current={profileArea} data-mobile-tour-anchor="growth.career_goals">
           <Sprout size={18} aria-hidden="true" />
           <span>{t('Phát triển')}</span>
-        </NavLink>
+        </Link>
         <NavLink className="mobile-bottom-link" to="/market/jobs" data-mobile-tour-anchor="market.aggregate_insights">
           <Search size={18} aria-hidden="true" />
           <span>{t('Thị trường')}</span>

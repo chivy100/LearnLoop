@@ -68,7 +68,7 @@ export function createPlatformOrganizationService({
     return { ...actor, platformRoles: roles.map((row) => row.role_code) };
   }
 
-  async function createDraft({ authContext, name, requestId, stepUpPassword }) {
+  async function createDraft({ authContext, name, requestId, stepUpPassword, allowDuplicateName = false }) {
     requireStepUp(stepUpPassword);
     const cleanName = typeof name === 'string' ? name.trim() : '';
     if (!cleanName || cleanName.length > 200 || /[\u0000-\u001F\u007F]/u.test(cleanName)) throw invalidInput('Organization name must be 1–200 characters');
@@ -83,6 +83,10 @@ export function createPlatformOrganizationService({
       authzCriteria: { expectedTokenVersion: authContext.tokenVersion, requiredPlatformRoles: ['platform_admin'], isMutation: true },
       action: async ({ tx, liveContext }) => {
         await verifyStepUpInsideTransaction(tx, liveContext.user.id, stepUpPassword);
+        // Two organizations may share a name, but the administrator says so rather than making one by mistake.
+        if (!allowDuplicateName && await repository.findOrganizationByName(tx, cleanName)) {
+          throw new AppError({ statusCode: 409, code: 'ORG_NAME_IN_USE', message: 'Another organization has this name' });
+        }
         const insert = await repository.insertDraftOrganization(tx, {
           publicId,
           slug,

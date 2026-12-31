@@ -1,12 +1,13 @@
 import { t } from '../i18n/locale.js';
 import { validateEmailOnlyForm } from '../auth/form-validation.js';
+import { localizeValidationMessage } from '../i18n/vi.js';
 
 const ASSIGNABLE_ROLES = Object.freeze(['learner', 'instructor', 'mentor', 'employer']);
 
 export function validateDirectAssignmentForm({ email = '', roles = [], reason = '' } = {}) {
   const errors = {};
   const emailError = validateEmailOnlyForm({ email }).email;
-  if (emailError) errors.email = emailError;
+  if (emailError) errors.email = localizeValidationMessage(emailError);
   if (!Array.isArray(roles) || roles.length === 0) errors.roles = t('Vui lòng chọn ít nhất một vai trò trong tổ chức.');
   else if (roles.some((role) => !ASSIGNABLE_ROLES.includes(role))) errors.roles = t('Chỉ được chọn vai trò tổ chức được phép.');
   const cleanReason = String(reason).trim();

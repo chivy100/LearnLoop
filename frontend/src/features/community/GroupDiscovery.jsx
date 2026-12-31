@@ -6,7 +6,7 @@ import EmptyState from '../../components/ui/empty-state.jsx';
 import Button from '../../components/ui/button.jsx';
 import { cleanSyntheticTitle, getInitials } from '../../components/ui/display-hygiene.js';
 import { Link } from 'react-router-dom';
-import { communityApi } from '../../api/community.js';
+import JoinGroupButton from './JoinGroupButton.jsx';
 import { GROUP_ROLE_LABELS, VISIBILITY_META, visibilityLabel, mayOpenGroup } from './community-shared.js';
 
 export default function GroupDiscovery({
@@ -130,16 +130,7 @@ export default function GroupDiscovery({
                     ) : item.membershipStatus === 'blocked' ? (
                       <span className="text-sm text-muted">{t('Bạn không tham gia được nhóm này')}</span>
                     ) : (
-                      <Button
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => submit(null, async () => {
-                          await communityApi.joinGroup(item.publicId, { charterAcknowledged: true });
-                          setNotice(t('Đã ghi nhận yêu cầu tham gia nhóm.'));
-                        })}
-                      >
-                        {item.visibility === 'restricted' ? t('Xin tham gia') : t('Tham gia')}
-                      </Button>
+                      <JoinGroupButton group={item} disabled={busy} onJoined={(message) => { void submit(null, async () => { setNotice(message); }); }} />
                     )
                   )}
                 </div>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Card } from '../../components/ui/card.jsx';
 import JournalDeleteDialog from './JournalDeleteDialog.jsx';
 import { t } from '../../i18n/locale.js';
+import { useUnsavedWarning } from '../../components/use-unsaved-warning.js';
 import { CONSENT_PURPOSE_LABELS_VI } from '../../i18n/vi.js';
 import { BookOpen, Lock } from 'lucide-react';
 import { growthApi } from '../../api/growth.js';
@@ -58,6 +59,9 @@ export default function JournalSection({
   const [pendingDelete, setPendingDelete] = useState(null);
   const [focusHeading, setFocusHeading] = useState(false);
   const headingRef = useRef(null);
+  const edited = state.journals.find((journal) => journal.id === editingJournalId);
+  useUnsavedWarning(Boolean(form.body?.trim())
+    || Boolean(edited && (form.editBody !== edited.body || form.editTitle !== edited.title)));
   // The button that opened the dialog leaves with its entry, so focus moves to the section heading.
   useEffect(() => {
     if (!focusHeading) return;
@@ -103,7 +107,8 @@ export default function JournalSection({
             <li key={journal.id} className="rounded-xl border border-hairline bg-surface p-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <strong className="font-editorial text-xl text-ink">{journal.title}</strong>
-                <span className="status-pill">{t('Riêng tư')}</span>
+                {/* Freshly loaded consents win over what the list said. */}
+                <span className="status-pill">{(consents[journal.id] ? consents[journal.id].some((consent) => consent.status === 'active') : journal.isShared) ? t('Đang chia sẻ') : t('Riêng tư')}</span>
               </div>
               <p className="mt-2 whitespace-pre-wrap leading-7 text-text-secondary">{journal.body}</p>
               <div className="button-row mt-3">

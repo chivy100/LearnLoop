@@ -61,7 +61,7 @@ function mapRoadmap(row) {
   return { id: String(row.id), careerGoalId: row.career_goal_id === null ? null : String(row.career_goal_id), title: row.title, createdAt: row.created_at, updatedAt: row.updated_at };
 }
 function mapJournal(row) {
-  return { id: String(row.id), title: row.title, body: row.body, isPrivate: Boolean(row.is_private), createdAt: row.created_at, updatedAt: row.updated_at };
+  return { id: String(row.id), title: row.title, body: row.body, isPrivate: Boolean(row.is_private), isShared: Boolean(row.is_shared), createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
 const SKILL_LIST = Object.freeze({ search: ['skill_name', 'skill_code'], sorts: { name: 'skill_name', level: 'proficiency_level', createdAt: 'created_at' }, filters: { proficiencyLevel: 'proficiency_level', verificationStatus: 'verification_status', archived: 'archive_state' }, defaultSort: 'name', defaultOrder: 'asc', tiebreak: 'id', ownsPaging: false });

@@ -336,7 +336,7 @@ test('Confirm atomically projects taxonomy-free rows, commits batch, audits, and
   assert.equal(state.batches.get(created.batchId).status, 'committed');
   assert.equal(state.postings.length, 1);
   assert.deepEqual(state.postings[0], {
-    dataSourceId: '17', importBatchId: '1', title: 'Platform Engineer', canonicalRoleId: null, careerLevel: 'unspecified',
+    dataSourceId: '17', importBatchId: '1', title: 'Platform Engineer', companyName: null, canonicalRoleId: null, careerLevel: 'unspecified',
     geographyScope: 'vn_onsite_hybrid', locationLabel: null, descriptionSummary: null,
     sourceUrl: 'https://jobs.example.test/1', collectedAt: '2026-12-20 00:00:00.000',
     sourcePublishedAt: null, freshnessStatus: 'unknown',
@@ -544,7 +544,7 @@ test('repository bulk projection and final ledger transition stay transaction-bo
   };
   const repository = createMarketImportBatchRepository({ dbGateway: { async withTransaction(callback) { return callback(tx); } } });
   await repository.insertPostings(tx, [{
-    dataSourceId: '17', importBatchId: '42', title: 'Platform Engineer', careerLevel: 'unspecified',
+    dataSourceId: '17', importBatchId: '42', title: 'Platform Engineer', companyName: null, careerLevel: 'unspecified',
     geographyScope: 'vn_onsite_hybrid', locationLabel: null, descriptionSummary: null,
     sourceUrl: 'https://jobs.example.test/1', collectedAt: null, sourcePublishedAt: null,
     freshnessStatus: 'unknown', dedupFingerprint: 'a'.repeat(64),
@@ -574,7 +574,7 @@ test('repository rejects short insertPostings affectedRows and exposes live DB v
     shortInsertRepo.insertPostings(
       { async execute() { return [{ affectedRows: 0 }]; } },
       [{
-        dataSourceId: '17', importBatchId: '42', title: 'Platform Engineer', careerLevel: 'unspecified',
+        dataSourceId: '17', importBatchId: '42', title: 'Platform Engineer', companyName: null, careerLevel: 'unspecified',
         geographyScope: 'vn_onsite_hybrid', locationLabel: null, descriptionSummary: null,
         sourceUrl: 'https://jobs.example.test/1', collectedAt: null, sourcePublishedAt: null,
         freshnessStatus: 'unknown', dedupFingerprint: 'a'.repeat(64),
@@ -702,7 +702,7 @@ test('Confirm preserves non-null careerLevel, location, description, raw row, an
   assert.deepEqual(state.postings[0], {
     dataSourceId: '17',
     importBatchId: '1',
-    title: 'Backend Engineer',
+    title: 'Backend Engineer', companyName: null,
     canonicalRoleId: null,
     careerLevel: 'senior',
     geographyScope: 'vn_onsite_hybrid',

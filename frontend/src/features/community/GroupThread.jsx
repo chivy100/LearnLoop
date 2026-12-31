@@ -11,6 +11,7 @@ import { REACTION_OPTIONS, isReactionPressed } from '../../api/community-reactio
 import { communityApi } from '../../api/community.js';
 import GroupActionDialog from './GroupActionDialog.jsx';
 import GroupMembers from './GroupMembers.jsx';
+import JoinGroupButton from './JoinGroupButton.jsx';
 import { REACTION_LABELS, formatTimestamp, isSameNameRefusal, visibilityLabel } from './community-shared.js';
 
 export default function GroupThread({
@@ -111,6 +112,12 @@ export default function GroupThread({
             <Button type="button" variant="secondary" className="mt-2" disabled={busy} onClick={() => answerOffer('cancel', t('Đã hủy lời mời làm chủ nhóm.'))}>{t('Hủy lời mời')}</Button>
           </StatusNotice>
         )}
+        {canWrite && !isMember && group?.visibility === 'public' && group?.membershipStatus !== 'blocked' && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted">{t('Bạn đang xem nhóm công khai. Tham gia để bình luận, bày tỏ cảm nhận và báo cáo vi phạm.')}</p>
+            <JoinGroupButton group={{ ...group, publicId: groupId }} disabled={busy} variant="primary" onJoined={(message) => { void submit(null, async () => { setNotice(message); }); }} />
+          </div>
+        )}
         {canLeave && (
           <div className="flex justify-end">
             <Button type="button" variant="secondary" disabled={busy} onClick={() => setRequest({ kind: 'leave' })}>{t('Rời nhóm')}</Button>
@@ -129,7 +136,7 @@ export default function GroupThread({
             icon={MessageSquareText}
             title={postList.q ? t('Không tìm thấy kết quả phù hợp') : t('Chưa có bài thảo luận nào')}
             description={postList.q ? t('Hãy thử từ khóa khác.') : t('Hãy mở đầu cuộc trao đổi bằng một câu hỏi chuyên môn hoặc kinh nghiệm thực tế.')}
-            action={!active ? null :
+            action={!active || (status === 'authenticated' && !isMember) ? null :
               status === 'authenticated' ? (
                 <Button type="button" variant="primary" onClick={() => setComposerOpen(true)}>
                   <MessageSquarePlus size={15} aria-hidden="true" />

@@ -51,14 +51,18 @@ test('official two-line brand slogan is applied and old slogan is removed', () =
 });
 
 test('display-hygiene cleans placeholder names, synthetic tags, and leading capitalization naturally', () => {
-  assert.equal(isPlaceholderDisplayName('Sample Learner'), true);
+  assert.equal(isPlaceholderDisplayName('Sample Learner'), false);
+  assert.equal(isPlaceholderDisplayName('Demo Nguyễn'), false);
   assert.equal(isPlaceholderDisplayName('SYNTHETIC_DEMO User'), true);
   assert.equal(isPlaceholderDisplayName('Nguyễn Minh An'), false);
-  assert.equal(formatUserGreeting('Sample Learner'), 'Chào mừng bạn trở lại');
+  assert.equal(formatUserGreeting('SYNTHETIC_DEMO User'), 'Chào mừng bạn trở lại');
   assert.equal(formatUserGreeting('Nguyễn Minh An'), 'Xin chào Nguyễn Minh An');
-  assert.equal(formatUserBadgeName('Sample Learner'), 'Tài khoản của bạn');
+  assert.equal(formatUserBadgeName('SYNTHETIC_DEMO User'), 'Tài khoản của bạn');
+  assert.equal(formatUserBadgeName('Sample Learner'), 'Sample Learner');
   assert.equal(formatWorkspaceName('Trường Đại học A (SYNTHETIC_DEMO)'), 'Trường Đại học A');
   assert.equal(cleanSyntheticTitle('Backend Engineer (SYNTHETIC_DEMO)'), 'Backend Engineer');
+  assert.equal(cleanSyntheticTitle('Demo Nguyễn'), 'Demo Nguyễn');
+  assert.equal(cleanSyntheticTitle('DEMO study group'), 'Study group');
   assert.equal(cleanSyntheticTitle('SYNTHETIC_DEMO public study group.'), 'Public study group.');
   assert.equal(cleanSyntheticTitle('SYNTHETIC_DEMO academic fixture only; not a real hiring measure.'), 'Academic fixture only; not a real hiring measure.');
   assert.equal(getInitials('Nguyễn Minh An'), 'NA');

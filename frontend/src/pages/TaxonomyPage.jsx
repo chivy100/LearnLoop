@@ -244,7 +244,7 @@ export default function TaxonomyPage() {
         {(draft.proposalKind === 'new_skill' || draft.proposalKind === 'new_role') && (
           <label className="field">
             <span>{t('Mã (tùy chọn)')}</span>
-            <Input id="tax-proposal-code" name="code" maxLength={80} pattern="[a-z0-9]+([._\\-][a-z0-9]+)*" value={draft.code} onChange={set('code')} />
+            <Input id="tax-proposal-code" name="code" maxLength={80} pattern="[a-z0-9]+([._\-][a-z0-9]+)*" value={draft.code} onChange={set('code')} />
             <small>{t('Chữ thường không dấu, số và dấu . _ - ; ví dụ: machine-learning. Để trống thì mã được tạo từ tên.')}</small>
           </label>
         )}

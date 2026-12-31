@@ -8,7 +8,7 @@ import { t } from '../../i18n/locale.js';
 import { GROUP_ROLE_LABELS } from './community-shared.js';
 
 /** People whom the owner or a moderator blocked, with the reason that only those who run the group see. */
-function BlockedMembers({ groupId, isOwner, busy, onUnblock }) {
+function BlockedMembers({ groupId, isOwner, busy, onUnblock, members }) {
   const [state, setState] = useState({ items: null, error: null });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -17,7 +17,7 @@ function BlockedMembers({ groupId, isOwner, busy, onUnblock }) {
       .then((items) => setState({ items, error: null }))
       .catch((error) => { if (!controller.signal.aborted) setState({ items: null, error }); });
     return () => controller.abort();
-  }, [groupId, attempt]);
+  }, [groupId, attempt, members]);
   if (state.error) return <CanonicalErrorAlert error={state.error} onRetry={() => setAttempt((value) => value + 1)} />;
   if (!state.items?.length) return null;
   return (
@@ -81,7 +81,7 @@ export default function GroupMembers({ group, groupId, members, memberList, open
               })}
             </ul>
           )}
-          <BlockedMembers groupId={groupId} isOwner={isOwner} busy={busy} onUnblock={onUnblock} />
+          <BlockedMembers groupId={groupId} isOwner={isOwner} busy={busy} onUnblock={onUnblock} members={members} />
         </>
       )}
     </section>

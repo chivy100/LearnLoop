@@ -38,11 +38,11 @@ Dự án phân biệt rõ hai loại dữ liệu:
 | Nhóm chức năng | Người dùng có thể làm gì? |
 |---|---|
 | **Tài khoản và tổ chức** | Đăng ký, đăng nhập, khôi phục và đổi mật khẩu, tự đóng tài khoản, sử dụng không gian cá nhân và tham gia nhiều tổ chức. Mỗi tổ chức có phạm vi dữ liệu và quyền truy cập riêng. |
-| **Thị trường việc làm công nghệ thông tin** | Tìm hiểu tin tuyển dụng, xem báo cáo thị trường, tra cứu nghề nghiệp và kỹ năng, lưu tin tuyển dụng cần theo dõi. Người có quyền quản trị có thể nhập tệp CSV (bảng dữ liệu dạng văn bản, tối đa 5 MB và 5.000 dòng; vai trò và kỹ năng trong tệp được đối chiếu với danh mục đã duyệt; người nhập phải tự chọn nguồn Thực tế hoặc Demo) và quản lý các nguồn dữ liệu. Muốn kích hoạt một nguồn mới, một quản trị đăng ký và chấm đủ 9 tiêu chí, rồi **một quản trị khác** bấm kích hoạt. |
+| **Thị trường việc làm công nghệ thông tin** | Tìm hiểu tin tuyển dụng, xem báo cáo thị trường, tra cứu nghề nghiệp và kỹ năng, lưu tin tuyển dụng cần theo dõi. Người có quyền quản trị có thể nhập tệp CSV (bảng dữ liệu dạng văn bản, tối đa 5 MB và 5.000 dòng; vai trò và kỹ năng trong tệp được đối chiếu với danh mục đã duyệt; tên doanh nghiệp là cột không bắt buộc; người nhập phải tự chọn nguồn Thực tế hoặc Demo) và quản lý các nguồn dữ liệu. Muốn kích hoạt một nguồn mới, một quản trị đăng ký và chấm đủ 9 tiêu chí, rồi **một quản trị khác** bấm kích hoạt. |
 | **Phát triển cá nhân** | Tạo hồ sơ kỹ năng, đặt mục tiêu nghề nghiệp, xem khoảng cách giữa kỹ năng hiện có và kỹ năng cần có, xây dựng lộ trình học tập, làm bài đánh giá và gửi minh chứng năng lực. Người học chọn riêng phạm vi hiển thị cho tiêu đề và phần giới thiệu; thành viên chung nhóm học tập bấm vào tên để xem hồ sơ. Với minh chứng là đường dẫn bên ngoài, người học tự quản lý quyền truy cập đường dẫn đó. |
 | **Hỗ trợ học tập** | Theo dõi quá trình học, gửi câu hỏi hoặc yêu cầu hỗ trợ, tiếp nhận phản hồi từ giảng viên và cố vấn. Việc truy cập thông tin nhạy cảm cần có sự cho phép phù hợp và được ghi nhận. |
 | **Phân tích giáo dục** | Xem báo cáo tổng hợp về lớp học và chương trình đào tạo, quản lý cơ cấu đào tạo, gửi đề xuất cải tiến và theo dõi kết quả phản hồi của đơn vị. Báo cáo chỉ hiển thị khi nhóm có ít nhất 10 người học, nhằm hạn chế việc nhận diện từng cá nhân từ dữ liệu tổng hợp. |
-| **Cộng đồng học tập** | Khách chưa đăng nhập xem được danh sách nhóm công khai; đọc bài và tham gia thì cần đăng nhập. Tạo và tham gia nhóm học tập công khai, nhóm cần được chấp thuận hoặc nhóm nội bộ tổ chức; đăng bài, đặt câu hỏi, trả lời, bình luận theo hai cấp, bày tỏ cảm xúc, báo cáo nội dung, kiểm duyệt. Người viết sửa hoặc xóa được bài của mình; chủ nhóm mời người khác làm chủ, đưa ra khỏi nhóm hoặc chặn thành viên, lưu trữ và khôi phục nhóm. |
+| **Cộng đồng học tập** | Khách chưa đăng nhập xem được danh sách nhóm công khai; đọc bài và tham gia thì cần đăng nhập. Tạo và tham gia nhóm học tập công khai, nhóm cần được chấp thuận hoặc nhóm nội bộ tổ chức (khi tham gia phải đánh dấu đồng ý Quy ước cộng đồng); đăng bài, đặt câu hỏi, trả lời, bình luận theo hai cấp, bày tỏ cảm xúc, báo cáo nội dung, kiểm duyệt. Người viết sửa hoặc xóa được bài của mình; chủ nhóm mời người khác làm chủ, đưa ra khỏi nhóm hoặc chặn thành viên, lưu trữ và khôi phục nhóm. |
 | **Hướng dẫn sử dụng** | Nhận hướng dẫn khi bắt đầu sử dụng và xem lại hướng dẫn tại trang `/help`. |
 | **Hỗ trợ trí tuệ nhân tạo** | Quản trị viên nền tảng có thể bật Ollama trên máy cá nhân để được gợi ý cách phân loại thuật ngữ kỹ năng mới. Nếu không bật hoặc AI không sẵn sàng, việc phân loại vẫn làm bằng tay. Các phần khác không dùng mô hình ngôn ngữ. |
 
@@ -473,7 +473,7 @@ Lệnh không tự kiểm chứng được người vận hành là ai. Nếu ch
 Sau khi đăng nhập bằng tài khoản quản trị nền tảng:
 
 1. Mở mục **Quản trị nền tảng → Tổ chức**.
-2. Tạo tổ chức mới. Tổ chức sẽ được tạo ở trạng thái bản nháp.
+2. Tạo tổ chức mới. Tổ chức sẽ được tạo ở trạng thái bản nháp. Nếu tên trùng một tổ chức đã có, hệ thống báo và chỉ tạo khi bạn bấm xác nhận dùng tên trùng.
 3. Chọn ít nhất một người dùng đang hoạt động và đã xác minh địa chỉ thư điện tử làm quản trị tổ chức.
 4. Chuyển tổ chức sang trạng thái đã duyệt.
 5. Quản trị tổ chức có thể vào mục **Thành viên tổ chức** để phân công các vai trò học viên, giảng viên, cố vấn hoặc nhà tuyển dụng.
