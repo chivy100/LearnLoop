@@ -486,7 +486,7 @@ export default function AuditLogViewerPage({ scope }) {
         </label>
         <div className="flex flex-wrap items-end gap-2 sm:col-span-full">
           <Button type="submit" className="whitespace-nowrap">{t('Áp dụng bộ lọc')}</Button>
-          <Button type="button" variant="secondary" className="shrink-0 whitespace-nowrap" onClick={resetFilters}>{t('Đặt lại')}</Button>
+          <Button type="button" variant="secondary" className="shrink-0 whitespace-nowrap" disabled={!Object.values(draft).some(Boolean)} onClick={resetFilters}>{t('Đặt lại')}</Button>
         </div>
       </form>
 

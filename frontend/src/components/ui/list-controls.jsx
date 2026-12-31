@@ -47,7 +47,12 @@ export default function ListControls(props) {
         className="flex flex-wrap items-end gap-2"
         role="search"
         aria-label={label}
-        onSubmit={(event) => { event.preventDefault(); list.change({ q: term.trim() }); }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          // Nothing typed and nothing to clear: show where to type, so the press is not met with silence.
+          if (!term.trim() && !list.q) event.currentTarget.querySelector('input[type="search"]')?.focus();
+          else list.change({ q: term.trim() });
+        }}
       >
         {!hideSearch && (
           <label className="grid min-w-48 flex-1 gap-1 text-sm font-semibold">

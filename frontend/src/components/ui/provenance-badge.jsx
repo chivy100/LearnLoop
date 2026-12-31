@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Database, FileSpreadsheet, Info, ShieldCheck, Sparkles, SlidersHorizontal, CircleDashed } from 'lucide-react';
 import { PROVENANCE_LABELS } from './display-hygiene.js';
 import { cn } from './utils.js';
@@ -30,11 +30,20 @@ export default function ProvenanceBadge({
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
+  const popoverRef = useRef(null);
   const popoverId = useId();
   const cfg = TONE_MAP[classification] || TONE_MAP.UNVERIFIED;
   const Icon = cfg.icon;
   const text = label || PROVENANCE_LABELS[classification] || PROVENANCE_LABELS.UNVERIFIED;
   const hasDetails = Boolean(sourceName || updatedAt || limitation);
+
+  // The note opens under the badge and moves left only as far as it must to stay on the screen.
+  useLayoutEffect(() => {
+    const note = popoverRef.current;
+    if (!open || !note) return;
+    const over = note.getBoundingClientRect().right - (document.documentElement.clientWidth - 16);
+    if (over > 0) note.style.marginLeft = `${-over}px`;
+  }, [open]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -75,7 +84,7 @@ export default function ProvenanceBadge({
         <Info size={11} aria-hidden="true" className="opacity-70" />
       </button>
       {open && (
-        <span id={popoverId} role="region" aria-label={t('Thông tin nguồn dữ liệu')} className="ll-prov-popover">
+        <span ref={popoverRef} id={popoverId} role="region" aria-label={t('Thông tin nguồn dữ liệu')} className="ll-prov-popover">
           <strong className="block text-xs font-semibold text-teal-900 mb-1">{text}</strong>
           {sourceName && <span className="block text-xs text-text-secondary">{t('Nguồn: {sourceName}', { sourceName })}</span>}
           {updatedAt && <span className="block text-xs text-text-secondary mt-0.5">{t('Cập nhật: {updatedAt}', { updatedAt })}</span>}

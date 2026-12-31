@@ -2693,7 +2693,8 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover { background-color: 
 .ll-job-card:hover, .ll-job-card:focus-within { background: rgb(var(--ll-teal-100) / .7); }
 .ll-job-card:hover::before, .ll-job-card:focus-within::before { transform: scaleY(1); }
 .ll-job-card .ll-card-link::after { content: ""; position: absolute; inset: 0; z-index: 1; }
-.ll-job-card :is(.provenance-badge, [class*="provenance"]) { position: relative; z-index: 2; }
+/* The source badge has its own answer, so it lies above the stretched title link, and its note above the button. */
+.ll-job-card .ll-prov-wrap { z-index: 3; }
 .ll-job-card:hover .button-quiet { background: rgb(var(--ll-teal-700)); color: rgb(var(--ll-surface)); }
 .ll-job-mark { display: grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; border-radius: 0.75rem; background: rgb(var(--ll-teal-100)); color: rgb(var(--ll-teal-900)); font-weight: 700; font-size: var(--ll-text-lg); }
 .ll-salary { padding: .2rem .65rem; border-radius: 999px; background: rgb(var(--ll-teal-100)); color: rgb(var(--ll-teal-900)); font-weight: 700; }
@@ -2871,18 +2872,23 @@ html { scrollbar-gutter: stable; }
 [data-loading] { animation: ll-placeholder-in .2s ease .25s both; }
 @keyframes ll-placeholder-in { from { opacity: 0; } to { opacity: 1; } }
 
-/* Pressing: whatever can be clicked answers at once. Small controls give way and darken; large blocks
-   (menu entries, cards, list rows) only darken, since a big block that shrinks looks like a shake. */
+/* Pressing: whatever can be clicked answers at once by darkening. Nothing changes size while it is held. */
 /* One list for every control, so none snaps back on release whatever its own style declares. */
 @media (prefers-reduced-motion: no-preference) {
-  :where(button, a[href], summary, [role="button"]) { transition: scale .15s ease, filter .15s ease, opacity .15s, background-color .15s, color .15s, border-color .15s, box-shadow .18s, transform .15s !important; }
+  :where(button, a[href], summary, [role="button"]) { transition: filter .15s ease, opacity .15s, background-color .15s, color .15s, border-color .15s, box-shadow .18s, transform .15s !important; }
 }
-:where(button, summary, [role="button"], a.button, a.ll-hero-primary, a.ll-hero-secondary):active:not(:disabled, [aria-disabled="true"]) { scale: .96; filter: brightness(.9); transition-duration: .06s !important; }
+/* A press must never shrink or move its own target: the release has to land on the same control, or the click
+   is lost. So a pressed control darkens and sinks, and keeps its size and place. */
+:where(button, summary, [role="button"], a.button, a.ll-hero-primary, a.ll-hero-secondary):active:not(:disabled, [aria-disabled="true"]) { filter: brightness(.88); box-shadow: inset 0 2px 5px rgb(0 0 0 / 18%); transition-duration: .06s !important; }
 input[type="file"]::file-selector-button:active { filter: brightness(.9); }
 label:has(> input[type="checkbox"]:not(:disabled), > input[type="radio"]:not(:disabled)):active { filter: brightness(.9); opacity: .75; }
 a[href]:not(.button, .ll-hero-primary, .ll-hero-secondary):active { filter: brightness(.9); opacity: .75; transition-duration: .06s !important; }
-.ll-queue-list button:active:not(:disabled), .ll-action-row:active:not(:disabled), button.sidebar-group-title:active, .auth-ring-node:active { scale: none; filter: brightness(.92); }
-@media (prefers-reduced-motion: reduce) { :where(button, summary, [role="button"], a):active { scale: none !important; } }
+/* A link stretched over its card by ::after takes no filter: that would make the link the containing block of
+   its ::after and shrink the click area to the text. The card answers the press instead. */
+.ll-job-card .ll-card-link:active, .notification-actions > :first-child:not(.ll-icon-button):active, .help-topic-card .ll-inline-action-link:active { filter: none !important; opacity: 1 !important; }
+.ll-job-card:has(.ll-card-link:active), .notification-row:has(.notification-actions > :first-child:not(.ll-icon-button):active), .help-topic-card:has(.ll-inline-action-link:active) { filter: brightness(.95); }
+/* The visible "details" button lies above the stretched title link, so it answers its own press. */
+.ll-job-card .button { position: relative; z-index: 2; }
 /* The mark that leads home is a full-size touch target on small screens. */
 @media (max-width: 1023px) {
   .mobile-only-brand { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; }

@@ -168,3 +168,22 @@ test('retry is offered only when asking again can change the answer', () => {
 test('messages carry no internal numbers or technical words', () => {
   assert.deepEqual(Object.keys(EN).filter((message) => /#\{|UUID|idempotent|metadata|payload|\bBackend\b(?! 2027)/iu.test(message)), []);
 });
+
+test('pressing a control never changes its size or place, so the click is not lost', () => {
+  const css = fs.readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '');
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
+  const pressed = rules.filter(({ selector }) => selector.includes(':active'));
+  assert.ok(pressed.length > 0);
+  for (const { selector, body } of pressed) {
+    assert.doesNotMatch(body, /(?:^|[;\s])(?:scale|transform|translate|rotate|zoom|width|height|inset|top|left|right|bottom|margin|padding|position|display)\s*:/u, selector);
+  }
+  // A link stretched over its card by ::after must also refuse the press filter, or its click area shrinks to the text.
+  const exempt = pressed.filter(({ body }) => /filter:\s*none\s*!important/u.test(body)).map(({ selector }) => selector).join(',');
+  const stretched = rules.filter(({ selector, body }) => /::after$/u.test(selector) && /content:\s*""/u.test(body) && /inset:\s*0\b/u.test(body)
+    && !/pointer-events:\s*none/u.test(body) && /link|actions/u.test(selector));
+  assert.ok(stretched.length >= 3);
+  for (const { selector } of stretched) assert.ok(exempt.includes(`${selector.replace(/::after$/u, '')}:active`), selector);
+  // Controls that share a card with a stretched link lie above it.
+  for (const above of ['.button', '.ll-prov-wrap']) assert.ok(rules.some(({ selector, body }) => selector === `.ll-job-card ${above}` && /z-index:\s*[2-9]/u.test(body)), above);
+  for (const { file, source } of screens) assert.doesNotMatch(source, /\bactive:(?:-?translate|scale|rotate|p[xytblr]?-|m[xytblr]?-)/u, file);
+});
