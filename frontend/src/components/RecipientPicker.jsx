@@ -7,7 +7,8 @@ import { ORG_ROLE_LABELS_VI } from '../i18n/vi.js';
 
 /** One lookup shared by every picker on a screen, so a list of forms does not repeat the request. */
 export function useRecipients(orgId, { enabled = true, purpose, cohortId } = {}) {
-  const [term, setTerm] = useState('');
+  // `turn` counts the searches: asking again for the same name still asks the server, as after a failed load.
+  const [{ term, turn }, setSearch] = useState({ term: '', turn: 0 });
   const [state, setState] = useState({ items: [], loading: false, failed: false });
 
   useEffect(() => {
@@ -18,13 +19,13 @@ export function useRecipients(orgId, { enabled = true, purpose, cohortId } = {})
       .then((items) => setState({ items, loading: false, failed: false }))
       .catch(() => { if (!controller.signal.aborted) setState({ items: [], loading: false, failed: true }); });
     return () => controller.abort();
-  }, [orgId, term, enabled, purpose, cohortId]);
+  }, [orgId, term, turn, enabled, purpose, cohortId]);
 
   // Names seen in earlier searches, so a saved choice keeps its name after the list changes.
   const names = useRef(new Map());
   for (const item of state.items) names.current.set(item.userId, item.displayName);
 
-  return { ...state, term, search: setTerm, nameOf: (userId) => names.current.get(String(userId)) };
+  return { ...state, term, search: (next) => setSearch((last) => ({ term: next, turn: last.turn + 1 })), nameOf: (userId) => names.current.get(String(userId)) };
 }
 
 // `current` is a choice already saved on the record: it stays selectable although a search may not list it.

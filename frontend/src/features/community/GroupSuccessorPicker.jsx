@@ -40,7 +40,7 @@ export default function GroupSuccessorPicker({ load, disabled = false, descripti
   if (!groups) return <p className="text-sm text-muted sm:col-span-full" role="status" data-loading>{t('Đang kiểm tra các nhóm học tập mà người này làm chủ…')}</p>;
   if (groups.length === 0) return null;
 
-  const search = () => setTerm(draft.trim());
+  const search = () => { setTerm(draft.trim()); setAttempt((value) => value + 1); };
   return (
     <>
     {toArchive.length > 0 && (

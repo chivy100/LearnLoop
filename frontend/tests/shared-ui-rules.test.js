@@ -169,6 +169,12 @@ test('messages carry no internal numbers or technical words', () => {
   assert.deepEqual(Object.keys(EN).filter((message) => /#\{|UUID|idempotent|metadata|payload|\bBackend\b(?! 2027)/iu.test(message)), []);
 });
 
+test('searching again for the same name asks the server again, so a failed list can be reloaded', () => {
+  const source = (name) => screens.find(({ file }) => file.endsWith(name)).source;
+  assert.match(source('/RecipientPicker.jsx'), /\[orgId, term, turn, /u);
+  assert.match(source('/GroupSuccessorPicker.jsx'), /const search = \(\) => \{ setTerm\(draft\.trim\(\)\); setAttempt\(/u);
+});
+
 test('pressing a control never changes its size or place, so the click is not lost', () => {
   const css = fs.readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '');
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
